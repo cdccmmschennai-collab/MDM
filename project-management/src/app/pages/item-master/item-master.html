@@ -1,0 +1,790 @@
+<p-progressSpinner ariaLabel="loading" strokeWidth="8" fill="transparent" animationDuration=".5s"
+  *ngIf="isLoadingself" styleClass="global-spinner"></p-progressSpinner>
+
+<app-page-layout>
+
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                   <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Item Master</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
+                    <div class="p-formgrid p-grid  p-fluid">
+                        <div class="p-field p-col-12">
+                            <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage"
+                                severity="error" icon="pi pi-times-circle" styleClass="mb-2" escape="false">
+                                {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before
+                                submitting'}}</p-message>
+
+
+                        </div>
+
+                        <div class="first-line">
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Noun
+                                </label>
+                                <p-select [filter]="true" filterBy="noun_name" *ngIf="!isItemMasterEditMode" name="noun" #noun="ngModel" [options]="nounList"
+                                    [(ngModel)]="formData.noun" [showClear]="true" placeholder="Select Noun"
+                                    optionLabel="noun_name" optionValue="id" (onChange)="onNounChange()"
+                                    class="full-width">
+                                </p-select>
+                                <label *ngIf="isItemMasterEditMode" block mb-2 class="app-lab">
+                                    {{nounName}}
+                                </label>
+
+                                <div class="error-msg" *ngIf="pageForm.submitted && !formData.noun">
+                                    Noun is required.
+                                </div>
+                            </div>
+                            <!-- modifier1 -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Modifer1
+                                </label>
+                                <p-select [filter]="true" filterBy="modifier_name" *ngIf="!isItemMasterEditMode" name="modifier1" #modifier1="ngModel"
+                                    [options]="modifierList1" [(ngModel)]="formData.modifier1" [showClear]="true"
+                                    placeholder="Select Modifier1" optionLabel="modifier_name" optionValue="id"
+                                    (onChange)="onModifier1Change()" class="full-width">
+                                </p-select>
+                                <label *ngIf="isItemMasterEditMode" block mb-2 class="app-lab">
+                                    {{modifier1Name}}
+                                </label>
+                                <div class="error-msg" *ngIf="pageForm.submitted && !formData.modifier1">
+                                    Modifier1 is required.
+                                </div>
+
+                            </div>
+
+                            <!-- modifier2 -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Modifer 2
+                                </label>
+                                <p-select [filter]="true" filterBy="modifier_name" *ngIf="!isItemMasterEditMode" name="modifier2" #modifier2="ngModel"
+                                    [options]="modifierList2" [(ngModel)]="formData.modifier2" [showClear]="true"
+                                    placeholder="Select Modifier2" optionLabel="modifier_name" optionValue="id"
+                                    (onChange)="onModifier2Change()" class="full-width">
+                                </p-select>
+                                <label *ngIf="isItemMasterEditMode" block mb-2 class="app-lab">
+                                    {{modifier2Name}}
+                                </label>
+
+                                <!-- <div class="error-msg" *ngIf="pageForm.submitted && !formData.modifier2">
+                                Modifier2 is required.
+                            </div> -->
+
+                            </div>
+
+                            <!-- modifier3 -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Modifer 3
+                                </label>
+                                <p-select [filter]="true" filterBy="modifier_name" *ngIf="!isItemMasterEditMode" name="modifier3" #modifier3="ngModel"
+                                    [options]="modifierList3" [(ngModel)]="formData.modifier3" [showClear]="true"
+                                    placeholder="Select Modifier3" optionLabel="modifier_name" optionValue="id"
+                                    (onChange)="onModifier3Change()" class="full-width">
+                                </p-select>
+                                <label *ngIf="isItemMasterEditMode" block mb-2 class="app-lab">
+                                    {{modifier3Name}}
+                                </label>
+                                <!-- <div class="error-msg" *ngIf="pageForm.submitted && !formData.modifier3">
+                                Modifier3 is required.
+                            </div> -->
+
+                            </div>
+                        </div>
+
+                        <div class="first-line">
+                            <!-- template code -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Company Code
+                                </label>
+                                <label block mb-2 class="app-lab">
+                                    {{txtCompanyCode}}
+                                </label>
+
+                            </div>
+
+
+                            <!-- UOM code -->
+                            <div class="p-field p-md-3  col-fixed">
+                                <label block mb-2>
+                                    UOM Code
+                                </label>
+                                <label block mb-2 class="app-lab">
+                                    {{txtUOM}}
+                                </label>
+
+                            </div>
+
+                            <!-- Discipline code -->
+                            <div class="p-field p-md-3  col-fixed">
+                                <label block mb-2>
+                                    Discipline
+                                </label>
+                                <label block mb-2 class="app-lab">
+                                    {{txtDiscipline}}
+                                </label>
+
+                            </div>
+
+                            <!-- template code -->
+                            <div class="p-field p-md-3  col-fixed">
+                                <label block mb-2>
+                                    Template Code
+                                </label>
+                                <p-select *ngIf="!isItemMasterEditMode" name="templatecode" #templatecodeCtrl="ngModel"
+                                    [options]="templateCodeList" [(ngModel)]="formData.template_id" [showClear]="true"
+                                    placeholder="Select Template Code" optionLabel="label" optionValue="id"
+                                    class="full-width" (onChange)="onTemplateCodeChange()">
+                                </p-select>
+                                <label *ngIf="isItemMasterEditMode" block mb-2 class="app-lab">
+                                    {{formData.template_id}}
+                                </label>
+                            </div>
+
+                            <!-- item code -->
+                            <div class="p-field p-md-3  col-fixed">
+                                <div style="display: flex;">
+                                    <label block mb-2 style="margin-right: 5px;">
+                                        Material Code
+                                    </label> <p-badge [value]="itemCodeCount" severity="info" badgeSize="large" />
+                                </div>
+                                <p-select *ngIf="!isItemMasterEditMode" name="itemcode" #itemcode="ngModel"
+                                    [options]="itemCodeList" [(ngModel)]="formData.item_code" [showClear]="true"
+                                    placeholder="Select Item Code" optionLabel="label" optionValue="id"
+                                    [filter]="true" filterBy="label" [virtualScroll]="true" [virtualScrollItemSize]="38"
+                                    class="full-width" (onChange)="onItemCodeChange($event)">
+                                </p-select>
+                                <label *ngIf="isItemMasterEditMode" block mb-2 class="app-lab">
+                                    {{formData.item_code}}
+                                </label>
+
+                            </div>
+
+                        </div>
+                        <div class="first-line">
+                            <div class="p-field p-md-3 ">
+                                <label block mb-2>
+                                    Short Description
+                                </label>
+                                <label block mb-2 class="app-lab app-lab-shortdesc">
+                                    {{txtShortDesc}}
+                                </label>
+                            </div>
+                        </div>
+
+
+
+                        <!-- Comparison Section -->
+                        <div class="card flex justify-center">
+                            <p-accordion [(value)]="activeIndexes" [multiple]="true">
+                                <p-accordion-panel value="0">
+                                    <p-accordion-header class="app-acc">Item Source Value</p-accordion-header>
+                                    <p-accordion-content class="accordion-content-border">
+                                        <div class="compare-wrapper">
+                                            <div class="compare-column">
+                                                <div header="Existing Source">
+                                                    <div class="app-header">Existing Source</div>
+
+                                                    <div class="attributeTableContainer">
+                                                        <p-table [value]="attributeForm" showGridlines stripedRows>
+                                                            <ng-template pTemplate="header">
+                                                                <tr>
+                                                                    <th style="width:120px">Seq</th>
+                                                                    <th style="width:350px">Attribute</th>
+                                                                    <th style="width:200px;">Value</th>
+                                                                   <!-- <th style="width:200px">Abbreviation</th>-->
+
+                                                                </tr>
+                                                            </ng-template>
+
+                                                            <ng-template pTemplate="body" let-row let-i="rowIndex">
+                                                                <tr style="height: 44px;">
+                                                                    <td>{{ row.sequence_number }}</td>
+                                                                    <td>{{ row.attribute_details.attribute_value }}</td>
+                                                                    <td>{{ row.value_details?.item_value_description }}
+                                                                    </td>
+                                                                   <!-- <td>{{ row.value_details?.item_value_abbreviation }}
+                                                                    </td>-->
+                                                                </tr>
+                                                            </ng-template>
+                                                        </p-table>
+
+                                                    </div>
+
+                                                </div>
+                                            </div>
+                                            <div class="compare-column">
+                                                <div header="Enrished Value">
+
+                                                    <div class="attributeTableContainer">
+                                                        <div class="attributeTableContainer1">
+                                                            <div class="app-header">Enriched Source</div>
+                                                            <div>
+                                                                <button type="button" pButton label="Add Attribute"
+                                                                    icon="pi pi-plus" class="p-button-sm mb-2"
+                                                                    (click)="addAttribute()"
+                                                                    [disabled]="!isAddAttributeRow"
+                                                                    *ngIf="false"></button>
+                                                            </div>
+                                                        </div>
+                                                        <p-table #enrichedAttributeTable
+                                                            [value]="enrished_attributeForm" showGridlines
+                                                            dataKey="sequence_number" [scrollable]="true"
+                                                            [tableStyle]="{ 'table-layout': 'fixed' }"
+                                                            scrollWidth="100%" editMode="row"stripedRows
+                                                         (onEditInit)="onEditInit($event)"
+                                                        (onEditComplete)="onEditComplete($event)"
+                                                            >
+                                                            <ng-template pTemplate="header">
+                                                                <tr>
+                                                                   <!--  <th style="width:80px">Seq</th>
+                                                                   <th style="width:300px">Attribute</th> -->
+                                                                    <th style="width:180px">Value</th>
+                                                                    <th style="width:180px">Data source</th>
+                                                                    <th style="width:180px">URL</th>
+
+                                                                </tr>
+                                                            </ng-template>
+
+                                                            <ng-template pTemplate="body" let-row let-i="rowIndex"
+                                                                let-editing="editing">
+                                                                <tr style="height: 40px;" [ngClass]="{ 'mandatory-highlight': row.mandatory }">
+                                                                 <!--   <td>{{ row.mandatory }}</td>                                                                       
+                                                                    <td>{{ row.attribute_details?.attribute_value }}</td>   -->
+                                                                    <td  [pEditableColumn]="row.value" [pEditableColumnField]="row.value_id" [pEditableColumnRowIndex]="row.id">
+                                                                       <p-cellEditor>
+                                                                            <ng-template pTemplate="input">
+
+                                                                                <ng-container >
+
+                                                                                    <p-autoComplete
+                                                                                        [(ngModel)]="row.valueText"
+                                                                                        [suggestions]="row.filteredValues"
+                                                                                        (completeMethod)="searchValues($event, row)"
+                                                                                        field="item_value_description"
+                                                                                        [dropdown]="true"
+                                                                                        [ngModelOptions]="{standalone: true}"
+                                                                                        [minLength]="2"                                                                                        
+                                                                                        [forceSelection]="true"
+                                                                                        [virtualScroll]="true"
+                                                                                        [virtualScrollItemSize]="38"
+                                                                                        [lazy]="true"
+                                                                                        (onLazyLoad)="loadMoreValues($event, row)"
+                                                                                        (onSelect)="onValueSelect($event, row, i)"
+                                                                                        appendTo="body">
+
+                                                                                        <ng-template let-item pTemplate="item">
+                                                                                            <div>
+                                                                                                {{ item.item_value_abbreviation }}
+                                                                                                <small style="color: gray;">
+                                                                                                    ({{ item.item_value_description }})
+                                                                                                </small>
+                                                                                            </div>
+                                                                                        </ng-template>
+
+                                                                                    </p-autoComplete>
+
+                                                                                </ng-container>
+
+                                                                            </ng-template>
+
+                                                                            <ng-template pTemplate="output">
+                                                                                {{row.value_details?.item_value_description}}
+                                                                            </ng-template>
+                                                                        </p-cellEditor>
+                                                                    </td>
+                                                                   <td >
+                                                                         <p-select  #datasourceDropdown  
+                                                                            [options]="dataSourceList"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            [(ngModel)]="row.datasource"
+                                                                            optionLabel="dataSource_value"
+                                                                            optionValue="id"
+                                                                            placeholder="Select Data Source"
+                                                                            style="width: 100%;height:26px"
+                                                                            appendTo="body"
+                                                                            >
+                                                                         </p-select>
+                                                                    </td>                                                                   
+                                                                    <td>
+                                                                         <input 
+                                                                                type="text"
+                                                                                pInputText
+                                                                                [(ngModel)]="row.dataURL"
+                                                                                [ngModelOptions]="{standalone: true}"
+                                                                                maxlength="2000"
+                                                                                style="width: 100%;height:26px"                                                                                
+                                                                                placeholder="Enter URL" />
+                                                                    </td>                                                                    
+
+                                                                </tr>
+                                                            </ng-template>
+                                                        </p-table>
+
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </p-accordion-content>
+                                </p-accordion-panel>
+                                <p-accordion-panel value="1">
+                                    <p-accordion-header>Manufacturer & Part Number</p-accordion-header>
+                                    <p-accordion-content class="accordion-content-border">
+                                        <div class="compare-column">
+                                            <div header="Manufacturer & Part Number (Existing)">
+                                                <div class="app-header">Existing</div>
+                                                <p-table #dt1 [value]="source_manufacturer_reference" showGridlines
+                                                    [paginator]="false" [rows]="5" [rowsPerPageOptions]="[5, 10, 20]"
+                                                    selectionMode="single" dataKey="id"
+                                                    [tableStyle]="{'min-width':'70rem', 'table-layout': 'fixed'}"
+                                                    [globalFilterFields]="['manufacturer_number', 'manufacturer_part_number']"
+                                                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                                                    [showCurrentPageReport]="true" class="primeTableAlign "
+                                                    [scrollable]="true">
+
+                                                    <ng-template pTemplate="header">
+                                                        <tr>
+                                                            <th style="width: 4rem" style="display: none;">
+                                                                <p-tableHeaderCheckbox />
+                                                            </th>
+                                                            <th style="width: 160px;"> HERS Number </th>
+                                                            <th style="width: 160px;"> Material Code </th>
+                                                            <th style="width: 120px;"> Manufacturer Number </th>
+                                                            <th style="width: 360px;"> Manufacturer Part Number </th>
+                                                            <th style="width: 360px;"> OEM Part Number </th>
+                                                            <th style="width: 360px;"> OEM Model </th>
+                                                            <th style="width: 160px;"> OEM Serial </th>
+                                                            <th style="width: 160px;"> Drawing Number </th>
+                                                            <th style="width: 120px;"> Position Number </th>
+                                                            <th style="width: 120px;"> Tag Number </th>
+                                                            <th style="width: 120px;"> Assembly Number </th>
+                                                            <th style="width: 80px;"> Status </th>
+                                                        </tr>
+                                                    </ng-template>
+                                                    <ng-template pTemplate="body" let-record>
+                                                        <tr>
+                                                            <td style="display: none;">
+                                                                <p-tableCheckbox [value]="record" />
+                                                            </td>
+                                                            <td>{{ record.hers_number }}</td>
+                                                            <td>{{ record.material_number }}</td>
+                                                            <td>{{ record.manufacturer_number }}</td>
+                                                            <td>{{ record.manufacturer_part_number }}</td>
+                                                            <td>{{ record.oem_part_number }}</td>
+                                                            <td>{{ record.oem_model_number }}</td>
+                                                            <td>{{ record.oem_serial_number }}</td>
+                                                            <td>{{ record.drawing_number }}</td>
+                                                            <td>{{ record.position_number }}</td>
+                                                            <td>{{ record.tag_number }}</td>
+                                                            <td>{{ record.assembly_number }}</td>
+                                                            <td>{{ record.material_status }}</td>
+                                                        </tr>
+                                                    </ng-template>
+                                                    <ng-template #emptymessage>
+                                                        <tr>
+                                                            <td colspan="2">No record found.</td>
+                                                        </tr>
+                                                    </ng-template>
+
+                                                </p-table>
+
+                                            </div>
+                                            <div header="Manufacturer & Part Number (Enriched)">
+                                                <div class="attributeTableContainer1">
+                                                    <div class="app-header">enrished</div>
+                                                    <div>
+                                                        <button type="button" pButton label="Add Manufacturer"
+                                                            icon="pi pi-plus" class="p-button-sm mb-2"
+                                                            (click)="addManufacturerReference()"
+                                                            [disabled]="!isAddManufacturerReference"></button>
+                                                    </div>
+                                                </div>
+
+                                                <p-table #enrichedManfuactureTable
+                                                    [value]="enrished_manufacturer_reference" showGridlines
+                                                    [paginator]="false" [rows]="5" [rowsPerPageOptions]="[5, 10, 20]"
+                                                    selectionMode="single" dataKey="uuid" editMode="row"
+                                                    [tableStyle]="{'min-width':'70rem', 'table-layout': 'fixed'}"
+                                                    [globalFilterFields]="['manufacturer_number', 'manufacturer_part_number']"
+                                                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                                                    [showCurrentPageReport]="true" class="primeTableAlign "
+                                                    [scrollable]="true">
+
+
+                                                    <ng-template pTemplate="header">
+                                                        <tr>
+                                                            <th style="width: 160px;"> HERS Number </th>
+                                                            <th style="width: 160px;"> Material Code </th>
+                                                            <th style="width: 210px;"> Manufacturer Number </th>
+                                                            <th style="width: 360px;"> Manufacturer Part Number </th>
+                                                            <th style="width: 360px;"> OEM Part Number </th>
+                                                            <th style="width: 360px;"> OEM Model </th>
+                                                            <th style="width: 160px;"> OEM Serial </th>
+                                                            <th style="width: 160px;"> Drawing Number </th>
+                                                            <th style="width: 120px;"> Position Number </th>
+                                                            <th style="width: 120px;"> Tag Number </th>
+                                                            <th style="width: 120px;"> Assembly Number </th>
+                                                            <th style="width: 80px;"> Status </th>
+                                                            <th style="width: 150px;">Actions</th>
+                                                        </tr>
+                                                    </ng-template>
+                                                    <ng-template pTemplate="body" let-record let-i="rowIndex"
+                                                        let-editing="editing">
+                                                        <tr [pEditableRow]="record">
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.hers_number"
+                                                                            maxlength="18"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.hers_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.material_number"
+                                                                            maxlength="18"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.material_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+
+                                                                        <p-select [options]="manufacturersList"
+                                                                            style="width: 200px;" appendTo="body"
+                                                                            [(ngModel)]="record.manufacturer"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            optionLabel="manufacturer_code"
+                                                                            optionValue="id"
+                                                                            placeholder="Select Manufacturer"
+                                                                            [showClear]="true" [filter]="true"
+                                                                            filterBy="manufacturer_code"
+                                                                            [virtualScroll]="true"
+                                                                            [virtualScrollItemSize]="30">
+                                                                        </p-select>
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.manufacturer_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.manufacturer_part_number"
+                                                                            maxlength="40"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.manufacturer_part_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.oem_part_number"
+                                                                            maxlength="100"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.oem_part_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.oem_model_number"
+                                                                            maxlength="100"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.oem_model_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.oem_serial_number"
+                                                                            maxlength="64"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.oem_serial_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.drawing_number"
+                                                                            maxlength="64"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.drawing_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.position_number"
+                                                                            maxlength="35"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.position_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.tag_number"
+                                                                            maxlength="40"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.tag_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.assembly_number"
+                                                                            maxlength="15"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.assembly_number }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <p-cellEditor>
+                                                                    <ng-template pTemplate="input">
+                                                                        <input pInputText type="text"
+                                                                            [(ngModel)]="record.material_status"
+                                                                            maxlength="2"
+                                                                            [ngModelOptions]="{standalone: true}"
+                                                                            style="width: 100%;" autofocus />
+                                                                    </ng-template>
+                                                                    <ng-template pTemplate="output">
+                                                                        {{ record.material_status }}
+                                                                    </ng-template>
+                                                                </p-cellEditor>
+                                                            </td>
+                                                            <td>
+                                                                <button *ngIf="!editing" pButton icon="pi pi-pencil"
+                                                                    class="p-button-text app-button-icon"
+                                                                    (click)="onRowEditInitManufacture(record)"
+                                                                    pInitEditableRow></button>
+                                                                <button *ngIf="editing" pButton icon="pi pi-check"
+                                                                    class="p-button-text p-button-success app-button-icon"
+                                                                    (click)="onRowSaveManufacture(record)"
+                                                                    pSaveEditableRow></button>
+                                                                <button *ngIf="editing" pButton icon="pi pi-times"
+                                                                    class="p-button-text p-button-danger app-button-icon"
+                                                                    (click)="onRowCancelManufacture(record)"
+                                                                    pCancelEditableRow></button>
+
+                                                                <button type="button" *ngIf="!editing" pButton
+                                                                    icon="pi pi-trash"
+                                                                    class="p-button-text p-button-danger app-button-icon"
+                                                                    (click)="confirmDelete(record, i,false)">
+                                                                </button>
+
+                                                            </td>
+                                                        </tr>
+                                                    </ng-template>
+                                                    <ng-template #emptymessage>
+                                                        <tr>
+                                                            <td colspan="2">No record found.</td>
+                                                        </tr>
+                                                    </ng-template>
+
+                                                </p-table>
+
+                                            </div>
+                                        </div>
+                                    </p-accordion-content>
+                                </p-accordion-panel>
+                                <p-accordion-panel value="2">
+                                    <p-accordion-header>Basic Text </p-accordion-header>
+                                    <p-accordion-content class="accordion-content-border">
+
+                                        <div class="compare-wrapper">
+                                            <div class="compare-column">
+                                                <p-card header="Basic Text (Existing)">
+                                                    <textarea name="souce_basic" rows="3" style="field-sizing: content; min-height: 35px; max-height: 360px" cols="100" pTextarea fluid
+                                                        [(ngModel)]="source_item_source.basic_text" disabled="true"
+                                                        class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                            <div class="compare-column">
+                                                <p-card header="Basic Text (Enriched)">
+                                                    <textarea name="enrished_basic" rows="3" style="field-sizing: content; min-height: 35px; max-height: 360px" cols="100" pTextarea fluid
+                                                        [(ngModel)]="enrshed_item_source.basic_text"
+                                                        class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                        </div>
+
+                                    </p-accordion-content>
+                                </p-accordion-panel>
+                                <p-accordion-panel value="3">
+                                    <p-accordion-header>Internal Comments</p-accordion-header>
+                                    <p-accordion-content class="accordion-content-border">
+                                        <div class="compare-wrapper">
+                                            <div class="compare-column">
+                                                <p-card header="Internal Comments  (Existing)">
+                                                    <textarea name="source_internal" rows="3" style="field-sizing: content; min-height: 35px; max-height: 360px" cols="100" pTextarea
+                                                        fluid [(ngModel)]="source_item_source.internal_comments"
+                                                        disabled="true" class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                            <div class="compare-column">
+                                                <p-card header="Internal Comments (Enriched)">
+                                                    <textarea name="enrished_internal" rows="3" style="field-sizing: content; min-height: 35px; max-height: 360px" cols="100" pTextarea
+                                                        fluid [(ngModel)]="enrshed_item_source.internal_comments"
+                                                        class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                        </div>
+                                    </p-accordion-content>
+                                </p-accordion-panel>
+                                <p-accordion-panel value="4">
+                                    <p-accordion-header>Inspection Text</p-accordion-header>
+                                    <p-accordion-content>
+                                        <div class="compare-wrapper">
+                                            <div class="compare-column">
+                                                <p-card header="Inspection Text (Existing)">
+                                                    <textarea name="source_inspection" rows="3" style="field-sizing: content; min-height: 35px; max-height: 190px" cols="100" pTextarea
+                                                        fluid [(ngModel)]="source_item_source.inspection_text"
+                                                        disabled="true" class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                            <div class="compare-column">
+                                                <p-card header="Inspection Text  (Enriched)">
+                                                    <textarea name="enrished_inspection" rows="3" style="field-sizing: content; min-height: 35px; max-height: 190px" cols="100" pTextarea
+                                                        [(ngModel)]="enrshed_item_source.inspection_text"
+                                                        class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                        </div>
+                                    </p-accordion-content>
+                                </p-accordion-panel>
+                                <p-accordion-panel value="5">
+                                    <p-accordion-header>PO Text</p-accordion-header>
+                                    <p-accordion-content class="accordion-content-border">
+                                        <div class="compare-wrapper">
+                                            <div class="compare-column">
+                                                <p-card header="PO Text (Existing)">
+                                                    <textarea name="source_po" rows="3" style="field-sizing: content; min-height: 35px; max-height: 190px" cols="100" pTextarea fluid
+                                                        [(ngModel)]="source_item_source.po_text" disabled="true"
+                                                        class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                            <div class="compare-column">
+                                                <p-card header="PO Text  (Enriched)">
+                                                    <textarea name="enrished_po" rows="3" style="field-sizing: content; min-height: 35px; max-height: 190px" cols="100" pTextarea
+                                                        [(ngModel)]="enrshed_item_source.po_text"
+                                                        class="fullwidth"></textarea>
+                                                </p-card>
+                                            </div>
+                                        </div>
+                                    </p-accordion-content>
+                                </p-accordion-panel>
+
+
+
+                            </p-accordion>
+                        </div>
+
+                        <div class="p-field p-col-12 p-md-2 mt-3 formActionAlign1">
+                            <div>
+                                <button type="button" pButton label="Reset" icon="pi pi-times"
+                                    class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                    (click)="resetForm(pageForm)"></button>
+                            </div>
+
+                            <div class="app-fc">
+                                <div class="app-fc">
+                                    <p-checkbox [(ngModel)]="isComplete" [binary]="true"
+                                        [ngModelOptions]="{standalone: true}" style="padding-right: 5px;" />
+                                    <label for="ingredient1" class="ml-2" style="padding-right: 10px;padding-top:5px;"> is Completed
+                                    </label>
+                                </div>
+
+                                <button appCan="create,edit" type="button" pButton label="Save" icon="pi pi-save"
+                                    class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                    (click)="saveEnrichedData()"></button>
+                            </div>
+
+
+
+                        </div>
+
+
+
+                    </div>
+                </form>
+
+
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>
+
+
+<p-confirmDialog header="Confirm Delete" icon="pi pi-exclamation-triangle">
+</p-confirmDialog>

@@ -1,0 +1,48 @@
+@'
+# Environment variables and secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python
+**/__pycache__/
+**/*.py[cod]
+**/myenv/
+**/venv/
+**/.venv/
+
+# Angular and Node
+**/node_modules/
+**/.angular/
+**/dist/
+
+# IDE
+**/.vscode/
+**/.idea/
+
+# Generated files
+**/static_root/
+**/*.log
+**/*.sqlite3
+
+# Backups and archives
+**/backups/
+**/*.tar
+**/*.zip
+**/*.rar
+
+# User-generated or potentially sensitive data
+**/media/
+**/uploads/
+
+# Preserved nested Git metadata backups
+**/.git-old-backup/
+'@ | Set-Content -Encoding utf8 .gitignore
+# Backup documents
+*.backup.docx
+
+# Temporarily excluded - review data before uploading
+ex3/data.json
+
+# Temporarily excluded database schema
+project-management/files/database_schema.sql

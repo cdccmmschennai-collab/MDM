@@ -1,0 +1,139 @@
+<!-- Trigger Button (needs Create on this screen) -->
+<p-button appCan="create"
+    [label]="buttonLabel" 
+    [icon]="buttonIcon" 
+    severity="secondary" 
+    (onClick)="openDialog();resetFile(fileUploader)"
+    [disabled]="isDisabled">
+</p-button>
+
+<!-- Dialog -->
+<p-dialog 
+    [(visible)]="displayDialog" 
+    [modal]="true" 
+    [style]="{width: '500px'}"
+    [header]="dialogHeader">
+
+    <!-- File Upload -->
+    <p-fileUpload 
+        #fileUploader
+        name="excelFile" 
+        accept=".xls,.xlsx" 
+        maxFileSize="20971520" 
+        [auto]="false"    
+        [multiple]="false"       
+        [chooseLabel]="'Choose File'" 
+        [uploadLabel]="'Upload'"
+        [showUploadButton]="false" 
+        [showCancelButton]="false"
+        (onSelect)="onFileSelect($event)"
+        (onRemove)="onFileRemove($event)"
+        >
+    </p-fileUpload>
+    
+     <!-- Custom Buttons -->
+    <div class="custom-button">
+        <p-button 
+            label="Upload" 
+            icon="pi pi-upload"
+            [disabled]="!selectedFile"
+            (onClick)="uploadFile()">
+        </p-button>
+
+        <p-button 
+            label="Cancel" 
+            icon="pi pi-times"
+            severity="secondary"
+            [disabled]="!selectedFile"
+            (onClick)="resetFile(fileUploader)">
+        </p-button>
+    </div>
+
+    <hr class="section-divider" />
+    <!-- Instructions -->
+    <div class="file-format-container">
+        <p><strong>File Format</strong></p>
+        <p>Your file should have the following columns in this order:</p>
+        <p-message severity="secondary"><em>{{ fileFormatColumns }}</em></p-message>  
+         <span></span>              
+        <p-button 
+            label="Download Template" 
+             icon="pi pi-download"
+            severity="secondary" 
+            (onClick)="onDownloadTemplate()">
+</p-button>
+    </div>
+</p-dialog>
+
+
+<p-dialog 
+  header="Upload Summary" 
+  [(visible)]="displaySummaryDialog" 
+  [modal]="true" 
+  [style]="{width: '420px'}"
+  [closable]="true">
+
+  <div class="p-fluid">
+    <p>Your file has been processed with the following results:</p>
+    <p *ngIf="processedRows !== null">Rows processed: {{processedRows}} / {{totalRows}}</p>
+    <p><strong>Success:</strong> {{ successCount }}</p>
+    <p><strong>Failed:</strong> {{ failedCount }}</p>
+    <p *ngIf="failedMessssages" class="app-error"> {{ failedMessssages }}  </p>
+    <p style="margin-top:15px;">
+      Click below to download the detailed report.
+    </p>
+
+  </div>
+
+  <ng-template pTemplate="footer">
+    <button 
+      pButton 
+      label="Download Details Report" 
+      icon="pi pi-download"
+      (click)="downloadDetailsReport()">
+    </button>
+
+    <button 
+      pButton 
+      label="Close" 
+      class="p-button-secondary" 
+      (click)="displaySummaryDialog = false">
+    </button>
+  </ng-template>
+
+</p-dialog>
+
+
+
+<p-dialog 
+  header="Download Summary" 
+  [(visible)]="displayDownloadSummaryDialog" 
+  [modal]="true" 
+  [style]="{width: '420px'}"
+  [closable]="true">
+
+  <div class="p-fluid">
+    <p>{{downloadMessage}}</p>    
+    <p *ngIf="failedMessssages" class="app-error"> {{ failedMessssages }}  </p>
+    <p style="margin-top:15px;">
+      Click below to Download Details Report button once it appears.
+    </p>
+  </div>
+
+  <ng-template pTemplate="footer">
+    <button 
+      pButton 
+      label="Download Details Report" 
+      icon="pi pi-download" *ngIf="showDownloadbtn"
+      (click)="downloadDetailsReport()">
+    </button>
+
+    <button 
+      pButton 
+      label="Close" 
+      class="p-button-secondary" *ngIf="showDownloadbtn"
+      (click)="displayDownloadSummaryDialog = false">
+    </button>
+  </ng-template>
+
+</p-dialog>

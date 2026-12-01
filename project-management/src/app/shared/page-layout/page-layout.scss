@@ -1,0 +1,19 @@
+.page-container {
+  display: flex;
+  flex-direction: column;
+  height: 96vh;
+  }
+
+.page-header {
+  flex: 0 0 auto;
+  background: white;
+  z-index: 2;
+  position: sticky;
+  top: 0;      /* keeps header fixed within the page */
+  margin-left: 0px;  
+}
+
+.page-content {
+  flex: 1;  
+  background: #f8f8f8;
+}

@@ -1,0 +1,64 @@
+<p-progressSpinner ariaLabel="loading" strokeWidth="8" fill="transparent" animationDuration=".5s"
+  *ngIf="isLoading$ | async" styleClass="global-spinner"></p-progressSpinner>
+<div class="d-flex layout">
+
+  <div class="layout-left sidebar" [ngClass]="{ collapsed: isCollapsed }">
+    <div class="maser-logo">
+      <img src="cdc-logo.jpg" alt="CDC INT" class="sidebar-logo me-2 app-logo" style="background-color: white;" />
+    </div>
+    <!-- <div class="app-tog-wrapper">
+      <button *ngIf="!isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-left"
+        class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()">    </button>     
+        <button *ngIf="isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-right"
+          class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()"></button>
+     
+    </div> -->
+    <hr>
+    <div class="app-menu-header">
+      <div class="app-menu-h" *ngIf="!isCollapsed">  <h5>Menu Items</h5></div>
+   
+    <div class="app-tog-wrapper">
+      <button *ngIf="!isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-left"
+        class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()">    </button>     
+        <button *ngIf="isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-right"
+          class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()"></button>
+     
+    </div>
+    </div>
+    <div class="app-menu">
+    <ul class="nav flex-column">
+      <li *ngFor="let item of menuItems" [ngClass]="{'selected': item.name === selectedMenu?.name}" (click)="navigateTo(item)">        
+        <span class="icon" [innerHTML]="item.iconSvg"></span>
+        <span class="icon-text" *ngIf="!isCollapsed">{{ item.name }}</span>
+      </li>
+    </ul>
+  </div>
+  <hr>
+    <button *ngIf="!isCollapsed" pButton type="button" severity="secondary" label="Logout" icon="pi pi-sign-out"
+      class="mt-1" (click)="logout()"></button>
+  </div>
+  <div class="flex-grow-1 layout-right">
+    <!-- Top-right profile icon: initial in a circle; click shows name, login time, logout -->
+    <button *ngIf="profile" type="button" class="profile-avatar" [title]="profile.name"
+      (click)="profileMenu.toggle($event)">{{ profile.initial }}</button>
+    <p-popover #profileMenu styleClass="profile-popover">
+      <div *ngIf="profile" class="profile-card">
+        <div class="profile-head">
+          <span class="profile-avatar profile-avatar-lg">{{ profile.initial }}</span>
+          <div>
+            <div class="profile-name">{{ profile.name }}</div>
+            <div class="profile-role" *ngIf="profile.role">{{ profile.role }}</div>
+          </div>
+        </div>
+        <div class="profile-login">
+          <i class="pi pi-clock"></i>
+          <span>Logged in: {{ profile.loginAt ? (profile.loginAt | date:'dd-MMM-yyyy hh:mm a') : '—' }}</span>
+        </div>
+        <button pButton type="button" severity="danger" [outlined]="true" label="Logout" icon="pi pi-sign-out"
+          class="w-100" (click)="profileMenu.hide(); logout()"></button>
+      </div>
+    </p-popover>
+    <router-outlet></router-outlet>
+    <p-toast></p-toast>
+  </div>
+</div>

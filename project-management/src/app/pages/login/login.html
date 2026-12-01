@@ -1,0 +1,17 @@
+<div class="d-flex justify-content-center align-items-center vh-100">
+  <div class="card p-4" style="width: 400px;">
+    <h3 class="text-center">Login</h3>
+    <form (ngSubmit)="login()">
+      <div class="mb-3">
+        <label class="form-label">Username</label>
+        <input type="text" [(ngModel)]="username" name="username" class="form-control" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Password</label>
+        <input type="password" [(ngModel)]="password" name="password" class="form-control" required>
+      </div>
+      <button class="btn btn-primary w-100">Login</button>      
+    </form>
+      <div *ngIf="error" style="color:red;">{{ error }}</div>
+  </div>
+</div>

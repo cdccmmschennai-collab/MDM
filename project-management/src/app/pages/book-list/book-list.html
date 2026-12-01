@@ -1,0 +1,51 @@
+<div class="card">
+  <p-button label="Create Book" icon="pi pi-plus" (onClick)="openNew()"></p-button>
+
+  <p-table [value]="books">
+    <ng-template pTemplate="header">
+      <tr>
+        <th>Title</th>
+        <th>Author</th>
+        <th>Published Date</th>
+        <th>Actions</th>
+      </tr>
+    </ng-template>
+
+    <ng-template pTemplate="body" let-book>
+      <tr>
+        <td>{{ book.title }}</td>
+        <td>{{ book.author }}</td>
+        <td>{{ book.published_date }}</td>
+        <td>
+          <button pButton icon="pi pi-pencil" class="p-button-text" (click)="editBook(book)"></button>
+          <button pButton icon="pi pi-trash" class="p-button-text p-button-danger" (click)="deleteBook(book)"></button>
+        </td>
+      </tr>
+    </ng-template>
+  </p-table>
+</div>
+
+<!-- Dialog for create/edit -->
+<p-dialog [(visible)]="bookDialog" [modal]="true" [closable]="false" header="{{ isEdit ? 'Edit Book' : 'Create Book' }}">
+  <div class="p-fluid">
+    <div class="p-field">
+      <label for="title">Title</label>
+      <input id="title" pInputText [(ngModel)]="book.title" />
+    </div>
+
+    <div class="p-field">
+      <label for="author">Author</label>
+      <input id="author" pInputText [(ngModel)]="book.author" />
+    </div>
+
+    <div class="p-field">
+      <label for="published_date">Published Date</label>
+      <p-calendar [(ngModel)]="book.published_date" dateFormat="yy-mm-dd"></p-calendar>
+    </div>
+  </div>
+
+  <p-footer>
+    <p-button label="Cancel" icon="pi pi-times" class="p-button-text" (onClick)="hideDialog()"></p-button>
+    <p-button label="Save" icon="pi pi-check" (onClick)="saveBook()"></p-button>
+  </p-footer>
+</p-dialog>

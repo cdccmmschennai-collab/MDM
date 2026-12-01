@@ -1,0 +1,39 @@
+.fullwidth{
+    width: 98%;
+}
+
+/* Advanced Search result tables: columns size themselves to their content */
+.auto-width-table {
+    th,
+    td {
+        white-space: nowrap;   /* keep each value on one line so the column fits it */
+    }
+
+    /* Long free text (PO Text) wraps inside a cap instead of making the table very wide */
+    th.wrap-col,
+    td.wrap-col {
+        white-space: normal;
+        word-break: break-word;
+        min-width: 300px;
+        max-width: 600px;
+    }
+}
+
+/* Existing / Enriched data mode toggle */
+.data-mode-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-bottom: 8px;
+
+    span {
+        font-size: 0.9rem;
+        color: #6c757d;
+
+        &.active {
+            font-weight: 600;
+            color: inherit;
+        }
+    }
+}

@@ -1,0 +1,166 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-users text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">User Management</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+                <div class="um-toolbar">
+                    <div class="um-filter">
+                        <label>Filter by role</label>
+                        <p-select [options]="roles" optionLabel="name" optionValue="id" [(ngModel)]="roleFilter"
+                            [showClear]="true" placeholder="All roles" (onChange)="loadUsers()"
+                            styleClass="um-select"></p-select>
+                    </div>
+                    <button appCan="create" pButton type="button" label="New User" icon="pi pi-user-plus"
+                        [raised]="true" (click)="openNew()"></button>
+                </div>
+
+                <div class="um-bulk" *ngIf="selectedUsers.length" appCan="edit">
+                    <span><strong>{{ selectedUsers.length }}</strong> user(s) selected</span>
+                    <p-select [options]="roles" optionLabel="name" optionValue="id" [(ngModel)]="bulkRoleId"
+                        placeholder="Choose role" styleClass="um-select"></p-select>
+                    <button pButton type="button" label="Assign to role" icon="pi pi-users"
+                        [disabled]="!bulkRoleId" (click)="assignSelected()"></button>
+                    <button pButton type="button" label="Clear" severity="secondary" [text]="true"
+                        (click)="selectedUsers = []"></button>
+                </div>
+
+                <p-table #dt [value]="users" [(selection)]="selectedUsers" dataKey="id" showGridlines
+                    [paginator]="true" [rows]="10" [rowsPerPageOptions]="[10, 25, 50]"
+                    [globalFilterFields]="['username','first_name','last_name','email','role_name']"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} users"
+                    [showCurrentPageReport]="true" class="primeTableAlign">
+                    <ng-template #caption>
+                        <div class="caption-container">
+                            <span style="margin-right: 10px;">Users</span>
+                            <input #search pInputText type="text" placeholder="Search..." style="width: 50%;"
+                                (input)="dt.filterGlobal(search.value, 'contains')" />
+                        </div>
+                    </ng-template>
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 3rem"><p-tableHeaderCheckbox /></th>
+                            <th pSortableColumn="username">Username <p-sortIcon field="username" /></th>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th pSortableColumn="role_name">Role <p-sortIcon field="role_name" /></th>
+                            <th>Status</th>
+                            <th>Last login</th>
+                            <th style="width: 170px;">Actions</th>
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-user>
+                        <tr>
+                            <td><p-tableCheckbox [value]="user" /></td>
+                            <td>
+                                {{ user.username }}
+                                <p-tag *ngIf="user.is_superuser" value="superuser" severity="warn" styleClass="ms-1" />
+                            </td>
+                            <td>{{ user.first_name }} {{ user.last_name }}</td>
+                            <td>{{ user.email }}</td>
+                            <td>{{ user.role_name || '—' }}</td>
+                            <td>
+                                <p-tag [value]="user.is_active ? 'Active' : 'Inactive'"
+                                    [severity]="user.is_active ? 'success' : 'secondary'" />
+                            </td>
+                            <td>{{ user.last_login ? (user.last_login | date:'dd-MMM-yyyy HH:mm') : 'Never' }}</td>
+                            <td>
+                                <button appCan="edit" pButton icon="pi pi-pencil" title="Edit"
+                                    style="margin-right: 5px;" (click)="openEdit(user)"></button>
+                                <button appCan="edit" pButton icon="pi pi-key" title="Reset password"
+                                    severity="secondary" style="margin-right: 5px;"
+                                    (click)="openPassword(user)"></button>
+                                <button [appCan]="user.is_active ? 'delete' : 'edit'" pButton
+                                    [icon]="user.is_active ? 'pi pi-ban' : 'pi pi-check'"
+                                    [title]="user.is_active ? 'Deactivate' : 'Activate'"
+                                    [severity]="user.is_active ? 'danger' : 'success'"
+                                    (click)="toggleActive(user)"></button>
+                            </td>
+                        </tr>
+                    </ng-template>
+                    <ng-template #emptymessage>
+                        <tr><td colspan="8">No users found.</td></tr>
+                    </ng-template>
+                </p-table>
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- Create / edit user -->
+<p-dialog [(visible)]="showUserDialog" [modal]="true" [style]="{ width: '560px' }"
+    [header]="editing ? 'Edit user' : 'New user'">
+    <form #userForm="ngForm" (ngSubmit)="saveUser(userForm)" novalidate autocomplete="off">
+        <p-message *ngIf="formError" severity="error" styleClass="mb-2">{{ formError }}</p-message>
+        <div class="row g-3">
+            <div class="col-6">
+                <label>Username <span class="required">*</span></label>
+                <input pInputText name="username" [(ngModel)]="form.username" #username="ngModel" required
+                    maxlength="150" pattern="^[\w.@+-]+$" class="full-width" />
+                <div class="error-msg" *ngIf="username.invalid && username.touched">
+                    Required. Letters, digits and &#64; . + - _ only.
+                </div>
+            </div>
+            <div class="col-6">
+                <label>Role (user category) <span class="required">*</span></label>
+                <p-select name="role" [options]="roles" optionLabel="name" optionValue="id"
+                    [(ngModel)]="form.role" #role="ngModel" required placeholder="Select role"
+                    appendTo="body" styleClass="full-width"></p-select>
+                <div class="error-msg" *ngIf="role.invalid && role.touched">Role is required.</div>
+            </div>
+            <div class="col-6">
+                <label>First name</label>
+                <input pInputText name="first_name" [(ngModel)]="form.first_name" maxlength="150" class="full-width" />
+            </div>
+            <div class="col-6">
+                <label>Last name</label>
+                <input pInputText name="last_name" [(ngModel)]="form.last_name" maxlength="150" class="full-width" />
+            </div>
+            <div class="col-12">
+                <label>Email</label>
+                <input pInputText type="email" name="email" [(ngModel)]="form.email" #email="ngModel" email
+                    class="full-width" />
+                <div class="error-msg" *ngIf="email.invalid && email.touched">Enter a valid email.</div>
+            </div>
+            <div class="col-12" *ngIf="!editing">
+                <label>Password <span class="required">*</span></label>
+                <input pInputText type="password" name="password" [(ngModel)]="form.password" #pwd="ngModel"
+                    required minlength="8" autocomplete="new-password" class="full-width" />
+                <div class="error-msg" *ngIf="pwd.invalid && pwd.touched">At least 8 characters.</div>
+            </div>
+            <div class="col-12 d-flex align-items-center">
+                <p-checkbox name="is_active" [(ngModel)]="form.is_active" [binary]="true" inputId="isActive" />
+                <label for="isActive" class="ms-2 mb-0">Active (can log in)</label>
+            </div>
+        </div>
+        <div class="um-dialog-actions">
+            <button pButton type="button" label="Cancel" severity="secondary" (click)="showUserDialog = false"></button>
+            <button pButton type="submit" [label]="editing ? 'Save' : 'Create'" icon="pi pi-check"></button>
+        </div>
+    </form>
+</p-dialog>
+
+<!-- Reset password -->
+<p-dialog [(visible)]="showPasswordDialog" [modal]="true" [style]="{ width: '420px' }"
+    [header]="'Reset password — ' + (passwordUser?.username || '')">
+    <p-message *ngIf="passwordError" severity="error" styleClass="mb-2">{{ passwordError }}</p-message>
+    <label>New password</label>
+    <input pInputText type="password" [(ngModel)]="newPassword" autocomplete="new-password" class="full-width" />
+    <div class="um-dialog-actions">
+        <button pButton type="button" label="Cancel" severity="secondary" (click)="showPasswordDialog = false"></button>
+        <button pButton type="button" label="Update password" icon="pi pi-key" [disabled]="newPassword.length < 8"
+            (click)="savePassword()"></button>
+    </div>
+</p-dialog>
+
+<p-confirmdialog />

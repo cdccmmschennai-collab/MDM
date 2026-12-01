@@ -1,0 +1,10 @@
+/* Center checkboxes in RolePermissionInline */
+.inline-group table td.field-can_view,
+.inline-group table td.field-can_create,
+.inline-group table td.field-can_edit,
+.inline-group table td.field-can_delete,
+.inline-group table td.field-can_export,
+.inline-group table td.delete {
+    text-align: center !important;
+    vertical-align: middle !important;
+}

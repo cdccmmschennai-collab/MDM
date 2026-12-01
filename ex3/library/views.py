@@ -1,0 +1,2439 @@
+from dataclasses import field
+from io import BytesIO
+import os
+import Levenshtein
+from click import Path
+from django.conf import settings
+from django.contrib.postgres import search
+from django.db import IntegrityError
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404
+from core.models import User
+from core.permissions import IsAdminRole, PagePermission
+
+# Excel upload/download "model" key -> screen (core_page.route) it belongs to
+MODEL_TO_ROUTE = {
+    'uom': 'uoms',
+    'attribute': 'attributes',
+    'attribute_values_units': 'attributevalues',
+    'manufacturer_details': 'manufacturer-details',
+    'manufacturer_profile': 'manufacturer-profile',
+    'manufacturer-reference': 'manufacturer-reference',
+    'discipline': 'discipline',
+    'item-category': 'item-category',
+    'value-master': 'value-master',
+    'noun': 'noun-master',
+    'modifier': 'modifier-master',
+    'template-master': 'template-master',
+    'classification-value': 'classification-value',
+    'classification-master': 'classification-master',
+    'material_group': 'material-group',
+    'item_source': 'item-source',
+    'datasource': 'data-source',
+}
+
+
+class ModelRoutePermissionMixin:
+    """Resolves the screen from the 'model' key in the request body (upload/download APIs)."""
+    permission_classes = [PagePermission]
+
+    def get_page_route(self, request):
+        return MODEL_TO_ROUTE.get(request.data.get('model'))
+from rest_framework.response import Response 
+from rest_framework import viewsets,permissions,generics,status
+from rest_framework.views import APIView
+from openpyxl import Workbook
+import pandas as pd
+from django.db.models import Func, IntegerField, Subquery, OuterRef,ProtectedError, Count, Exists
+
+from library.tasks import process_download_task, process_upload_task
+
+from .models import AttributeMaster, ClassificationMaster, ClassificationValue, ClassificationValueAttribute, DataSourceMaster, DisciplineMaster, ItemCategoryMaster, ItemMaster, ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerProfile, ManufacturerReferenceDetails, MaterialGroup, ModifierMaster, NounMaster, TemplateAttribute, TemplateMaster, UomMaster,AttributeValuesUnits, UploadJob, ValueMaster,ProjectConfiguration
+from .serializers import AttributeMasterSerializer, ExistingItemSearchSerializer, ExistingSourceItemSearchSerializer, ClassificationMasterSerializer, ClassificationValueSerializer, DataSourceMasterSerializer, DisciplineMasterSerializer, ItemCategoryMasterSerializer, ItemMasterManufacturerReferenceSerializer, ItemMasterSerializer, ItemSourceSerializer, ManufacturerDetailsSerializer, ManufacturerProfileSerializer, ManufacturerReferenceDetailsFuzzySerializer, ManufacturerReferenceDetailsSerializer, MaterialGroupSerializer, ModifierMasterSerializer, NounMasterSerializer, NounMasterSerializer, ProjectConfigurationSerializer, TemplateAttributeSerializer, TemplateMasterSerializer, UomMasterSerializer,AttributeValuesUnitsSerializer, ValueMasterSerializer
+from .ModelTemplate import MODEL_CONFIG, ModelTemplateHandler, cleanup_django_temp_uploads
+
+from library.tasks import process_upload_task
+from pathlib import Path
+from rest_framework.decorators import action
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.filters import SearchFilter
+from django.db.models import Q, F, FloatField, ExpressionWrapper
+from django.contrib.postgres.search import TrigramSimilarity
+from rapidfuzz import fuzz
+from django.db.models.functions import Length, Greatest, Lower, Trim
+from django.db.models import Q, F, Value, FloatField, IntegerField, ExpressionWrapper, Case, When
+import logging
+from Levenshtein import distance
+
+from library import serializers
+
+logger = logging.getLogger(__name__)
+
+class StandardResultsSetPagination(PageNumberPagination):
+    page_size = 50
+    page_size_query_param = 'page_size'
+    max_page_size = 500
+
+
+# class BookViewSet(viewsets.ModelViewSet):
+#     queryset = Book.objects.all()
+#     serializer_class = BookSerializer
+#     permission_classes=[PagePermission]
+    
+
+# class StudentViewSet(viewsets.ModelViewSet):
+#     queryset = Student.objects.all()
+#     serializer_class = StudentSerializer
+#     permission_classes=[PagePermission]
+
+class UserTrackingModelViewSet(viewsets.ModelViewSet):    
+    def perform_create(self, serializer):
+        serializer.save(
+            created_by=self.request.user.id,
+            modified_by=self.request.user.id
+        )
+
+    def perform_update(self, serializer):
+        serializer.save(modified_by=self.request.user.id)
+
+
+class UomViewSet(UserTrackingModelViewSet):
+    queryset = UomMaster.objects.all().order_by('uom_code')
+    serializer_class = UomMasterSerializer
+    permission_classes=[PagePermission]
+
+
+class AttributeMasterViewSet(UserTrackingModelViewSet):
+    queryset = AttributeMaster.objects.all().order_by('attribute_value')
+    serializer_class = AttributeMasterSerializer
+    permission_classes=[PagePermission]
+
+
+class AttributeValuesUnitsViewSet(UserTrackingModelViewSet):
+    queryset = AttributeValuesUnits.objects.all().order_by('attribute_units')
+    serializer_class = AttributeValuesUnitsSerializer
+    permission_classes=[PagePermission]
+
+class ManufacturerDetailsViewSet(UserTrackingModelViewSet):
+    queryset = ManufacturerDetails.objects.all().order_by('manufacturer_name')
+    serializer_class = ManufacturerDetailsSerializer
+    permission_classes=[PagePermission]
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        try:
+            self.perform_destroy(instance)
+        except ProtectedError:
+            return Response(
+                {"detail": "This item is referenced by other records. Please remove those references first."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except IntegrityError:
+            return Response(
+                {"detail": "This item cannot be deleted due to database constraints."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ManufacturerProfileViewSet(UserTrackingModelViewSet):
+    queryset = ManufacturerProfile.objects.all().order_by('manufacturer_profile_ref')
+    serializer_class = ManufacturerProfileSerializer
+    permission_classes=[PagePermission]
+
+class DisciplineMasterViewSet(UserTrackingModelViewSet):
+    queryset = DisciplineMaster.objects.all().order_by('discipline')
+    serializer_class = DisciplineMasterSerializer
+    permission_classes=[PagePermission]
+
+
+class ItemCategoryMasterViewSet(UserTrackingModelViewSet):
+    queryset = ItemCategoryMaster.objects.all().order_by('item_category')
+    serializer_class = ItemCategoryMasterSerializer
+    permission_classes=[PagePermission]
+
+class ValueMasterViewSet(UserTrackingModelViewSet):
+    """
+    Value Master holds ~400k rows, so the list is paged and searched on the server.
+
+    - `?page=N&page_size=M` -> paged response {count, next, previous, results}
+      (used by the Value Master screen and the Item Master value search).
+    - `?search=text` -> case-insensitive "contains" on description OR abbreviation,
+      the same match the screens previously did in the browser.
+    - No `page` param -> plain list as before, so existing callers keep working.
+    """
+    queryset = ValueMaster.objects.all().order_by('item_value_description')
+    serializer_class = ValueMasterSerializer
+    permission_classes=[PagePermission]
+    pagination_class = StandardResultsSetPagination
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(item_value_description__icontains=search) |
+                Q(item_value_abbreviation__icontains=search)
+            ).annotate(
+                # Best matches first: exact (0), starts-with (1), contains (2); then alphabetical.
+                match_rank=Case(
+                    When(Q(item_value_description__iexact=search) |
+                         Q(item_value_abbreviation__iexact=search), then=Value(0)),
+                    When(Q(item_value_description__istartswith=search) |
+                         Q(item_value_abbreviation__istartswith=search), then=Value(1)),
+                    default=Value(2),
+                    output_field=IntegerField(),
+                )
+            ).order_by('match_rank', 'item_value_description', 'id')
+        return queryset
+
+    def paginate_queryset(self, queryset):
+        # Only page when the client asks for it; keeps the old un-paged response otherwise.
+        if 'page' not in self.request.query_params:
+            return None
+        return super().paginate_queryset(queryset)
+
+class ManufacturerReferenceDetailsViewSet(UserTrackingModelViewSet):
+    queryset = ManufacturerReferenceDetails.objects.select_related('manufacturer').all().order_by('material_number')
+    serializer_class = ManufacturerReferenceDetailsSerializer
+    permission_classes=[PagePermission]
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [SearchFilter]
+    search_fields = [
+        'hers_number',
+        'material_number__material_code',
+        'manufacturer_part_number',
+        'oem_part_number',
+        'oem_model_number',
+        'oem_serial_number',
+        'drawing_number',
+        'position_number',
+        'tag_number',
+        'assembly_number',
+        'material_status',
+        'manufacturer__manufacturer_name',
+        'manufacturer__manufacturer_code',
+    ]
+
+
+    def get_queryset(self):
+       qs = super().get_queryset()
+       params = self.request.query_params
+
+       # Map serializer/display fields to actual model lookups
+       fk_map = {
+           'manufacturer_name': 'manufacturer__manufacturer_name',
+           'manufacturer_code': 'manufacturer__manufacturer_code',
+           'manufacturer_number': 'manufacturer__manufacturer_code',
+           'material_number': 'material_number__material_code',
+       }
+
+       # Allow filtering by any serializer field passed as query param
+       fields = getattr(getattr(self.serializer_class, 'Meta', None), 'fields', []) or []
+
+       for field in fields:
+           if field in params:
+               value = params.get(field)
+               if value is None or value == '':
+                   continue
+
+               lookup = fk_map.get(field, field)
+
+               # Use exact match for numeric/id-like fields, icontains for text
+               if field in ('id', 'manufacturer', 'created_by', 'modified_by'):
+                   try:
+                       qs = qs.filter(**{lookup: value})
+                   except Exception:
+                       continue
+               else:
+                   try:
+                       qs = qs.filter(**{f"{lookup}__icontains": value})
+                   except Exception:
+                       continue
+
+       return qs
+    
+       
+
+class ProjectConfigurationViewSet(UserTrackingModelViewSet):
+    queryset = ProjectConfiguration.objects.all().order_by('-created_date')
+    serializer_class = ProjectConfigurationSerializer
+    permission_classes=[PagePermission]
+
+class NounMasterViewSet(UserTrackingModelViewSet):
+    queryset = NounMaster.objects.all().order_by('noun_name')
+    serializer_class = NounMasterSerializer
+    permission_classes=[PagePermission]
+
+class ModifierMasterViewSet(UserTrackingModelViewSet):
+    queryset = ModifierMaster.objects.all().order_by('modifier_name')
+    serializer_class = ModifierMasterSerializer
+    permission_classes=[PagePermission]
+
+
+class DownloadTemplate(ModelRoutePermissionMixin, APIView):
+    def get_required_action(self, request):
+        # blank template = view; full data download = export
+        return 'export' if request.data.get('type') == 'data' else 'view'
+
+    def post(self, request):
+        try:
+            body = request.data
+        except:
+            body = {}
+            
+
+        model_type = body.get("model")
+        if not model_type:
+            return Response({"error": "Model type is required. Provide 'model' parameter in request body"}, status=400)
+        
+        request_type = body.get("type", "template")  # template or data
+
+        if model_type in ['template-master', 'classification-master', 'classification-value']:
+            wb, filename, error = ModelTemplateHandler.generate_denormalized_workbook(model_type, request_type)
+        else:               
+            wb, filename, error = ModelTemplateHandler.generate_workbook(model_type, request_type)
+        
+        if error:
+            return Response({"error": error}, status=400)
+        
+        # Prepare response
+        response = HttpResponse(
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        wb.save(response)
+        
+        return response
+    
+class UploadTemplate(ModelRoutePermissionMixin, APIView):
+    required_action = 'create'
+
+    def post(self, request):
+        file = request.FILES.get("file")
+        if file is None:
+            return Response({"error": "No file uploaded"}, status=400)
+
+        model_type = request.data.get("model")
+        if not model_type:
+            return Response({"error": "Model type is required. Provide 'model' parameter in request body"}, status=400)
+        
+        logger.info(f"upload Template: Received upload for model: {model_type} by user: {request.user.username}")
+
+        Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+        
+        # in_progress_jobs = UploadJob.objects.filter(status='processing')
+        # if in_progress_jobs.exists():
+        #     return Response(
+        #         {"error": "You already have an upload in progress. Please wait until it finishes."},
+        #         status=status.HTTP_409_CONFLICT  # Conflict
+        #     )
+        
+             
+        #cleanup_django_temp_uploads(keep=2)
+
+        upload_path = settings.UPLOAD_DIR / file.name
+        with open(upload_path, "wb+") as destination:
+            for chunk in file.chunks():
+                destination.write(chunk)
+        logger.info(f"upload Template in folder: File saved to {upload_path}")
+
+        job = UploadJob.objects.create(model_type=model_type,file=str(upload_path),created_by=request.user,status='pending',report_file='upload')
+        
+        #process_upload_task.delay(str(job.job_id))
+        process_upload_task(str(job.job_id))
+        
+
+        return Response({"job_id": job.job_id,"status": "processing"}, status=202)
+       
+        
+class UploadJobStatusView(APIView):
+    def get(self, request, job_id):
+        try:
+            job = UploadJob.objects.get(job_id=job_id)
+            return Response({
+                "status": job.status,
+                "total_rows": job.total_rows,
+                "processed_rows": job.processed_rows,
+                "success": job.success_count,
+                "failed": job.failed_count,
+                "error": job.error,
+                "report_file": job.report_file,
+                "file": job.file
+            })
+        except UploadJob.DoesNotExist:
+            return Response({"error": "Job not found"}, status=404)
+        
+
+class downloadDetailReportView(APIView):
+    def get(self, request, job_id):
+        job = get_object_or_404(UploadJob, job_id=job_id)
+
+        if not job.file:
+            raise Http404("Details report not found")
+
+        # try:
+        #     file_path = job.report_file  # temp file path
+        # except ValueError:
+        #     raise Http404("File path is not accessible")
+
+        # if not file_path or not os.path.exists(file_path):
+        #      raise Http404("Report file path is invalid or missing")
+        
+        # if not os.path.exists(file_path):
+        #     raise Http404("Report file does not exist")
+        if job.report_file == 'upload':
+            report_filename = f"upload_report_{job_id}.xlsx"
+            report_path = os.path.join(settings.UPLOAD_DIR,report_filename)
+
+            response = FileResponse(
+                open(report_path, 'rb'),
+                as_attachment=True,
+                filename=f"Details_Report_{job_id}.xlsx",
+                content_type=(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                )
+            )
+        elif job.report_file == 'download':
+            report_filename = job.file.split('/')[-1]
+            report_path = os.path.join(job.file)  # Assuming the file field stores the full path
+
+            if not os.path.exists(report_path):
+                raise Http404("File not found")
+
+            response = FileResponse(
+                open(report_path, 'rb'),
+                as_attachment=True,
+                filename=f"{report_filename}_{job_id}.csv",
+                content_type=(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                )
+            )
+
+        return response
+
+
+#clear upload files from media/uploads/ write api
+class ClearUploadFilesView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def delete(self, request):
+        upload_dir = settings.UPLOAD_DIR
+        if not os.path.exists(upload_dir):
+            return Response({"message": "Upload directory does not exist."}, status=404)
+
+        deleted_files = []
+        for filename in os.listdir(upload_dir):
+            file_path = os.path.join(upload_dir, filename)
+            try:
+                if os.path.isfile(file_path):
+                    os.remove(file_path)
+                    deleted_files.append(filename)
+            except Exception as e:
+                logger.error(f"Error deleting file {file_path}: {e}")
+
+        return Response({
+            "message": "Upload files cleared.",
+            "deleted_files": deleted_files
+        })
+
+
+def source_only_items(exclude_completed_enriched=False):
+    """
+    ItemSource materials that have a classification template but no ClassificationValue
+    record. Their noun/modifiers come from the template (ClassificationMaster).
+    exclude_completed_enriched: also drop items already completed in Item Master
+    (Item Master's own lists use this).
+    """
+    # NOT EXISTS (anti-join on the indexed item_code) instead of NOT IN: with ~500k
+    # ClassificationValue rows NOT IN cannot be hashed in work_mem and never finishes.
+    qs = (
+        ItemSource.objects
+        .filter(classification_template__isnull=False)
+        .exclude(Exists(ClassificationValue.objects.filter(item_code_id=OuterRef('material_code'))))
+    )
+    if exclude_completed_enriched:
+        qs = qs.exclude(Exists(ItemMaster.objects.filter(
+            item_code_id=OuterRef('material_code'), classification__isnull=True, isCompleted=True)))
+    return qs
+
+
+def existing_source_items_qs():
+    """
+    Base queryset for 'existing' mode searches: every ItemSource item, with its template's
+    noun/modifiers and its ClassificationValue (if any) loaded for ExistingSourceItemSearchSerializer.
+    """
+    return (
+        ItemSource.objects
+        .select_related(
+            'classification_template__noun', 'classification_template__modifier1',
+            'classification_template__modifier2', 'classification_template__modifier3',
+            'uom', 'discipline', 'material_group',
+        )
+        .prefetch_related('material_code_classification')
+        .order_by('material_code')
+    )
+
+
+def source_only_classification_data(item_code, template_id=None):
+    """
+    ClassificationValue-shaped data for a source-only item (no ClassificationValue record):
+    its ItemSource details plus its template's attributes with no values.
+    template_id None -> the item's own classification template. Returns None if not found.
+    """
+    item_qs = ItemSource.objects.select_related('classification_template').filter(material_code=item_code)
+    if template_id:
+        item_qs = item_qs.filter(classification_template_id=template_id)
+    item = item_qs.first()
+    if not item or not item.classification_template:
+        return None
+    template_attrs = ClassificationMasterSerializer(item.classification_template).data['attributes']
+    for attr in template_attrs:
+        attr['value_details'] = None
+    return {
+        'id': None,
+        'template_id': item.classification_template.template_id,
+        'attributes': template_attrs,
+        'item_source_details': ItemSourceSerializer(item).data,
+        'isCompleted': False,
+    }
+
+
+class TemplateMasterView(UserTrackingModelViewSet):
+    queryset = TemplateMaster.objects.all().order_by('-created_date')
+    serializer_class = TemplateMasterSerializer
+    permission_classes=[PagePermission]
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        # ?include_source=1 -> also list, read-only, the templates existing source items use
+        # whose noun/modifier combination has no Template Master row.
+        if request.query_params.get('include_source') != '1' or not isinstance(response.data, list):
+            return response
+
+        defined = set(TemplateMaster.objects.values_list('noun_id', 'modifier1_id', 'modifier2_id', 'modifier3_id'))
+        counts = dict(
+            ItemSource.objects.filter(classification_template__isnull=False)
+            .values_list('classification_template_id')
+            .annotate(n=Count('id'))
+        )
+        source_templates = (
+            ClassificationMaster.objects.filter(template_id__in=counts.keys())
+            .select_related('noun', 'modifier1', 'modifier2', 'modifier3')
+            .prefetch_related('attributes__attribute')
+            .order_by('template_id')
+        )
+        rows = []
+        for cm in source_templates:
+            if (cm.noun_id, cm.modifier1_id, cm.modifier2_id, cm.modifier3_id) in defined:
+                continue
+            row = ClassificationMasterSerializer(cm).data
+            row['id'] = f'src-{cm.template_id}'   # unique key for the table, never edited
+            row['is_source'] = True
+            row['source_item_count'] = counts.get(cm.template_id, 0)
+            rows.append(row)
+        response.data = list(response.data) + rows
+        return response
+
+class ClassificationValueViewSet(UserTrackingModelViewSet):
+    queryset = ClassificationValue.objects.all().order_by('-created_date')
+    serializer_class = ClassificationValueSerializer
+    permission_classes=[PagePermission]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+
+        noun = self.request.query_params.get('noun')
+        modifier1 = self.request.query_params.get('modifier1')
+        modifier2 = self.request.query_params.get('modifier2')
+        modifier3 = self.request.query_params.get('modifier3')
+        template_id = self.request.query_params.get('template_id')
+        item_code = self.request.query_params.get('item_code')
+
+        if noun:
+            qs = qs.filter(noun_id=noun)
+
+        if modifier1:
+            qs = qs.filter(modifier1_id=modifier1)
+        else:
+            qs = qs.filter(modifier1__isnull=True)
+
+        if modifier2:
+            qs = qs.filter(modifier2_id=modifier2)
+        else:
+            qs = qs.filter(modifier2__isnull=True)
+
+        if modifier3:
+            qs = qs.filter(modifier3_id=modifier3)
+        else:
+            qs = qs.filter(modifier3__isnull=True)
+        if template_id:
+            qs = qs.filter(template_id=template_id)
+        if item_code:
+            qs = qs.filter(item_code=item_code)
+
+
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        # Source-only item (no ClassificationValue record): return its template attributes
+        # with empty values so the page can still show it.
+        item_code = request.query_params.get('item_code')
+        if item_code and isinstance(response.data, list) and not response.data:
+            data = source_only_classification_data(item_code, request.query_params.get('template_id') or None)
+            if data:
+                response.data = [data]
+        return response
+
+    @action(detail=False, methods=['delete'], url_path='delete-all', permission_classes=[PagePermission])
+    def delete_all(self, request):
+        try:
+            count, _ = ClassificationValue.objects.all().delete()
+            return Response(
+                {
+                    "message": "All classification value records deleted successfully",
+                    "deleted_count": count
+                },
+                status=status.HTTP_200_OK
+            )
+        except ProtectedError:
+            return Response(
+                {"detail": "This items is referenced by other records. Please remove those references first."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except IntegrityError:
+            return Response(
+                {"detail": "This items cannot be deleted due to database constraints."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+    
+
+class ClassificationMasterViewSet(UserTrackingModelViewSet):
+    queryset = ClassificationMaster.objects.all().order_by('-created_date')
+    serializer_class = ClassificationMasterSerializer
+    permission_classes=[PagePermission]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+
+        noun = self.request.query_params.get('noun')
+        modifier1 = self.request.query_params.get('modifier1')
+        modifier2 = self.request.query_params.get('modifier2')
+        modifier3 = self.request.query_params.get('modifier3')
+
+        if noun:
+            qs = qs.filter(noun_id=noun)
+
+        if modifier1:
+            qs = qs.filter(modifier1_id=modifier1)
+        else:
+            qs = qs.filter(modifier1__isnull=True)
+
+        if modifier2:
+            qs = qs.filter(modifier2_id=modifier2)
+        else:
+            qs = qs.filter(modifier2__isnull=True)
+
+        if modifier3:
+            qs = qs.filter(modifier3_id=modifier3)
+        else:
+            qs = qs.filter(modifier3__isnull=True)
+
+        return qs
+
+    @action(detail=False, methods=['delete'], url_path='delete-all', permission_classes=[PagePermission])
+    def delete_all(self, request):
+         try:
+            count, _ = ClassificationMaster.objects.all().delete()
+            return Response(
+                {
+                    "message": "All classification records deleted successfully",
+                    "deleted_count": count
+                },
+                status=status.HTTP_200_OK
+            )
+         except ProtectedError:
+              return Response(
+                {"detail": "This item is referenced by other records. Please remove those references first."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+         except IntegrityError:
+            return Response(
+                {"detail": "This item cannot be deleted due to database constraints."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+    
+class ClassificationValueDropdownAPIView(APIView):
+    permission_classes = [PagePermission]
+    page_route = ['classification-value', 'item-master', 'item-master-1']
+    required_action = 'view'
+
+    @staticmethod
+    def _apply_filters(qs, prefix, noun, mod1, mod2, mod3):
+        """Progressive noun/modifier filters; prefix points at the noun/modifier owner."""
+        if noun:
+            qs = qs.filter(**{f'{prefix}noun_id': noun})
+        for name, val in (('modifier1', mod1), ('modifier2', mod2), ('modifier3', mod3)):
+            if val is None:
+                continue
+            if val == '0':
+                qs = qs.filter(**{f'{prefix}{name}__isnull': True})
+            else:
+                qs = qs.filter(**{f'{prefix}{name}_id': val})
+        return qs
+
+    def get(self, request):
+        level = request.GET.get('level')
+        isItemMaster=request.GET.get('page')
+        # Item Master (page=im) and Classification Value (source=1) also list source-only items
+        include_source = bool(isItemMaster) or request.GET.get('source') == '1'
+
+        noun = request.GET.get('noun')
+        mod1 = request.GET.get('modifier1')
+        mod2 = request.GET.get('modifier2')
+        mod3 = request.GET.get('modifier3')
+        template_id = request.GET.get('template_id')
+        if template_id == '0':
+            template_id = None
+
+        qs = ClassificationValue.objects.all()
+
+        if isItemMaster:
+            qs = qs.filter(isCompleted=False)
+
+        qs = self._apply_filters(qs, '', noun, mod1, mod2, mod3)
+        if template_id:
+            qs = qs.filter(template_id=template_id)
+
+        # Source-only materials (ItemSource + template, no ClassificationValue)
+        src = None
+        if include_source:
+            src = self._apply_filters(source_only_items(exclude_completed_enriched=bool(isItemMaster)),
+                                      'classification_template__', noun, mod1, mod2, mod3)
+            if template_id:
+                src = src.filter(classification_template_id=template_id)
+
+        def merged(cv_fields, src_fields, sort_key):
+            """ClassificationValue rows plus source-only rows renamed to the same keys, de-duplicated."""
+            rows = {}
+            for r in qs.values(*cv_fields).distinct():
+                rows.setdefault(tuple(r[f] for f in cv_fields), r)
+            if src is not None:
+                for r in src.values(*src_fields).distinct():
+                    row = {cf: r[sf] for cf, sf in zip(cv_fields, src_fields)}
+                    rows.setdefault(tuple(row[f] for f in cv_fields), row)
+            return sorted(rows.values(), key=sort_key)
+
+        cm = 'classification_template__'
+
+        # Decide what to return
+        if level == 'noun':
+            data = merged(['noun_id', 'noun__noun_name'],
+                          [f'{cm}noun_id', f'{cm}noun__noun_name'],
+                          lambda r: r['noun__noun_name'] or '')
+
+        elif level == 'modifier1':
+            data = []
+            has_none = qs.filter(modifier1__isnull=True).exists() or (
+                src is not None and src.filter(classification_template__modifier1__isnull=True).exists())
+            if has_none:
+                data.insert(0, {
+                    "modifier1_id": 0,
+                    "modifier1__modifier_name": "--"
+                })
+            qs = qs.filter(modifier1__isnull=False)
+            if src is not None:
+                src = src.filter(classification_template__modifier1__isnull=False)
+            data.extend(merged(['modifier1_id', 'modifier1__modifier_name'],
+                               [f'{cm}modifier1_id', f'{cm}modifier1__modifier_name'],
+                               lambda r: r['modifier1__modifier_name'] or ''))
+
+        elif level == 'modifier2':
+            qs = qs.filter(modifier2__isnull=False)
+            if src is not None:
+                src = src.filter(classification_template__modifier2__isnull=False)
+            data = merged(['modifier2_id', 'modifier2__modifier_name'],
+                          [f'{cm}modifier2_id', f'{cm}modifier2__modifier_name'],
+                          lambda r: r['modifier2__modifier_name'] or '')
+
+        elif level == 'modifier3':
+            qs = qs.filter(modifier3__isnull=False)
+            if src is not None:
+                src = src.filter(classification_template__modifier3__isnull=False)
+            data = merged(['modifier3_id', 'modifier3__modifier_name'],
+                          [f'{cm}modifier3_id', f'{cm}modifier3__modifier_name'],
+                          lambda r: r['modifier3__modifier_name'] or '')
+
+        elif level == 'template':
+            data = merged(['template_id'], ['classification_template_id'],
+                          lambda r: r['template_id'])
+
+        elif level == 'item_code':
+            data = merged(['item_code', 'template_id'], ['material_code', 'classification_template_id'],
+                          lambda r: str(r['item_code']))
+
+        else:
+            return Response(
+                {'error': 'Invalid level'},
+                status=400
+            )
+
+        # Item Master (page=im) only: every Noun of Noun Master, and Modifiers / Templates also from
+        # the Classification Master templates of the selected Noun (even before materials exist).
+        # Material codes (item_code) still come from the materials only. Other screens: unchanged.
+        if isItemMaster and level in ('noun', 'modifier1', 'modifier2', 'modifier3', 'template'):
+            data = self._with_all_nouns_and_templates(level, list(data), noun, mod1, mod2, mod3)
+
+        return Response(data)
+
+    def _with_all_nouns_and_templates(self, level, data, noun, mod1, mod2, mod3):
+        if level == 'noun':
+            return [{'noun_id': i, 'noun__noun_name': name}
+                    for i, name in NounMaster.objects.order_by('noun_name').values_list('id', 'noun_name')]
+
+        templates = self._apply_filters(ClassificationMaster.objects.all(), '', noun, mod1, mod2, mod3)
+        if level == 'template':
+            have = {r['template_id'] for r in data}
+            for t in templates.values_list('template_id', flat=True).distinct():
+                if t not in have:
+                    data.append({'template_id': t})
+                    have.add(t)
+            return sorted(data, key=lambda r: r['template_id'])
+
+        # Modifier 1/2/3: only the Modifiers related to the selected Noun (and previous Modifiers):
+        # those that have materials or a Classification Master template for the selection.
+        # "--" is listed when such a template/material has no Modifier at this level.
+        id_key, name_key = f'{level}_id', f'{level}__modifier_name'
+        valid = {r[id_key] for r in data}
+        valid |= set(templates.filter(**{f'{level}__isnull': False}).values_list(f'{level}_id', flat=True))
+        if templates.filter(**{f'{level}__isnull': True}).exists():
+            valid.add(0)
+        related = ModifierMaster.objects.filter(id__in=valid - {0}).order_by('modifier_name')
+        rows = [{id_key: 0, name_key: '--', 'valid': True}] if 0 in valid else []
+        rows += [{id_key: i, name_key: n, 'valid': True} for i, n in related.values_list('id', 'modifier_name')]
+        return rows
+
+
+class ClassificationMasterDropdownAPIView(APIView):
+    permission_classes = [PagePermission]
+    page_route = ['classification-master', 'item-search', 'item-master', 'item-master-1']
+    required_action = 'view'
+
+    def get(self, request):
+        level = request.GET.get('level')
+
+        noun = request.GET.get('noun')
+        mod1 = request.GET.get('modifier1')
+        mod2 = request.GET.get('modifier2')
+        mod3 = request.GET.get('modifier3')        
+
+        qs = ClassificationMaster.objects.all()
+
+        # Apply filters progressively
+        if noun:
+            qs = qs.filter(noun_id=noun)
+        if mod1:
+            qs = qs.filter(modifier1_id=mod1)
+        if mod2 and mod2 != '0':
+            qs = qs.filter(modifier2_id=mod2)
+        if mod3 and mod3 != '0':
+            qs = qs.filter(modifier3_id=mod3)        
+        
+
+        # Decide what to return
+        if level == 'noun':
+            data = list(qs.order_by('noun__noun_name').distinct('noun__noun_name').values('noun_id', 'noun__noun_name'))
+
+        elif level == 'modifier1':
+            data = []
+            if qs.filter(modifier1__isnull=True).exists():
+                data.insert(0, {
+                    "modifier1_id": 0,
+                    "modifier1__modifier_name": "--"
+                })
+            modifiers = (qs.filter(modifier1__isnull=False)
+                        .order_by('modifier1__modifier_name')
+                        .values('modifier1_id', 'modifier1__modifier_name')
+                        .distinct())     
+            data.extend(list(modifiers))        
+            
+
+        elif level == 'modifier2':
+            data = qs.filter(modifier2__isnull=False).values('modifier2_id','modifier2__modifier_name').order_by('modifier2__modifier_name').distinct()
+
+        elif level == 'modifier3':
+            data = qs.filter( modifier3__isnull=False).values('modifier3_id','modifier3__modifier_name').order_by('modifier3__modifier_name').distinct()
+        
+
+        else:
+            return Response(
+                {'error': 'Invalid level'},
+                status=400
+            )
+
+        return Response(data)
+    
+class MaterialGroupViewSet(UserTrackingModelViewSet):
+    queryset = MaterialGroup.objects.all().order_by('material_group_id')
+    serializer_class = MaterialGroupSerializer
+    permission_classes=[PagePermission]
+
+class ItemSourceViewSet(UserTrackingModelViewSet):
+    queryset = ItemSource.objects.select_related('uom', 'discipline', 'material_group').order_by('material_code')
+    serializer_class = ItemSourceSerializer
+    permission_classes=[PagePermission]
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [SearchFilter]    
+    search_fields =  [ 'material_code',
+            'short_desc',
+            'material_group__material_desc',
+            'basic_text',
+            'internal_comments',
+            'inspection_text',
+            'po_text']
+    
+    @action(detail=False, methods=['delete'], url_path='delete-all', permission_classes=[PagePermission])
+    def delete_all(self, request):
+        try:
+            count, _ = ItemSource.objects.all().delete()
+            return Response(
+            {
+                "message": "All item soure records deleted successfully",
+                "deleted_count": count
+            },
+            status=status.HTTP_200_OK
+        )
+        except ProtectedError:
+            return Response(
+                {"detail": "This item is referenced by other records. Please remove those references first."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except IntegrityError:
+            return Response(
+                {"detail": "This item cannot be deleted due to database constraints."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+
+class ItemMasterViewSet(UserTrackingModelViewSet):
+    queryset = ItemMaster.objects.all() .order_by('-created_date')
+    serializer_class = ItemMasterSerializer
+    permission_classes = [PagePermission]
+
+    def get_queryset(self):
+        return (
+            ItemMaster.objects
+            # linked items: completion lives on the ClassificationValue;
+            # source-only items (no ClassificationValue): on ItemMaster.isCompleted
+            .filter(Q(classification__isCompleted=False) |
+                    Q(classification__isnull=True, isCompleted=False))
+            .order_by('-created_date')
+        )
+
+class ItemMasterDropdownAPIView(APIView):
+    permission_classes = [PagePermission]
+    page_route = ['item-master', 'item-master-1']
+    required_action = 'view'
+
+    def get(self, request):        
+        item_code = request.GET.get('item_code')
+        template_id = request.GET.get('template_id')
+        noun = request.GET.get('noun')
+        mod1 = request.GET.get('modifier1')
+        mod2 = request.GET.get('modifier2')
+        mod3 = request.GET.get('modifier3')
+        
+        if not item_code:
+                return Response({'error': 'item_code is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        source_qs = ClassificationValue.objects.filter(item_code=item_code, template_id=template_id)
+        
+        # Apply filters progressively
+        if noun:
+            source_qs = source_qs.filter(noun_id=noun)
+        if mod1:
+            source_qs = source_qs.filter(modifier1_id=mod1)
+        if mod2 and mod2 != '0':
+            source_qs = source_qs.filter(modifier2_id=mod2)
+        if mod3 and mod3 != '0':
+            source_qs = source_qs.filter(modifier3_id=mod3)
+        
+        source_qs = source_qs.first()
+
+        if source_qs:
+            classification_data = ClassificationValueSerializer(source_qs).data
+        else:
+            # Source-only item: no ClassificationValue record
+            classification_data = source_only_classification_data(item_code, template_id)
+
+        source_mf_qa=ManufacturerReferenceDetails.objects.filter(material_number=item_code)
+        enriched_qa=ItemMaster.objects.filter(item_code=item_code, template_id=template_id).first()        
+        enrished_mf_qa=ItemMasterManufacturerReference.objects.filter(            
+            ItemMaster_id=enriched_qa.id
+        ) if enriched_qa else ItemMasterManufacturerReference.objects.none()
+        return Response({
+            "classification_data":  classification_data,
+            "classification_mf_data": ManufacturerReferenceDetailsSerializer(source_mf_qa, many=True).data,
+            "enriched_data": ItemMasterSerializer(enriched_qa).data if enriched_qa else None,
+            "enriched_mf_data": ItemMasterManufacturerReferenceSerializer(enrished_mf_qa, many=True).data
+        })
+    
+    @staticmethod
+    def _mark_completed(item_master, classification_id):
+        """Flag the item as enriched-complete: on its ClassificationValue when it has one,
+        and always on the ItemMaster row (the only flag for source-only items)."""
+        if classification_id:
+            ClassificationValue.objects.filter(id=classification_id).update(isCompleted=True)
+        ItemMaster.objects.filter(pk=item_master.pk).update(isCompleted=True)
+
+    def put(self, request):
+        enriched_data = request.data.get('enriched_data')
+        enriched_mf_data = request.data.get('enriched_mf_data')
+        isenrichedCompleted =request.data.get('isenrichedCompleted')
+        
+        
+        if not enriched_data:
+                return Response({'error': 'enriched data and enrished manufacture reference are required'}, status=status.HTTP_400_BAD_REQUEST)
+        enriched_data['manufacturerReferences'] = enriched_mf_data
+        master_id = enriched_data.get('id')
+
+        if master_id:
+            try:
+                instance = ItemMaster.objects.get(id=master_id)
+            except ItemMaster.DoesNotExist:
+                    return Response({'error': 'ItemMaster not found for given id'},status=status.HTTP_404_NOT_FOUND)
+            # Update existing record
+            serializer = ItemMasterSerializer(instance, data=enriched_data, partial=True)
+            serializer.attributes=enriched_data.get('attributes',[])
+            serializer.manufacturerReferences=enriched_data.get('manufacturerReferences',[])
+            if serializer.is_valid():
+                serializer.save(modified_by=request.user.id)
+                if isenrichedCompleted:
+                    self._mark_completed(serializer.instance, enriched_data.get('classification'))
+                return Response(serializer.data, status=status.HTTP_200_OK)
+            else:
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        # Create new record
+        serializer = ItemMasterSerializer(data=enriched_data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(created_by=request.user.id,modified_by=request.user.id)
+        if isenrichedCompleted:
+            self._mark_completed(serializer.instance, enriched_data.get('classification'))
+
+        
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+      
+    
+class StartDownloadData(ModelRoutePermissionMixin, APIView):
+    def get_required_action(self, request):
+        return 'export' if request.data.get('type') == 'data' else 'view'
+
+    def post(self, request):
+        try:
+            body = request.data
+        except:
+            body = {}
+            
+
+        model_type = body.get("model")
+        if not model_type:
+            return Response({"error": "Model type is required. Provide 'model' parameter in request body"}, status=400)
+        
+        request_type = body.get("type", "template")  # template or data
+
+        Path(settings.DOWNLOAD_DIR).mkdir(parents=True, exist_ok=True)
+
+        # if model_type in ['template-master', 'classification-master', 'classification-value']:
+        #     wb, filename, error = ModelTemplateHandler.generate_denormalized_workbook(model_type, request_type)
+        # else:               
+        #     wb, filename, error = ModelTemplateHandler.generate_workbook(model_type, request_type)
+        
+        # if error:
+        #     return Response({"error": error}, status=400)
+        
+        # # Prepare response
+        # response = HttpResponse(
+        #     content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        # )
+        # response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        # wb.save(response)
+        
+        # return response
+        config = MODEL_CONFIG[model_type]
+        filename = config["filename"]
+        download_path = settings.DOWNLOAD_DIR / filename
+
+        job = UploadJob.objects.create(model_type=model_type,file=str(download_path),created_by=request.user,status='pending',report_file='download')
+        
+        #process_download_task.delay(str(job.job_id),model_type,request_type)
+        process_download_task(str(job.job_id),model_type,request_type)
+        
+
+        return Response({"job_id": job.job_id,"status": "processing"}, status=202)
+
+
+class DataSourceMasterViewSet(UserTrackingModelViewSet):
+    queryset = DataSourceMaster.objects.all().order_by('dataSource_value')
+    serializer_class = DataSourceMasterSerializer
+    permission_classes=[PagePermission]
+
+class dynamic_fuzzy_search(APIView):
+   
+   class StandardResultsSetPagination(PageNumberPagination):
+        page_size = 50  # Default 50 records per page
+        page_size_query_param = 'page_size'
+        max_page_size = 200
+   
+   @staticmethod
+   def get_lookup(field, operator):
+    if operator == 'equals':
+        return field
+    elif operator == 'contains':
+        return f"{field}__icontains"
+    elif operator == 'startswith':
+        return f"{field}__istartswith"
+    elif operator == 'endswith':
+        return f"{field}__iendswith"
+    elif operator == 'gt':
+        return f"{field}__gt"
+    elif operator == 'lt':
+        return f"{field}__lt"
+    else:
+        return f"{field}__icontains"
+    
+   def post(self, request):     
+        filters = request.data.get('filters', [])
+        if not isinstance(filters, list):
+            return Response({"error": "Filters must be a list"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Get all rows
+        qs = ManufacturerReferenceDetails.objects.select_related('manufacturer').all()
+        results = []
+
+        for obj in qs:
+            score_total = 0
+            count = 0
+
+            for f in filters:
+                field = f.get("field")
+                operator = f.get("operator")
+                value = str(f.get("value", "")).strip().lower()
+                obj_value = str(getattr(obj, field, "")).strip().lower()
+
+                if operator == "contains":
+                    score = fuzz.partial_ratio(value, obj_value)
+                elif operator == "=":
+                    score = 100 if value == obj_value else 0
+                elif operator == ">":
+                    try:
+                        score = 100 if float(obj_value) > float(value) else 0
+                    except:
+                        score = 0
+                elif operator == "<":
+                    try:
+                        score = 100 if float(obj_value) < float(value) else 0
+                    except:
+                        score = 0
+                else:
+                    score = 0
+
+                score_total += score
+                count += 1
+
+            match_percentage = score_total / count if count else 0
+
+            if match_percentage >= 70:
+                obj.match_percentage = round(match_percentage, 2)
+                results.append(obj)
+
+        # Serialize results
+        paginator = self.StandardResultsSetPagination()
+        page = paginator.paginate_queryset(results, request)
+        serializer = ManufacturerReferenceDetailsFuzzySerializer(page, many=True)
+        data = serializer.data
+
+        # Add match_percentage to each serialized item
+        for i, item in enumerate(data):
+            item['match_percentage'] = results[i].match_percentage
+
+        return paginator.get_paginated_response(data)
+   
+class dynamic_fuzzy_search_v1(APIView):
+
+    class StandardResultsSetPagination(PageNumberPagination):
+        page_size = 50
+        page_size_query_param = 'page_size'
+        max_page_size = 200
+
+    @staticmethod
+    def get_lookup(field, operator):
+        """Return Django ORM filter lookup"""
+        if operator == 'equals':
+            return field
+        elif operator == 'contains':
+            return f"{field}__icontains"
+        elif operator == 'startswith':
+            return f"{field}__istartswith"
+        elif operator == 'endswith':
+            return f"{field}__iendswith"
+        elif operator == 'gt':
+            return f"{field}__gt"
+        elif operator == 'lt':
+            return f"{field}__lt"
+        else:
+            return f"{field}__icontains"
+        
+    @staticmethod    
+    def calculate_score(search_value, obj_value):
+        if not obj_value:
+            return 0
+        search_value = search_value.lower().lstrip("0")
+        obj_value = obj_value.lower().lstrip("0")
+        dist = distance(search_value, obj_value)
+        max_len = max(len(search_value), len(obj_value))
+        if max_len == 0:
+            return 0
+        return round((1 - dist / max_len) * 100, 2)
+
+    def post(self, request):
+        filters = request.data.get('filters', [])
+        if not isinstance(filters, list):
+            return Response({"error": "Filters must be a list"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # ✅ ForeignKey mapping FIX
+        foreign_key_fields = {
+           "manufacturer_name": "manufacturer__manufacturer_name",
+            "manufacturer_code": "manufacturer__manufacturer_code",
+            "assembly_number": "assembly_number",
+            "material_number": "material_number__material_code"
+        }
+
+        # 1️⃣ ORM pre-filter (LIKE SQL)
+        q_objects = Q()
+        for f in filters:
+            field = f.get("field")
+            operator = f.get("operator")
+            value = f.get("value", "")
+
+            field_name = foreign_key_fields.get(field, field)
+
+            if operator == "contains":
+                q_objects &= Q(**{self.get_lookup(field_name, operator): value})
+
+            elif operator == "=":
+                q_objects &= Q(**{self.get_lookup(field_name, "equals"): value})
+
+            elif operator == ">":
+                try:
+                    q_objects &= Q(**{self.get_lookup(field_name, "gt"): float(value)})
+                except:
+                    continue
+
+            elif operator == "<":
+                try:
+                    q_objects &= Q(**{self.get_lookup(field_name, "lt"): float(value)})
+                except:
+                    continue
+
+        # 2️⃣ Fetch candidates (like SQL result set)
+        qs = ManufacturerReferenceDetails.objects.select_related(
+            'manufacturer', 'material_number'
+        ).filter(q_objects)[:1000]
+
+        # 3️⃣ Fuzzy scoring (ONLY for 'contains' fields)
+        results = []
+
+        for obj in qs:
+            score_total = 0
+            count = 0
+
+            for f in filters:
+                field = f.get("field")
+                operator = f.get("operator")
+                value = str(f.get("value", "") or "").strip().lower()                
+
+                # ✅ ONLY score "contains"
+                if operator != "contains" or not value:
+                    continue
+
+                # Handle ForeignKey values properly
+                if field == "material_number":
+                    obj_value = str(getattr(obj.material_number, "material_code", "") or "").lower()
+                elif field == "manufacturer_name":
+                    obj_value = str(getattr(obj.manufacturer, "manufacturer_name", "") or "").lower()
+                elif field == "manufacturer_code":
+                    obj_value = str(getattr(obj.manufacturer, "manufacturer_code", "") or "").lower()              
+                elif field == "manufacturer":
+                    obj_value = str(getattr(obj.manufacturer, "name", "") or "").lower()
+                else:
+                    obj_value = str(getattr(obj, field, "") or "").strip().lower()
+
+                # ✅ Normalize numbers (avoid leading zero issue)
+                value = value.lstrip("0")
+                obj_value = obj_value.lstrip("0")
+
+                if not obj_value:
+                    score = 0
+                else:
+                    score = self.calculate_score(value, obj_value)
+
+                score_total += score
+                count += 1
+
+            match_percentage = score_total / count if count else 0
+            obj.match_percentage = round(match_percentage, 2)
+
+            results.append(obj)
+
+        # ✅ SORT instead of FILTER (IMPORTANT FIX)
+        results = sorted(results, key=lambda x: x.match_percentage, reverse=True)
+
+        page_number = int(request.query_params.get('page', 1))
+        page_size = int(request.query_params.get('page_size', 50))
+        start = (page_number - 1) * page_size
+        end = start + page_size
+        paginated_results = results[start:end]
+
+        # 4️⃣ Pagination
+        # paginator = self.StandardResultsSetPagination()
+        # page = paginator.paginate_queryset(results, request, view=self)
+        serializer = ManufacturerReferenceDetailsFuzzySerializer(paginated_results, many=True)
+        data = serializer.data
+
+        # attach match %
+        for i, item in enumerate(data):
+            item['match_percentage'] = paginated_results[i].match_percentage
+
+        # return paginator.get_paginated_response(data)
+        return Response({
+            "count": len(results),
+            "next": None,
+            "previous": None,
+            "results": serializer.data
+        })
+    
+class Levenshtein(Func):
+    function = 'levenshtein'
+    output_field = IntegerField()
+
+class dynamic_fuzzy_search_v2(APIView):
+
+    class StandardResultsSetPagination(PageNumberPagination):
+        page_size = 50
+        page_size_query_param = 'page_size'
+        max_page_size = 200
+
+    @staticmethod
+    def get_lookup(field, operator):
+        """Return Django ORM lookup dynamically"""
+        lookup_map = {
+            '=': field,
+            'equals': field,
+            'contains': f"{field}__icontains",
+            'startswith': f"{field}__istartswith",
+            'endswith': f"{field}__iendswith",
+            '>': f"{field}__gt",
+            '<': f"{field}__lt",
+        }
+        return lookup_map.get(operator, f"{field}__icontains")  # default fallback
+
+    def post(self, request):
+        table = request.data.get("table")
+        if table != "manufacturer_reference":
+            return Response({"error": "Unsupported table"}, status=400)
+
+        filters = request.data.get("filters", [])
+
+        if not isinstance(filters, list):
+            return Response({"error": "Filters must be a list"}, status=400)
+
+        # Map logical fields to actual DB fields
+        foreign_key_fields = {
+            "manufacturer_name": "manufacturer__manufacturer_name",
+            "manufacturer_code": "manufacturer__manufacturer_code",
+            "assembly_number": "assembly_number",
+            "material_number": "material_number__material_code",
+            "manufacturer_part_number": "manufacturer_part_number",
+            "hers_number": "hers_number"
+        }
+
+        # ----------------------------
+        # 1️⃣ Structured Filters
+        # ----------------------------
+        q_objects = Q()
+        fuzzy_filters = []
+
+        for f in filters:
+            field = f.get("field")
+            operator = f.get("operator", "=")
+            value = f.get("value")
+            if not field or value is None:
+                continue
+
+            field_name = foreign_key_fields.get(field, field)
+
+            # If this is the fuzzy field, save it for Levenshtein
+            if field == "manufacturer_part_number":
+                fuzzy_filters.append(value)
+                continue
+
+            # Normal filter
+            lookup = self.get_lookup(field_name, operator)
+            try:
+                q_objects &= Q(**{lookup: value})
+            except Exception:
+                continue  # skip invalid filters
+
+        qs = ManufacturerReferenceDetails.objects.select_related(
+            'manufacturer', 'material_number'
+        ).filter(q_objects)
+
+        # ----------------------------
+        # 2️⃣ Apply Levenshtein for manufacturer_part_number
+        # ----------------------------
+        for search_value in fuzzy_filters:          
+
+            qs = qs.annotate(
+                            field_value=Lower(F('manufacturer_part_number')),
+                            search_val=Value(search_value.lower())
+                        ).annotate(
+                            dist=Levenshtein(F('field_value'), F('search_val')),
+                            max_len=Greatest(Length(F('field_value')), Length(F('search_val'))),
+                            match_percentage=ExpressionWrapper(
+                                (1 - F('dist') * 1.0 / F('max_len')) * 100,
+                                output_field=FloatField()
+                            )
+                        ).filter(match_percentage__gte=30).order_by('-match_percentage')
+
+        # ----------------------------
+        # 3️⃣ Pagination
+        # ----------------------------
+        paginator = self.StandardResultsSetPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        serializer = ManufacturerReferenceDetailsFuzzySerializer(page, many=True)
+
+        # Attach match_percentage if applicable
+        if fuzzy_filters:
+            for i, item in enumerate(serializer.data):
+                item['match_percentage'] = round(
+                    getattr(page[i], 'match_percentage', 0), 2
+                )
+
+        return paginator.get_paginated_response(serializer.data)
+    
+class dynamic_fuzzy_search_v3(APIView):
+
+    class StandardResultsSetPagination(PageNumberPagination):
+        page_size = 50
+        page_size_query_param = 'page_size'
+        max_page_size = 200
+
+    @staticmethod
+    def get_lookup(field, operator):
+        """Return Django ORM lookup dynamically"""
+        lookup_map = {
+            '=': f"{field}__iexact",        # ✅ FIX
+            'equals': f"{field}__iexact",   # ✅ FIX
+            'contains': f"{field}__icontains",
+            'startswith': f"{field}__istartswith",
+            'endswith': f"{field}__iendswith",
+            '>': f"{field}__gt",
+            '<': f"{field}__lt",
+        }
+        return lookup_map.get(operator, f"{field}__icontains")  # default fallback
+
+    def post(self, request):
+        table = request.data.get("table")
+        if table != "manufacturer_reference":
+            return Response({"error": "Unsupported table"}, status=400)
+
+        filters = request.data.get("filters", [])
+
+        if not isinstance(filters, list):
+            return Response({"error": "Filters must be a list"}, status=400)
+
+        # Map logical fields to actual DB fields
+        foreign_key_fields = {
+            "manufacturer_name": "manufacturer__manufacturer_name",
+            "manufacturer_code": "manufacturer__manufacturer_code",
+            "assembly_number": "assembly_number",
+            "material_number": "material_number__material_code",
+            "manufacturer_part_number": "manufacturer_part_number",
+            "hers_number": "hers_number"
+        }
+
+        # ----------------------------
+        # 1️⃣ Apply structured filters + collect fuzzy candidates
+        # ----------------------------
+        q_objects = Q()
+        fuzzy_candidates = []
+
+        for f in filters:
+            field = f.get("field")
+            operator = f.get("operator", "=")
+            value = f.get("value")
+            if not field or value is None:
+                continue
+
+            field_name = foreign_key_fields.get(field, field)
+
+            # Only fuzzy search for 'contains' operator on string fields
+            if operator.lower() == 'fuzzy':
+                fuzzy_candidates.append((field_name, value))
+                continue
+
+            # Normal filter for other operators
+            lookup = self.get_lookup(field_name, operator)
+            try:
+                q_objects &= Q(**{lookup: value})
+            except Exception:
+                continue  # skip invalid filters
+
+        # data_mode: 'enriched' -> Item Master manufacturer references,
+        # anything else (incl. missing) -> existing source references (default)
+        is_enriched = request.data.get("data_mode") == "enriched"
+        model = ItemMasterManufacturerReference if is_enriched else ManufacturerReferenceDetails
+        result_serializer = ItemMasterManufacturerReferenceSerializer if is_enriched else ManufacturerReferenceDetailsSerializer
+
+        qs = model.objects.select_related(
+            'manufacturer', 'material_number'
+        ).filter(q_objects)
+
+        # ----------------------------
+        # 2️⃣ Apply fuzzy search for 'contains'
+        # ----------------------------
+        for field_name, search_value in fuzzy_candidates:
+            qs = qs.annotate(
+                field_value=Lower(Trim(F(field_name))),
+                search_val=Value(search_value.lower())
+            ).annotate(
+                dist=Levenshtein(F('field_value'), F('search_val')),
+                max_len=Greatest(Length(F('field_value')), Length(F('search_val'))),
+                match_percentage=ExpressionWrapper(
+                    (1 - F('dist') * 1.0 / F('max_len')) * 100,
+                    output_field=FloatField()
+                )
+            ).filter(match_percentage__gte=30).order_by('-match_percentage')
+
+        # ----------------------------
+        # 3️⃣ Pagination
+        # ----------------------------
+        paginator = self.StandardResultsSetPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        serializer = result_serializer(page, many=True)
+
+        # Attach match_percentage only if fuzzy search applied
+        if fuzzy_candidates:
+            for i, item in enumerate(serializer.data):
+                item['match_percentage'] = round(
+                    getattr(page[i], 'match_percentage', 0), 2
+                )
+        else:
+            # Optional: set to None or skip
+            for i, item in enumerate(serializer.data):
+                item['match_percentage'] = 100.00
+
+        return paginator.get_paginated_response(serializer.data)
+    
+class DynamicItemFuzzySearch(APIView):
+
+    class StandardResultsSetPagination(PageNumberPagination):
+        page_size = 50
+        page_size_query_param = 'page_size'
+        max_page_size = 200
+
+    @staticmethod
+    def get_lookup(field, operator):
+        lookup_map = {
+            '=': f"{field}__iexact",        # ✅ FIX
+            'equals': f"{field}__iexact",   # ✅ FIX
+            'contains': f"{field}__icontains",
+            'startswith': f"{field}__istartswith",
+            'endswith': f"{field}__iendswith",
+            '>': f"{field}__gt",
+            '<': f"{field}__lt",
+        }
+        return lookup_map.get(operator, f"{field}__icontains")
+
+    def post(self, request):
+        filters = request.data.get("filters", [])
+
+        if not isinstance(filters, list):
+            return Response({"error": "Filters must be a list"}, status=400)
+
+        # ----------------------------
+        # 🔗 Field Mapping (IMPORTANT)
+        # ----------------------------
+        field_map = {
+            "item_code": "item_code__material_code",
+            "short_desc": "short_desc",
+            "basic_text": "basic_text",
+            "internal_comments": "internal_comments",
+            "inspection_text": "inspection_text",
+            "po_text": "po_text",
+
+            # FK fields
+            "noun": "noun__noun_name",
+            "modifier1": "modifier1__modifier_name",
+            "modifier2": "modifier2__modifier_name",
+            "modifier3": "modifier3__modifier_name",
+            "uom": "uom__uom_code",
+            "discipline": "discipline__discipline",
+        }
+
+        # data_mode: 'enriched' -> ItemMaster (only when the toggle asks for it),
+        # anything else (incl. missing) -> existing source items: every ItemSource row, with
+        # noun/modifiers from its classification template (covers items with and without
+        # a ClassificationValue record)
+        is_existing = request.data.get("data_mode") != "enriched"
+        if is_existing:
+            field_map = {
+                **field_map,
+                "item_code": "material_code",
+                "noun": "classification_template__noun__noun_name",
+                "modifier1": "classification_template__modifier1__modifier_name",
+                "modifier2": "classification_template__modifier2__modifier_name",
+                "modifier3": "classification_template__modifier3__modifier_name",
+            }
+
+        q_objects = Q()
+        fuzzy_candidates = []
+
+        # ----------------------------
+        # 1️⃣ Apply Filters
+        # ----------------------------
+        for f in filters:
+            field = f.get("field")
+            operator = f.get("operator", "=")
+            value = f.get("value")
+
+            if not field or value is None:
+                continue
+
+            field_name = field_map.get(field, field)
+
+            if operator.lower() == 'fuzzy':
+                fuzzy_candidates.append((field_name, value))
+                continue
+
+            lookup = self.get_lookup(field_name, operator)
+
+            try:
+                q_objects &= Q(**{lookup: value})
+            except Exception:
+                continue
+
+        if is_existing:
+            qs = existing_source_items_qs().filter(q_objects)
+        else:
+            qs = ItemMaster.objects.select_related(
+                'noun', 'modifier1', 'modifier2', 'modifier3',
+                'uom', 'discipline', 'material_group', 'item_code'
+            ).prefetch_related(
+                'attributes', 'ItemMaster_references'
+            ).filter(q_objects)
+
+        # ----------------------------
+        # 2️⃣ Apply Fuzzy Search
+        # ----------------------------
+        for field_name, search_value in fuzzy_candidates:
+            qs = qs.annotate(
+                field_value=Lower(Trim(F(field_name))),
+                search_val=Value(search_value.lower())
+            ).annotate(
+                dist=Levenshtein(F('field_value'), F('search_val')),
+                max_len=Greatest(
+                    Length(F('field_value')),
+                    Length(F('search_val'))
+                ),
+                match_percentage=ExpressionWrapper(
+                    (1 - F('dist') * 1.0 / F('max_len')) * 100,
+                    output_field=FloatField()
+                )
+            ).filter(
+                match_percentage__gte=30
+            ).order_by('-match_percentage')
+
+        # ----------------------------
+        # 3️⃣ Pagination
+        # ----------------------------
+        paginator = self.StandardResultsSetPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+
+        if is_existing:
+            serializer = ExistingSourceItemSearchSerializer(page, many=True)
+        else:
+            serializer = ItemMasterSerializer(page, many=True)
+
+        # Attach match %
+        if fuzzy_candidates:
+            for i, item in enumerate(serializer.data):
+                item['match_percentage'] = round(
+                    getattr(page[i], 'match_percentage', 0), 2
+                )
+        else:
+            for item in serializer.data:
+                item['match_percentage'] = 100.00
+
+        return paginator.get_paginated_response(serializer.data)
+
+
+class SearchExcelExportMixin:
+    """
+    Excel export for an advanced-search view. Mix in before the search view:
+    the search's post() runs as-is (filters, fuzzy, data_mode); only its
+    pagination is overridden so a single page holds every matching record.
+    Subclasses set export_columns [(header, result_key), ...], sheet and filename.
+    """
+    class StandardResultsSetPagination(PageNumberPagination):
+        page_size = 100000            # single page = all results
+        page_size_query_param = None  # client cannot override
+        max_page_size = 100000
+
+    export_columns = []
+    export_sheet_title = 'Results'
+    export_filename = 'Search_Results.xlsx'
+
+    def post(self, request):
+        response = super().post(request)
+        if response.status_code != 200:
+            return response  # pass validation errors through unchanged
+
+        is_fuzzy = any(
+            str(f.get('operator', '')).lower() == 'fuzzy'
+            for f in (request.data.get('filters') or []) if isinstance(f, dict)
+        )
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = self.export_sheet_title
+        headers = [header for header, _ in self.export_columns]
+        ws.append((['Matching (%)'] if is_fuzzy else []) + headers)
+        for r in response.data['results']:
+            row = [r.get(key) for _, key in self.export_columns]
+            ws.append(([round(r.get('match_percentage') or 0)] if is_fuzzy else []) + row)
+
+        out = HttpResponse(
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        out['Content-Disposition'] = f'attachment; filename="{self.export_filename}"'
+        wb.save(out)
+        return out
+
+
+class ItemSearchExcelExport(SearchExcelExportMixin, DynamicItemFuzzySearch):
+    """Excel export of the Item Master advanced search (columns as shown in the UI)."""
+    permission_classes = [PagePermission]
+    page_route = ['advanced-search']
+    required_action = 'export'
+    export_sheet_title = 'Item Master'
+    export_filename = 'Item_Master_Search.xlsx'
+    export_columns = [
+        ('Material Code', 'item_code'),
+        ('Short Description', 'short_desc'),
+        ('Material Group', 'material_group_description'),
+        ('Company Code', 'company_code'),
+        ('UOM', 'uom_description'),
+        ('Template ID', 'template_id'),
+        ('PO Text', 'po_text'),
+    ]
+
+
+class ManufacturerSearchExcelExport(SearchExcelExportMixin, dynamic_fuzzy_search_v3):
+    """Excel export of the Manufacturer Reference advanced search (columns as shown in the UI)."""
+    permission_classes = [PagePermission]
+    page_route = ['advanced-search']
+    required_action = 'export'
+    export_sheet_title = 'Manufacturer Reference'
+    export_filename = 'Manufacturer_Reference_Search.xlsx'
+    export_columns = [
+        ('HERS Number', 'hers_number'),
+        ('Material Code', 'material_number'),
+        ('Manufacturer Number', 'manufacturer_number'),
+        ('Manufacturer Part Number', 'manufacturer_part_number'),
+        ('OEM Part Number', 'oem_part_number'),
+        ('OEM Model', 'oem_model_number'),
+        ('OEM Serial', 'oem_serial_number'),
+        ('Drawing Number', 'drawing_number'),
+        ('Position Number', 'position_number'),
+        ('Tag Number', 'tag_number'),
+        ('Assembly Number', 'assembly_number'),
+        ('Status', 'material_status'),
+        ('Manufacturer Name', 'manufacturer_name'),
+    ]
+
+
+class LongTextSearch(DynamicItemFuzzySearch):
+    """Long Text Search screen: the item search (filters, Existing/Enriched data_mode), own page permission."""
+    permission_classes = [PagePermission]
+    page_route = ['long-text-search']
+    required_action = 'view'  # POST here is a search, not a create
+
+
+class LongTextSearchExcelExport(ItemSearchExcelExport):
+    """Excel export of the Long Text Search screen (same columns as its grid)."""
+    page_route = ['long-text-search']
+    export_sheet_title = 'Long Text'
+    export_filename = 'Long_Text_Search.xlsx'
+
+
+class ItemMasterAttributeValuesAPIView(APIView):
+    """
+    API to get all unique attribute values from ItemMaster items
+    filtered by template_id and attribute_id.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-search', 'item-master', 'item-master-1']
+    required_action = 'view'
+
+    def get(self, request):
+        template_id = request.GET.get('template_id')
+        attribute_id = request.GET.get('attribute_id')
+
+        if not template_id:
+            return Response({'error': 'template_id is required'}, status=status.HTTP_400_BAD_REQUEST)
+        if not attribute_id:
+            return Response({'error': 'attribute_id is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # data_mode: 'enriched' -> ItemMaster attributes (only when the toggle asks for it),
+        # anything else (incl. missing) -> existing source ClassificationValue attributes
+        if request.GET.get('data_mode') != 'enriched':
+            source_attributes = ClassificationValueAttribute.objects.filter(
+                template__template_id=template_id,
+                attribute_id=attribute_id,
+                value__isnull=False
+            )
+        else:
+            # Get all ItemMaster records for the given template
+            item_master_ids = ItemMaster.objects.filter(
+                template_id=template_id
+            ).values_list('id', flat=True)
+
+            source_attributes = ItemMasterAttribute.objects.filter(
+                template_id__in=item_master_ids,
+                attribute_id=attribute_id,
+                value__isnull=False
+            )
+
+        # Get unique values filtered by template and attribute
+        attribute_values = (
+            source_attributes
+            .select_related('value')
+            .values('value__id', 'value__item_value_abbreviation', 'value__item_value_description')
+            .distinct()
+            .order_by('value__item_value_description')
+        )
+
+        data = [
+            {
+                'id': av['value__id'],
+                'abbreviation': av['value__item_value_abbreviation'],
+                'description': av['value__item_value_description']
+            }
+            for av in attribute_values
+        ]
+
+        return Response(data)
+
+
+class UniversalSearch(APIView):
+    permission_classes = [PagePermission]
+    page_route = ['advanced-search']
+    required_action = 'view'  # POST here is a search, not a create
+
+    def post(self, request):
+        table = request.data.get("table")
+
+        if table == "manufacturer_reference":
+            return dynamic_fuzzy_search_v3().post(request)
+
+        elif table == "item_master":
+            return DynamicItemFuzzySearch().post(request)
+
+        return Response({"error": "Invalid table"}, status=400)
+
+
+class DynamicItemAdvancedSearch(APIView):
+    """
+    Simple filter-based API for item_master advanced search.
+    Uses existing dynamic filter object format:
+    [
+      { field: '289', operator: '=', value: '131378,175783' },
+      { field: '32', operator: '=', value: '353487' }
+    ]
+    Does NOT use fuzzy search - simple exact/contains matching only.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-search']
+    required_action = 'view'  # POST here is a search, not a create
+
+    class StandardResultsSetPagination(PageNumberPagination):
+        page_size = 50
+        page_size_query_param = 'page_size'
+        max_page_size = 200
+
+    @staticmethod
+    def get_lookup(field, operator):
+        lookup_map = {
+            '=': f"{field}__iexact",
+            'equals': f"{field}__iexact",
+            'contains': f"{field}__icontains",
+            'startswith': f"{field}__istartswith",
+            'endswith': f"{field}__iendswith",
+            '>': f"{field}__gt",
+            '<': f"{field}__lt",
+        }
+        return lookup_map.get(operator, f"{field}__icontains")
+
+    def post(self, request):
+        filters = request.data.get("filters", [])
+
+        if not isinstance(filters, list):
+            return Response({"error": "Filters must be a list"}, status=400)
+
+        # ----------------------------
+        # 1️⃣ Get template_id from formData if provided
+        # ----------------------------
+        template_id = request.data.get("template_id")
+        noun_id = request.data.get("noun")
+        modifier1_id = request.data.get("modifier1")
+        modifier2_id = request.data.get("modifier2")
+        modifier3_id = request.data.get("modifier3")
+
+        # ----------------------------
+        # 2️⃣ Start with base queryset
+        # data_mode: 'enriched' -> ItemMaster (only when the toggle asks for it),
+        # anything else (incl. missing) -> existing source items: every ItemSource row with its
+        # template's noun/modifiers; attribute values come from its ClassificationValue, if any
+        # ----------------------------
+        is_existing = request.data.get("data_mode") != "enriched"
+        if is_existing:
+            qs = existing_source_items_qs()
+            # noun/modifier/template live on the classification template;
+            # attribute values on the item's ClassificationValue record
+            owner = 'classification_template__'
+            template_field = 'classification_template_id'
+            attr_prefix = 'material_code_classification__attributes__'
+        else:
+            owner = ''
+            template_field = 'template_id'
+            attr_prefix = 'attributes__'
+            qs = ItemMaster.objects.select_related(
+                'noun', 'modifier1', 'modifier2', 'modifier3',
+                'uom', 'discipline', 'material_group', 'item_code'
+            ).prefetch_related(
+                'attributes', 'ItemMaster_references'
+            ).filter(Q(classification__isCompleted=True) |
+                     Q(classification__isnull=True, isCompleted=True))
+
+        # Apply noun/modifier filters
+        if noun_id:
+            qs = qs.filter(**{f'{owner}noun_id': noun_id})
+        if modifier1_id:
+            qs = qs.filter(**{f'{owner}modifier1_id': modifier1_id})
+        if modifier2_id:
+            qs = qs.filter(**{f'{owner}modifier2_id': modifier2_id})
+        if modifier3_id:
+            qs = qs.filter(**{f'{owner}modifier3_id': modifier3_id})
+        if template_id:
+            qs = qs.filter(**{template_field: template_id})
+
+        # ----------------------------
+        # 3️⃣ Apply dynamic filters
+        # ----------------------------
+        # Group filters by attribute_id - each attribute filter should match on DIFFERENT attribute rows
+        attribute_filters = {}  # { attribute_id: [values] }
+
+        for f in filters:
+            field = f.get("field")
+            operator = f.get("operator", "=")
+            value = f.get("value")
+
+            if not field or value is None:
+                continue
+
+            # Parse values (comma-separated for multiple)
+            if ',' in str(value):
+                values_list = [v.strip() for v in str(value).split(',') if v.strip()]
+            else:
+                values_list = [str(value).strip()] if str(value).strip() else []
+
+            if not values_list:
+                continue
+
+            # Group by attribute_id
+            if field not in attribute_filters:
+                attribute_filters[field] = []
+            attribute_filters[field].append({'operator': operator, 'values': values_list, 'match': f.get('match')})
+
+        # Apply filters - each attribute filter needs to match on DIFFERENT rows
+        for attr_id, conditions in attribute_filters.items():
+            # For this attribute, we need to find ItemMaster where ANY of the conditions match
+            # Build a subquery for this attribute
+            attr_q = Q()
+
+            for cond in conditions:
+                operator = cond['operator']
+                values = cond['values']
+
+                a = attr_prefix
+                if operator == '=' and cond.get('match') == 'text':
+                    # Typed value(s): match the value's abbreviation or description (case-insensitive)
+                    for v in values:
+                        attr_q |= Q(**{f'{a}attribute_id': int(attr_id), f'{a}value__item_value_abbreviation__iexact': v}) \
+                               | Q(**{f'{a}attribute_id': int(attr_id), f'{a}value__item_value_description__iexact': v})
+                elif operator == '=':
+                    # Match any of the values for this attribute
+                    attr_q |= Q(**{f'{a}attribute_id': int(attr_id), f'{a}value_id__in': values})
+                else:
+                    # For other operators, check value field
+                    for v in values:
+                        lookup = self.get_lookup(f"{a}value", operator)
+                        attr_q |= Q(**{f'{a}attribute_id': int(attr_id)}) & Q(**{lookup: v})
+
+            # Each attribute filter must match (AND between different attributes)
+            qs = qs.filter(attr_q)
+
+        qs = qs.distinct()
+
+        # ----------------------------
+        # 4️⃣ Pagination
+        # ----------------------------
+        paginator = self.StandardResultsSetPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+
+        if is_existing:
+            serializer = ExistingSourceItemSearchSerializer(page, many=True)
+        else:
+            serializer = ItemMasterSerializer(page, many=True)
+
+        return paginator.get_paginated_response(serializer.data)
+
+class ItemAdvancedSearchExcelExport(SearchExcelExportMixin, DynamicItemAdvancedSearch):
+    """Excel export of the Item Master Advanced Search (item-search page), columns as shown in the UI."""
+    permission_classes = [PagePermission]
+    page_route = ['item-search']
+    required_action = 'export'
+    export_sheet_title = 'Item Master'
+    export_filename = 'Item_Master_Advanced_Search.xlsx'
+    export_columns = [
+        ('Item Code', 'item_code'),
+        ('Short Description', 'short_desc'),
+        ('Company Code', 'company_code'),
+        ('UOM', 'uom_description'),
+        ('Material Group', 'material_group_description'),
+        ('PO Text', 'po_text'),
+    ]
+
+
+class ReportView(APIView):
+    """Report screen: Discipline-wise incomplete mandatory fields + paginated item details."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'view'
+
+    def get(self, request):
+        from .report import build_incomplete_report, report_rows
+        report = build_incomplete_report(refresh=request.GET.get('refresh') == '1')
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+            size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
+        except ValueError:
+            page, size = 1, 10
+        chunk = report['items'][(page - 1) * size: page * size]
+        return Response({
+            'summary': report['summary'],
+            'total': report['total'],
+            'count': len(report['items']),
+            'results': report_rows(chunk, report['mandatory'], report['placeholders']),
+        })
+
+
+class ReportExcelExport(APIView):
+    """Excel of the Report screen: Summary sheet + Details sheet (one row per Item Source Value)."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'export'
+
+    def get(self, request):
+        import tempfile
+        import xlsxwriter  # constant_memory mode: fast and low-memory for ~500k+ rows
+        from .report import build_incomplete_report, report_rows
+        report = build_incomplete_report()
+
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        try:
+            # strings stay text: no URL/number auto-conversion (material codes, data URLs)
+            wb = xlsxwriter.Workbook(path, {'constant_memory': True, 'strings_to_urls': False})
+            bold = wb.add_format({'bold': True})
+
+            ws = wb.add_worksheet('Summary')
+            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Complete Items',
+                                'Items with incomplete mandatory fields', 'Mandatory Required',
+                                'Mandatory Completed', 'Incomplete mandatory fields'], bold)
+            for n, s in enumerate(report['summary'] + [report['total']], start=1):
+                ws.write_row(n, 0, [s['discipline'], s['total_items'], s['complete_items'], s['items'],
+                                    s['mandatory_required'], s['mandatory_completed'],
+                                    s['incomplete_fields']])
+
+            ws = wb.add_worksheet('Details')
+            ws.write_row(0, 0, ['Material Code', 'Short Description', 'UOM Code', 'Discipline',
+                                'Material Group', 'Template ID', 'Company Code', 'Data Basis',
+                                'Mandatory Required', 'Mandatory Completed',
+                                'Incomplete Mandatory Fields', 'Seq', 'Attribute', 'Value',
+                                'Data Source', 'URL', 'Mandatory', 'Missing'], bold)
+            row_no = 1
+            items = report['items']
+            for start in range(0, len(items), 2000):
+                for r in report_rows(items[start:start + 2000], report['mandatory'], report['placeholders']):
+                    head = [r['material_code'], r['short_desc'], r['uom_code'], r['discipline'],
+                            r['material_group'], r['template_id'], r['company_code'], r['basis'],
+                            r['mandatory_required'], r['mandatory_completed'], r['missing_count']]
+                    for a in r['attributes'] or [{}]:
+                        ws.write_row(row_no, 0, head + [
+                            a.get('sequence_number'), a.get('attribute'), a.get('value'),
+                            a.get('data_source'), a.get('url'),
+                            'Yes' if a.get('mandatory') else 'No',
+                            'Yes' if a.get('missing') else 'No'])
+                        row_no += 1
+            wb.close()
+
+            with open(path, 'rb') as f:
+                data = f.read()
+        finally:
+            os.remove(path)
+
+        out = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        out['Content-Disposition'] = 'attachment; filename="Mandatory_Field_Report.xlsx"'
+        return out
+
+
+class ClassCompletionView(APIView):
+    """Report screen, Class Attribute Completion: all matrix attributes per classification."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'view'
+
+    def get(self, request):
+        from .report import build_class_completion, report_rows
+        data = build_class_completion(refresh=request.GET.get('refresh') == '1')
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+            size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
+        except ValueError:
+            page, size = 1, 10
+        chunk = data['items'][(page - 1) * size: page * size]
+        return Response({
+            'summary': data['summary'],
+            'total': data['summary_total'],
+            'count': len(data['items']),
+            'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='all'),
+            'classifications': data['classifications'],
+            'classifications_total': data['classifications_total'],
+        })
+
+
+class ClassCompletionExcelExport(APIView):
+    """Excel of Class Attribute Completion: Classification sheet + Items sheet."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'export'
+
+    def get(self, request):
+        import tempfile
+        import xlsxwriter
+        from .report import build_class_completion, report_rows
+        data = build_class_completion()
+
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        try:
+            wb = xlsxwriter.Workbook(path, {'constant_memory': True, 'strings_to_urls': False})
+            bold = wb.add_format({'bold': True})
+
+            # Same structure as the Mandatory Field Completion Excel: Summary + Details
+            ws = wb.add_worksheet('Summary')
+            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Complete Items',
+                                'Items with incomplete attributes', 'Required', 'Completed',
+                                'Incomplete attributes'], bold)
+            for n, s in enumerate(data['summary'] + [data['summary_total']], start=1):
+                ws.write_row(n, 0, [s['discipline'], s['total_items'], s['complete_items'], s['items'],
+                                    s['required'], s['completed'], s['incomplete_fields']])
+
+            ws = wb.add_worksheet('Details')
+            ws.write_row(0, 0, ['Material Code', 'Short Description', 'UOM Code', 'Discipline',
+                                'Material Group', 'Template ID', 'Company Code', 'Data Basis',
+                                'Required', 'Completed', 'Incomplete', 'Seq', 'Attribute', 'Value',
+                                'Data Source', 'URL', 'Mandatory', 'Missing'], bold)
+            row_no = 1
+            items = data['items']
+            for start in range(0, len(items), 2000):
+                for r in report_rows(items[start:start + 2000], data['mandatory'], data['placeholders'],
+                                     missing_scope='all'):
+                    head = [r['material_code'], r['short_desc'], r['uom_code'], r['discipline'],
+                            r['material_group'], r['template_id'], r['company_code'], r['basis'],
+                            r['required'], r['completed'], r['incomplete']]
+                    for a in r['attributes'] or [{}]:
+                        ws.write_row(row_no, 0, head + [
+                            a.get('sequence_number'), a.get('attribute'), a.get('value'),
+                            a.get('data_source'), a.get('url'),
+                            'Yes' if a.get('mandatory') else 'No',
+                            'Yes' if a.get('missing') else 'No'])
+                        row_no += 1
+
+            ws = wb.add_worksheet('Classification')
+            ws.write_row(0, 0, ['Template ID', 'Noun', 'Modifier 1', 'Modifier 2', 'Modifier 3',
+                                'Attributes in Matrix', 'Mandatory Attributes', 'Items',
+                                'Total Required', 'Filled', 'Remaining', 'Completion %',
+                                'Fully Completed Items'], bold)
+            for n, c in enumerate(data['classifications'] + [data['classifications_total']], start=1):
+                ws.write_row(n, 0, [c['template_id'], c.get('noun'), c.get('modifier1'), c.get('modifier2'),
+                                    c.get('modifier3'), c.get('attributes'), c.get('mandatory_attributes'),
+                                    c['items'], c['required'], c['filled'], c['remaining'],
+                                    c['completion_pct'], c['complete_items']])
+            wb.close()
+            with open(path, 'rb') as f:
+                content = f.read()
+        finally:
+            os.remove(path)
+
+        out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        out['Content-Disposition'] = 'attachment; filename="Class_Attribute_Completion.xlsx"'
+        return out
+
+
+class PlaceholderReportView(APIView):
+    """Report screen, Placeholder Detection: placeholder values in attribute fields (paginated)."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'view'
+
+    def get(self, request):
+        from .report import build_placeholder_report, report_rows
+        data = build_placeholder_report(refresh=request.GET.get('refresh') == '1')
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+            size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
+        except ValueError:
+            page, size = 1, 10
+        chunk = data['items'][(page - 1) * size: page * size]
+        return Response({
+            'summary': data['summary'],
+            'total': data['summary_total'],
+            'count': len(data['items']),
+            'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='placeholder'),
+        })
+
+
+class PlaceholderReportExcelExport(APIView):
+    """Excel of Placeholder Detection: Summary + Details (same structure as the other report exports)."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'export'
+
+    def get(self, request):
+        import tempfile
+        import xlsxwriter
+        from .report import build_placeholder_report, report_rows
+        data = build_placeholder_report()
+
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        try:
+            wb = xlsxwriter.Workbook(path, {'constant_memory': True, 'strings_to_urls': False})
+            bold = wb.add_format({'bold': True})
+
+            ws = wb.add_worksheet('Summary')
+            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Clean Items', 'Items with placeholders',
+                                'Values Checked', 'Valid Values', 'Placeholder Values',
+                                'Mandatory Placeholders'], bold)
+            for n, s in enumerate(data['summary'] + [data['summary_total']], start=1):
+                ws.write_row(n, 0, [s['discipline'], s['total_items'], s['clean_items'], s['items'],
+                                    s['checked'], s['valid'], s['placeholders'], s['mandatory_placeholders']])
+
+            ws = wb.add_worksheet('Details')
+            ws.write_row(0, 0, ['Material Code', 'Short Description', 'UOM Code', 'Discipline',
+                                'Material Group', 'Template ID', 'Company Code', 'Data Basis',
+                                'Values Checked', 'Valid', 'Placeholders', 'Seq', 'Attribute', 'Value',
+                                'Data Source', 'URL', 'Mandatory', 'Placeholder'], bold)
+            row_no = 1
+            items = data['items']
+            for start in range(0, len(items), 2000):
+                for r in report_rows(items[start:start + 2000], data['mandatory'], data['placeholders'],
+                                     missing_scope='placeholder'):
+                    head = [r['material_code'], r['short_desc'], r['uom_code'], r['discipline'],
+                            r['material_group'], r['template_id'], r['company_code'], r['basis'],
+                            r['checked'], r['valid'], r['placeholders']]
+                    for a in r['attributes'] or [{}]:
+                        ws.write_row(row_no, 0, head + [
+                            a.get('sequence_number'), a.get('attribute'), a.get('value'),
+                            a.get('data_source'), a.get('url'),
+                            'Yes' if a.get('mandatory') else 'No',
+                            'Yes' if a.get('placeholder') else 'No'])
+                        row_no += 1
+            wb.close()
+            with open(path, 'rb') as f:
+                content = f.read()
+        finally:
+            os.remove(path)
+
+        out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        out['Content-Disposition'] = 'attachment; filename="Placeholder_Detection.xlsx"'
+        return out
+
+
+class SourceGapReportView(APIView):
+    """Report screen, Source Gap Report: enriched records whose values have no source reference."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'view'
+
+    def get(self, request):
+        from .report import build_source_gap_report, report_rows
+        data = build_source_gap_report(refresh=request.GET.get('refresh') == '1')
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+            size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
+        except ValueError:
+            page, size = 1, 10
+        chunk = data['items'][(page - 1) * size: page * size]
+        return Response({
+            'summary': data['summary'],
+            'total': data['summary_total'],
+            'count': len(data['items']),
+            'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='source'),
+        })
+
+
+class SourceGapReportExcelExport(APIView):
+    """Excel of the Source Gap Report: Summary + Details (same structure as the other report exports)."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'export'
+
+    def get(self, request):
+        import tempfile
+        import xlsxwriter
+        from .report import build_source_gap_report, report_rows
+        data = build_source_gap_report()
+
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        try:
+            wb = xlsxwriter.Workbook(path, {'constant_memory': True, 'strings_to_urls': False})
+            bold = wb.add_format({'bold': True})
+
+            ws = wb.add_worksheet('Summary')
+            ws.write_row(0, 0, ['Discipline', 'Enriched Items', 'Items with source', 'Items with source gap',
+                                'Attribute Values', 'With Source', 'Without Source'], bold)
+            for n, s in enumerate(data['summary'] + [data['summary_total']], start=1):
+                ws.write_row(n, 0, [s['discipline'], s['total_items'], s['sourced_items'], s['items'],
+                                    s['values'], s['with_source'], s['without_source']])
+
+            ws = wb.add_worksheet('Details')
+            ws.write_row(0, 0, ['Material Code', 'Short Description', 'UOM Code', 'Discipline',
+                                'Material Group', 'Template ID', 'Company Code', 'Data Basis',
+                                'Attribute Values', 'With Source', 'Without Source', 'Seq', 'Attribute',
+                                'Value', 'Data Source', 'URL', 'Mandatory', 'No Source'], bold)
+            row_no = 1
+            for r in report_rows(data['items'], data['mandatory'], data['placeholders'], missing_scope='source'):
+                head = [r['material_code'], r['short_desc'], r['uom_code'], r['discipline'],
+                        r['material_group'], r['template_id'], r['company_code'], r['basis'],
+                        r['values'], r['with_source'], r['without_source']]
+                for a in r['attributes'] or [{}]:
+                    ws.write_row(row_no, 0, head + [
+                        a.get('sequence_number'), a.get('attribute'), a.get('value'),
+                        a.get('data_source'), a.get('url'),
+                        'Yes' if a.get('mandatory') else 'No',
+                        'Yes' if a.get('missing') else 'No'])
+                    row_no += 1
+            wb.close()
+            with open(path, 'rb') as f:
+                content = f.read()
+        finally:
+            os.remove(path)
+
+        out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        out['Content-Disposition'] = 'attachment; filename="Source_Gap_Report.xlsx"'
+        return out
+
+
+class ExactDuplicateReportView(APIView):
+    """Report screen, Exact Duplicate: same Mfr + Part Number, description and attribute values."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'view'
+
+    def get(self, request):
+        from .report import build_exact_duplicate_report, report_rows
+        data = build_exact_duplicate_report(refresh=request.GET.get('refresh') == '1')
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+            size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
+        except ValueError:
+            page, size = 1, 10
+        chunk = data['items'][(page - 1) * size: page * size]
+        return Response({
+            'summary': data['summary'],
+            'total': data['summary_total'],
+            'count': len(data['items']),
+            'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='duplicate'),
+        })
+
+
+class ExactDuplicateReportExcelExport(APIView):
+    """Excel of the Exact Duplicate report: Summary + Details (same structure as the other report exports)."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'export'
+
+    def get(self, request):
+        import tempfile
+        import xlsxwriter
+        from .report import build_exact_duplicate_report, report_rows
+        data = build_exact_duplicate_report()
+
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        try:
+            wb = xlsxwriter.Workbook(path, {'constant_memory': True, 'strings_to_urls': False})
+            bold = wb.add_format({'bold': True})
+
+            ws = wb.add_worksheet('Summary')
+            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Unique Items', 'Items in duplicate groups',
+                                'Duplicate Groups', 'Redundant Items'], bold)
+            for n, s in enumerate(data['summary'] + [data['summary_total']], start=1):
+                ws.write_row(n, 0, [s['discipline'], s['total_items'], s['unique_items'], s['items'],
+                                    s['groups'], s['redundant_items']])
+
+            ws = wb.add_worksheet('Details')
+            ws.write_row(0, 0, ['Duplicate Group', 'Group Size', 'Material Code', 'Short Description',
+                                'UOM Code', 'Discipline', 'Material Group', 'Template ID', 'Company Code',
+                                'Data Basis', 'Manufacturer', 'Part Number', 'Attribute Values',
+                                'Seq', 'Attribute', 'Value', 'Data Source', 'URL', 'Mandatory'], bold)
+            row_no = 1
+            items = data['items']
+            for start in range(0, len(items), 2000):
+                for r in report_rows(items[start:start + 2000], data['mandatory'], data['placeholders'],
+                                     missing_scope='duplicate'):
+                    head = [r['group_id'], r['group_size'], r['material_code'], r['short_desc'], r['uom_code'],
+                            r['discipline'], r['material_group'], r['template_id'], r['company_code'],
+                            r['basis'], r['manufacturer'], r['part_number'], r['attribute_values']]
+                    for a in r['attributes'] or [{}]:
+                        ws.write_row(row_no, 0, head + [
+                            a.get('sequence_number'), a.get('attribute'), a.get('value'),
+                            a.get('data_source'), a.get('url'),
+                            ('Yes' if a.get('mandatory') else 'No') if a else None])
+                        row_no += 1
+            wb.close()
+            with open(path, 'rb') as f:
+                content = f.read()
+        finally:
+            os.remove(path)
+
+        out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        out['Content-Disposition'] = 'attachment; filename="Exact_Duplicate_Report.xlsx"'
+        return out

@@ -1,0 +1,66 @@
+<p-toolbar *ngIf="permissions.create">
+  <div class="p-toolbar-group-left">
+    <button pButton label="New" icon="pi pi-plus" (click)="openNew('template')"></button>
+  </div>
+</p-toolbar>
+
+ <p-table [value]="students" dataKey="id" [paginator]="true" [rows]="5" responsiveLayout="scroll">
+  <ng-template pTemplate="header">
+    <tr>
+      <th>Name</th>
+      <th>Email</th>
+      <th>Street</th>
+      <th>City</th>
+      <th>Zip Code</th>
+      <th>Actions</th>
+    </tr>
+  </ng-template>
+
+  <ng-template pTemplate="body" let-student>
+    <tr>
+      <td>{{ student.name }}</td>
+      <td>{{ student.email }}</td>
+      <td>{{ student.address.street }}</td>
+      <td>{{ student.address.city }}</td>
+      <td>{{ student.address.zip_code }}</td>
+      <td>
+        <button *ngIf="permissions.edit" pButton icon="pi pi-pencil"  style="margin-right: 5px;"  (click)="editStudent(student)"></button>
+        <button *ngIf="permissions.delete" pButton icon="pi pi-trash"  (click)="deleteStudent(student)"></button>
+      </td>
+    </tr>
+  </ng-template>
+</p-table>
+
+<p-dialog header="{{ newStudent ? 'Add Student' : 'Edit Student' }}" [(visible)]="studentDialog" [modal]="true" [style]="{ width: '400px' }">
+  <div class="p-fluid">
+    <div class="p-field">
+      <label>Name</label>
+      <input pInputText [(ngModel)]="selectedStudent!.name" required />
+    </div>
+
+    <div class="p-field">
+      <label>Email</label>
+      <input pInputText [(ngModel)]="selectedStudent!.email" required />
+    </div>
+
+    <div class="p-field">
+      <label>Street</label>
+      <input pInputText [(ngModel)]="selectedStudent!.address.street" />
+    </div>
+
+    <div class="p-field">
+      <label>City</label>
+      <input pInputText [(ngModel)]="selectedStudent!.address.city" />
+    </div>
+
+    <div class="p-field">
+      <label>Zip Code</label>
+      <input pInputText [(ngModel)]="selectedStudent!.address.zip_code" />
+    </div>
+  </div>
+
+  <ng-template pTemplate="footer">
+    <button pButton label="Cancel" icon="pi pi-times" (click)="hideDialog()"></button>
+    <button *ngIf="permissions.edit" pButton label="Save" icon="pi pi-check" (click)="saveStudent()" [disabled]="!selectedStudent?.name || !selectedStudent?.email"></button>
+  </ng-template>
+</p-dialog>

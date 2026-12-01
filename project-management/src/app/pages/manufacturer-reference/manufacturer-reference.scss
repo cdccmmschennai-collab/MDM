@@ -1,0 +1,14 @@
+.txt-descripe{
+    font-size: 13px;
+}
+
+.enable-scrollbar {
+    .p-datatable-wrapper {
+        overflow-x: auto;
+    }
+    overflow: scroll;
+}
+
+td{
+    word-wrap: break-word;
+}

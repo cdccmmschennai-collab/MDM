@@ -1,0 +1,27 @@
+# Ignore Python source files (we will deliver only .pyc)
+
+# Do NOT ignore compiled bytecode directories and files
+!**/__pycache__/
+!**/__pycache__/*.pyc
+
+# Other common ignores
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv
+.env
+db.sqlite3
+.git
+.gitignore
+.dockerignore
+.idea
+.vscode
+*.log
+.DS_Store
+node_modules/
+dist/
+build/
+*.egg-info/
+.pytest_cache/

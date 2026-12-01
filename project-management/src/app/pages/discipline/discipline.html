@@ -1,0 +1,129 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Discipline Master</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+                <!--     <h4 class="card-title mb-1">Attribute Values Units</h4>
+                <p class="text-muted mb-4 mt-3">Manage attribute unit definitions</p>
+
+
+                <div class="p-fluid p-card p-3 mb-4">
+                    <h3>{{ isEditMode ? 'Edit Attribute Values Units' : 'Add New Attribute Values Units' }}</h3> -->
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
+                    <div class="p-formgrid p-grid">
+                        <div class="p-field p-col-12">
+                            <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage"
+                                severity="error" icon="pi pi-times-circle" styleClass="mb-2" escape="false">
+                                {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before
+                                submitting'}}</p-message>
+
+
+                        </div>
+                        <div class="p-field p-col-12">
+                            <label block mb-2>
+                                Discipline  <span class="required">*</span>
+                            </label>
+                            <input pInputText name="discipline" [(ngModel)]="formData.discipline"
+                                #discipline="ngModel" required
+                                [ngClass]="{'ng-invalid': discipline.invalid && discipline.touched}"
+                                placeholder="Enter discipline" maxlength="20" charCount #disciplineRef="charCount"
+                                class="full-width" />
+                            <div class="error-msg" *ngIf="discipline.invalid && discipline.touched">
+                               Discipline is required.    
+                            </div>
+                            <p class="text-gray-500 text-sm mt-2">Max 20 characters ({{ disciplineRef.count }}/20)</p>
+                        </div>
+
+                        <div class="p-field p-col-12 p-md-2 formActionAlign">
+                            <div>
+                                <button pButton [appCan]="isEditMode ? 'edit' : 'create'" type="submit" [label]="isEditMode ? 'Update' : 'Add'"
+                                    [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'" [disabled]="pageForm.invalid"
+                                    [raised]="true"></button>
+                                &nbsp;&nbsp;
+                                <button type="button" pButton label="Reset" icon="pi pi-times"
+                                    class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                    (click)="resetForm(pageForm)"></button>
+                            </div>
+                            <import-excel [dialogHeader]="'Import Discipline Excel'"
+                                [fileFormatColumns]="'discipline'"
+                                [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Import From Excel'"
+                                (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'discipline'">
+                            </import-excel>
+                        </div>
+
+
+                    </div>
+                </form>
+                <!--</div>-->
+
+
+
+                <!-- PrimeNG Table -->
+                <p-table #dt1 [value]="pageData" showGridlines [paginator]="true" [rows]="5"
+                    [rowsPerPageOptions]="[5, 10, 20]" selectionMode="single" dataKey="id"
+                    [tableStyle]="{'min-width':'40rem'}" [globalFilterFields]="['discipline']"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" class="primeTableAlign">
+                    <ng-template #caption>
+                        <div class="caption-container">
+                            <div style="flex: 80;">
+                                <span style="margin-right: 10px;"> Existing Discipline </span>
+                                <input #searchInput pInputText type="text"
+                                    (input)="dt1.filterGlobal($event.target.value, 'contains')" placeholder="Search..."
+                                    style="width: 60%;margin-right: 10px;" />
+                                <p-button label="clear" icon="pi pi-filter-slash" [disabled]="!searchInput.value"
+                                    (onClick)="searchInput.value=''; dt1.filterGlobal('', 'contains')"></p-button>
+
+                            </div>
+                            <p-button appCan="export" label="Export All" icon="pi pi-download" severity="secondary"
+                                (onClick)="onDownloadData()" ></p-button>
+
+
+                        </div>
+                    </ng-template>
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 4rem" style="display: none;"><p-tableHeaderCheckbox /></th>
+                            <th>Discipline</th>
+                            <th style="width: 150px;">Actions</th>
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td style="display: none;">
+                                <p-tableCheckbox [value]="record" />
+                            </td>
+                            <td>{{ record.discipline }}</td>
+                            <td>
+                                <button appCan="edit" pButton icon="pi pi-pencil" (click)="editRecord(record)"
+                                    style="margin-right: 5px;"></button>
+                                <button appCan="delete" pButton icon="pi pi-trash" (click)="deleteRecord(record.id!)"></button>
+                            </td>
+                        </tr>
+                    </ng-template>
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="1">No record found.</td>
+                        </tr>
+                    </ng-template>
+
+                </p-table>
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>
+
+<p-confirmdialog />

@@ -1,0 +1,218 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Project Configuration</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+                <!--     <h4 class="card-title mb-1">Attribute Values Units</h4>
+                <p class="text-muted mb-4 mt-3">Manage attribute unit definitions</p>
+
+
+                <div class="p-fluid p-card p-3 mb-4">
+                    <h3>{{ isEditMode ? 'Edit Attribute Values Units' : 'Add New Attribute Values Units' }}</h3> -->
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
+                    <div class="p-formgrid p-grid">
+                        <div class="p-field p-col-12">
+                            <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage"
+                                severity="error" icon="pi pi-times-circle" styleClass="mb-2" escape="false">
+                                {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before
+                                submitting'}}</p-message>
+
+
+                        </div>
+                        <!-- Project Code -->
+                        <div class="p-field p-col-12">
+                            <label block mb-2>
+                                Project Code <span class="required">*</span>
+                            </label>
+                            <input pInputText name="project_code" [(ngModel)]="formData.project_code"
+                                #project_code="ngModel" required
+                                [ngClass]="{'ng-invalid': project_code.invalid && project_code.touched}"
+                                placeholder="Enter project code" maxlength="8" charCount #projectCodeRef="charCount"
+                                class="full-width" />
+                            <div class="error-msg" *ngIf="project_code.invalid && project_code.touched">
+                                Project Code is required.
+                            </div>
+                            <p class="text-gray-500 text-sm mt-2">Max 8 characters ({{ projectCodeRef.count }}/8)</p>
+                        </div>
+
+                        <!-- client name -->
+                        <div class="p-field p-col-12">
+                            <label block mb-2>
+                                Client Name <span class="required">*</span>
+                            </label>
+                            <input pInputText name="client_name" [(ngModel)]="formData.client_name"
+                                #client_name="ngModel" required
+                                [ngClass]="{'ng-invalid': client_name.invalid && client_name.touched}"
+                                placeholder="Enter client name" maxlength="100" charCount #clientNameRef="charCount"
+                                class="full-width" />
+                            <div class="error-msg" *ngIf="client_name.invalid && client_name.touched">
+                                Client Name is required.
+                            </div>
+                            <p class="text-gray-500 text-sm mt-2">Max 100 characters ({{ clientNameRef.count }}/100)</p>
+                        </div>
+
+
+                        <!-- No of users -->
+                        <div class="p-field p-col-12">
+                            <label block mb-2>
+                                No of Users <span class="required">*</span>
+                            </label>
+                            <input pInputText name="no_of_user" [(ngModel)]="formData.no_of_user" #no_of_user="ngModel"
+                                required [ngClass]="{'ng-invalid': no_of_user.invalid && no_of_user.touched}"
+                                placeholder="Enter no of users" maxlength="3" charCount #noOfUserRef="charCount"
+                                class="full-width" />
+                            <div class="error-msg" *ngIf="no_of_user.invalid && no_of_user.touched">
+                                No of Users is required.
+                            </div>
+                            <p class="text-gray-500 text-sm mt-2">Max 3 characters ({{ noOfUserRef.count }}/3)</p>
+                        </div>
+
+                        <!-- coding logic -->
+                        <div class="p-field p-col-12">
+                            <label block mb-2>
+                                Coding Logic <span class="required">*</span>
+                            </label>
+                            <p-select name="codeLogic" #codeLogic="ngModel" [options]="CodinglogicList"
+                                [(ngModel)]="formData.coding_logic" [showClear]="true" placeholder="Select Coding Logic"
+                                (onChange)="onCodingLogicChange($event.value)" class="full-width">
+                            </p-select>
+                            <div class="error-msg" *ngIf="pageForm.submitted && !formData.coding_logic">
+                                Coding Logic is required.
+                            </div>
+                            <p class="text-gray-500 text-sm mt-2" *ngIf="formData.coding_logic != null && formData.coding_logic === 'Existing'" >Numeric, max 18 digits</p>
+                        </div>
+                        <div class="autoLogic" *ngIf="formData.coding_logic === 'Auto'">
+
+                            <div class="p-field p-col-12 mt-3">
+                                <label block mb-2>
+                                    Type of Logic <span class="required">*</span>
+                                </label>
+                                <p-select name="type_of_logic" #type_of_logic="ngModel" [options]="TypeoflogicList"
+                                    [(ngModel)]="formData.type_of_logic" [showClear]="true"
+                                    placeholder="Select type of logic" class="full-width">
+                                </p-select>
+                                <div class="error-msg" *ngIf="pageForm.submitted && !formData.type_of_logic">
+                                    Type of Logic is required.
+                                </div>
+                                <p class="text-gray-500 text-sm mt-2"> </p>
+                            </div>
+
+                            <div class="p-field p-col-12">
+                                <label block mb-2>
+                                    Short Desc Delimiter <span class="required">*</span>
+                                </label>
+                                <div class="delimiter-container" >
+                                    <div *ngFor="let delimiter of delimiters" class="p-field-radiobutton">
+                                        <p-radioButton name="delimiter" [value]="delimiter.key"
+                                            [inputId]="delimiter.key" [(ngModel)]="selectedDelimiter">
+                                        </p-radioButton>
+
+                                        <label [for]="delimiter.key" style="margin: 5px;">
+                                            {{ delimiter.name }}
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="error-msg" *ngIf="pageForm.submitted && !selectedDelimiter">
+                                    Short Desc Delimiter is required.
+                                </div>
+                                <p class="text-gray-500 text-sm mt-2"> </p>
+                            </div>
+                            <!--NM code -->
+                            <div class="p-field p-col-12">
+                                <label block mb-2>
+                                    NM code length <span class="required">*</span>
+                                </label>
+                                <div class="delimiter-container">
+                                    <div *ngFor="let delimiter of NMcodeList" class="p-field-radiobutton">
+                                        <p-radioButton name="nmcode" [value]="delimiter"
+                                            [(ngModel)]="selectedNMcodeLength">
+                                        </p-radioButton>
+
+                                        <label [for]="delimiter" style="margin: 5px;">
+                                            {{ delimiter }}
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="error-msg" *ngIf="pageForm.submitted && !selectedNMcodeLength">
+                                    NM code length is required.
+                                </div>
+                                <p class="text-gray-500 text-sm mt-2"> </p>
+                            </div>
+
+
+                            <!--SEQ code -->
+                            <div class="p-field p-col-12">
+                                <label block mb-2>
+                                    Seq Code <span class="required">*</span>
+                                </label>
+                                <div class="delimiter-container" >
+                                    <div *ngFor="let delimiter of SeqcodeprefixList" class="p-field-radiobutton">
+                                        <p-radioButton name="seqcode" [value]="delimiter"
+                                            [(ngModel)]="selectedSeqcodePrefix">
+                                        </p-radioButton>
+
+                                        <label [for]="delimiter" style="margin: 5px;">
+                                            {{ delimiter }}
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="error-msg" *ngIf="pageForm.submitted && !selectedSeqcodePrefix">
+                                    Seq Code is required.       
+                                </div>
+                            
+                                <p class="text-gray-500 text-sm mt-2"> </p>
+                            </div>
+                        </div>
+
+                            <div class="p-field p-col-12 mt-3">
+                            <label block mb-2>
+                                Remarks / comments
+                            </label>
+                            <textarea rows="5" cols="30" pTextarea [(ngModel)]="formData.remarks" name="remark"  #remarks="ngModel"
+                                placeholder="Enter remarks/comments" maxlength="255" charCount #remarksRef="charCount"
+                                class="full-width"></textarea>                                              
+                            <p class="text-gray-500 text-sm mt-2">Optional - Add any additional notes or comments Max 255 characters ({{ remarksRef.count }}/255)</p>
+                        </div>
+
+
+                    
+
+                    <div class="p-field p-col-12 p-md-2 formActionAlign">
+                        <div>
+                            <button pButton [appCan]="isEditMode ? 'edit' : 'create'" type="submit" [label]="isEditMode ? 'Update' : 'Add'"
+                                [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'" [disabled]="pageForm.invalid"
+                                [raised]="true"></button>
+                            &nbsp;&nbsp;
+                            <button type="button" pButton label="Reset" icon="pi pi-times"
+                                class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                (click)="resetForm(pageForm)"></button>
+                        </div>
+                     
+                    </div>
+
+
+        </div>
+        </form>
+        <!--</div>-->
+
+
+
+  
+        </p-card>
+    </div>
+    </div>
+</app-page-layout>
+
+<p-confirmdialog />

@@ -1,0 +1,303 @@
+from datetime import timedelta
+
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.db.models import Count
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+
+from core.auth import SID_CLAIM, TrackedTokenObtainPairSerializer, TrackedTokenRefreshSerializer
+from core.models import LoginHistory, Page, Role, RolePermission, User
+from core.permissions import PagePermission, user_is_admin
+from core.role_matrix import PAGES
+from core.serializers import (
+    AssignUsersSerializer, LoginHistorySerializer, PageSerializer, PasswordResetSerializer,
+    RolePermissionRowSerializer, RoleSerializer, UserSerializer,
+)
+
+FLAGS = ['can_view', 'can_create', 'can_edit', 'can_delete', 'can_export']
+
+# Menu order = screen order in role_matrix.PAGES (e.g. Item Master 1 right after Item Master);
+# pages not listed there come last, by id.
+MENU_ORDER = {route: i for i, (route, _) in enumerate(PAGES)}
+
+
+def menu_key(page):
+    return (MENU_ORDER.get(page.route, len(MENU_ORDER)), page.id)
+
+
+class UserMenuView(APIView):
+    """Screens the logged-in user may open, with the allowed actions for each."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+
+        def item(page, flags):
+            return {
+                'name': page.name,
+                'url': page.route,
+                'permissions': {
+                    'view': flags['can_view'],
+                    'create': flags['can_create'],
+                    'edit': flags['can_edit'],
+                    'delete': flags['can_delete'],
+                    'export': flags['can_export'],
+                },
+            }
+
+        if user_is_admin(user):
+            full = {f: True for f in FLAGS}
+            return Response([item(p, full) for p in sorted(Page.objects.all(), key=menu_key)])
+
+        role_id = getattr(user, 'role_id', None)
+        if not role_id:
+            return Response([])
+
+        perms = (RolePermission.objects.filter(role_id=role_id, can_view=True)
+                 .select_related('page'))
+        perms = sorted(perms, key=lambda p: menu_key(p.page))
+        return Response([item(p.page, {f: getattr(p, f) for f in FLAGS}) for p in perms])
+
+
+class MeView(APIView):
+    """Basic profile of the logged-in user (username, role)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        return Response({
+            'id': user.id,
+            'username': user.username,
+            'first_name': user.first_name,
+            'last_name': user.last_name,
+            'role': user.role.name if user.role else None,
+            'is_admin': user_is_admin(user),
+            'last_login': user.last_login,  # set at each login (shown in the profile menu)
+        })
+
+
+class PageViewSet(viewsets.ReadOnlyModelViewSet):
+    """All screens, used to build the permission grid."""
+    queryset = Page.objects.order_by('id')
+    serializer_class = PageSerializer
+    permission_classes = [PagePermission]
+    page_route = 'role-permissions'
+
+
+class UserViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
+                  mixins.UpdateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """User Management screen. DELETE deactivates instead of removing the user."""
+    queryset = User.objects.select_related('role').order_by('username')
+    serializer_class = UserSerializer
+    permission_classes = [PagePermission]
+    page_route = 'user-management'
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        role = self.request.query_params.get('role')
+        if role:
+            qs = qs.filter(role_id=role)
+        return qs
+
+    def _protect_superuser(self, user):
+        # Only a superuser may change another superuser account
+        if user.is_superuser and not self.request.user.is_superuser:
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('Only a superuser can change a superuser account.')
+
+    def perform_update(self, serializer):
+        user = serializer.instance
+        self._protect_superuser(user)
+        if user.pk == self.request.user.pk:
+            if serializer.validated_data.get('is_active') is False:
+                raise_bad_request('You cannot deactivate your own account.')
+            if 'role' in serializer.validated_data and not self.request.user.is_superuser:
+                new_role = serializer.validated_data['role']
+                if not (new_role and new_role.is_admin):
+                    raise_bad_request('You cannot remove your own Admin role.')
+        serializer.save()
+
+    def destroy(self, request, *args, **kwargs):
+        user = self.get_object()
+        self._protect_superuser(user)
+        if user.pk == request.user.pk:
+            return Response({'detail': 'You cannot deactivate your own account.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['post'], url_path='reset-password')
+    def reset_password(self, request, pk=None):
+        user = self.get_object()
+        self._protect_superuser(user)
+        ser = PasswordResetSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            validate_password(ser.validated_data['password'], user)
+        except DjangoValidationError as exc:
+            return Response({'password': list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(ser.validated_data['password'])
+        user.save(update_fields=['password'])
+        return Response({'detail': 'Password updated.'})
+
+    def get_required_action(self, request):
+        return 'edit' if self.action == 'reset_password' else None
+
+
+class RoleViewSet(viewsets.ModelViewSet):
+    """Role Permissions screen: roles, their permission grid and their members."""
+    serializer_class = RoleSerializer
+    permission_classes = [PagePermission]
+    page_route = 'role-permissions'
+
+    def get_queryset(self):
+        return Role.objects.annotate(user_count=Count('user')).order_by('id')
+
+    def get_required_action(self, request):
+        return {
+            'permissions': 'view' if request.method == 'GET' else 'edit',
+            'users': 'view',
+            'assign_users': 'edit',
+        }.get(self.action)
+
+    def destroy(self, request, *args, **kwargs):
+        role = self.get_object()
+        if role.user_count:
+            return Response({'detail': f'Role "{role.name}" still has {role.user_count} user(s). '
+                                       'Move them to another role first.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if role.is_admin and not Role.objects.filter(is_admin=True).exclude(pk=role.pk).exists():
+            return Response({'detail': 'You cannot delete the last admin role.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return super().destroy(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        role = serializer.instance
+        if (role.is_admin and serializer.validated_data.get('is_admin') is False
+                and not Role.objects.filter(is_admin=True).exclude(pk=role.pk).exists()):
+            raise_bad_request('At least one role must stay an admin role.')
+        serializer.save()
+
+    @action(detail=True, methods=['get', 'put'])
+    def permissions(self, request, pk=None):
+        role = self.get_object()
+        if request.method == 'PUT':
+            ser = RolePermissionRowSerializer(data=request.data, many=True)
+            ser.is_valid(raise_exception=True)
+            valid_pages = set(Page.objects.values_list('id', flat=True))
+            with transaction.atomic():
+                for row in ser.validated_data:
+                    if row['page_id'] not in valid_pages:
+                        continue
+                    RolePermission.objects.update_or_create(
+                        role=role, page_id=row['page_id'],
+                        defaults={f: row[f] for f in FLAGS})
+
+        existing = {p.page_id: p for p in RolePermission.objects.filter(role=role)}
+        rows = []
+        for page in Page.objects.order_by('id'):
+            perm = existing.get(page.id)
+            rows.append({
+                'page_id': page.id, 'page_name': page.name, 'page_route': page.route,
+                **{f: bool(perm and getattr(perm, f)) for f in FLAGS},
+            })
+        return Response(rows)
+
+    @action(detail=True, methods=['get'])
+    def users(self, request, pk=None):
+        role = self.get_object()
+        users = User.objects.filter(role=role).select_related('role').order_by('username')
+        return Response(UserSerializer(users, many=True).data)
+
+    @action(detail=True, methods=['post'], url_path='assign-users')
+    def assign_users(self, request, pk=None):
+        role = self.get_object()
+        ser = AssignUsersSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ids = set(ser.validated_data['user_ids'])
+        if (request.user.pk in ids and not role.is_admin and not request.user.is_superuser):
+            return Response({'detail': 'You cannot remove your own Admin role.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        updated = User.objects.filter(pk__in=ids).update(role=role)
+        return Response({'detail': f'{updated} user(s) assigned to {role.name}.', 'updated': updated})
+
+
+class LoginView(TokenObtainPairView):
+    """POST /api/token/ - issues tokens and records the login attempt."""
+    serializer_class = TrackedTokenObtainPairSerializer
+
+
+class RefreshView(TokenRefreshView):
+    """POST /api/token/refresh/ - refuses tokens of logged-out sessions."""
+    serializer_class = TrackedTokenRefreshSerializer
+
+
+class LogoutView(APIView):
+    """
+    POST /api/logout/ {refresh, reason} - closes the login session on the server.
+    Always 204 so the browser can clear its tokens whatever the token state.
+    """
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        try:
+            sid = RefreshToken(request.data.get('refresh') or '').get(SID_CLAIM)
+        except TokenError:
+            sid = None  # expired or garbage token: nothing to close
+        if sid:
+            reason = request.data.get('reason')
+            if reason not in (LoginHistory.REASON_MANUAL, LoginHistory.REASON_EXPIRED):
+                reason = LoginHistory.REASON_MANUAL
+            LoginHistory.objects.filter(session_id=sid, logout_at__isnull=True).update(
+                logout_at=timezone.now(), logout_reason=reason)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class LoginHistoryViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Login History screen (read-only).
+    Filters: ?user=<id> ?username=<text> ?status=success|failed ?from=YYYY-MM-DD ?to=YYYY-MM-DD
+    Without from/to the last 30 days are returned; at most MAX_ROWS rows.
+    """
+    serializer_class = LoginHistorySerializer
+    permission_classes = [PagePermission]
+    page_route = 'login-history'
+    MAX_ROWS = 5000
+
+    def get_queryset(self):
+        qs = LoginHistory.objects.select_related('user__role').order_by('-login_at')
+        if self.action != 'list':
+            return qs
+        params = self.request.query_params
+        if params.get('user', '').isdigit():
+            qs = qs.filter(user_id=params['user'])
+        if params.get('username'):
+            qs = qs.filter(username__icontains=params['username'])
+        if params.get('status') in (LoginHistory.STATUS_SUCCESS, LoginHistory.STATUS_FAILED):
+            qs = qs.filter(status=params['status'])
+        date_from = parse_date(params.get('from') or '')
+        date_to = parse_date(params.get('to') or '')
+        if not date_from and not date_to:
+            date_from = timezone.now().date() - timedelta(days=30)
+        if date_from:
+            qs = qs.filter(login_at__date__gte=date_from)
+        if date_to:
+            qs = qs.filter(login_at__date__lte=date_to)
+        return qs[:self.MAX_ROWS]
+
+
+def raise_bad_request(message):
+    from rest_framework.exceptions import ValidationError
+    raise ValidationError({'detail': message})

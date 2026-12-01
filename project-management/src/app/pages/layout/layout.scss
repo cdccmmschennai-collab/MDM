@@ -1,0 +1,172 @@
+// @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&display=swap');
+
+.layout-right{
+    background-color: #f3f4f6;
+    padding-top: 0px !important;
+    overflow: scroll;
+}
+
+/* Sidebar */
+  .sidebar {    
+    background-color: #1f2937;
+    width: 300px;
+    // overflow: scroll;
+    color: white;    
+    height: 99vh;
+    display: flex;
+    flex-direction: column;
+    padding: 5px;
+    padding-left: 10px;
+    .icon{
+        color: white;
+    }  
+    .icon-text{
+      font-size: medium;
+      margin-left: 1rem;
+      // font-family: 'Manrope', sans-serif !important;
+      font-family: Arial, Helvetica, sans-serif !important;
+
+    }
+
+    li{
+      display: flex;
+      margin: 1rem;
+       cursor: pointer;
+       
+    }
+
+    
+// .sidebar li:hover {
+//   background-color: #e2e8f0;   
+//   color: #000;                 
+// }
+
+
+li.selected {
+  background-color: #ea580c;   
+  color: #fff;
+  padding: 5px;
+}
+
+// .sidebar li.selected .icon-text,
+// .sidebar li.selected .icon {
+//   color: #fff;
+// }
+  }
+
+.sidebar.collapsed {
+  width: 70px;
+}
+
+
+.sidebar-logo {
+  height: 35px;
+  width: auto;
+}
+
+.sidebar.collapsed .sidebar-logo {
+  display: none;
+}
+
+.maser-logo{
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100px;
+}
+
+.app-tog-wrapper{
+  width: 30px;  
+  float: right;
+  margin-right: 5px;
+  
+  
+}
+
+.app-logo{
+  width:100%;
+  height: 100%;
+  object-fit: contain; /* keep the logo's proportions inside the 100px header */
+}
+
+
+.app-menu{
+
+   flex: 1; /* Take remaining space */
+   overflow-y: auto; /* Scroll if content overflows */   
+
+}
+.app-menu-header{
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+    
+  height : 40px;
+}
+
+
+/* Top-right profile icon (fixed so it stays put while the page scrolls) */
+.profile-avatar {
+  position: fixed;
+  top: 1.25rem;
+  right: 2rem;
+  z-index: 1000;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  border: none;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+  font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.profile-avatar:hover,
+.profile-avatar:focus-visible {
+  background: #1d4ed8;
+  outline: none;
+}
+
+.profile-card {
+  min-width: 230px;
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.profile-avatar-lg {
+  position: static;
+  cursor: default;
+  box-shadow: none;
+  flex: 0 0 auto;
+}
+
+.profile-name {
+  font-weight: 600;
+}
+
+.profile-role {
+  font-size: 0.85rem;
+  color: #6b7280;
+}
+
+.profile-login {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: #374151;
+  padding: 0.6rem 0;
+  margin-bottom: 0.75rem;
+  border-top: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e7eb;
+}

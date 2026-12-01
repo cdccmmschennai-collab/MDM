@@ -1,0 +1,203 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Classification Value</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
+                    <div class="p-formgrid p-grid">
+                        <div class="p-field p-col-12">
+                            <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage"
+                                severity="error" icon="pi pi-times-circle" styleClass="mb-2" escape="false">
+                                {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before
+                                submitting'}}</p-message>
+
+
+                        </div>
+
+                        <div class="first-line">
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Noun
+                                </label>
+                                <p-select name="noun" #noun="ngModel" [options]="nounList" [(ngModel)]="formData.noun"
+                                    [showClear]="true" placeholder="Select Noun" optionLabel="noun_name"
+                                    optionValue="id" class="full-width" (onChange)="onNounChange()">
+                                </p-select>
+                                <div class="error-msg" *ngIf="pageForm.submitted && !formData.noun">
+                                    Noun is required.
+                                </div>
+                            </div>
+                            <!-- modifier1 -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Modifer1
+                                </label>
+                                <p-select name="modifier1" #modifier1="ngModel" [options]="modifierList1"
+                                    [(ngModel)]="formData.modifier1" [showClear]="true" placeholder="Select Modifier1"
+                                    optionLabel="modifier_name" optionValue="id" class="full-width"
+                                    (onChange)="onModifier1Change()">
+                                </p-select>
+                                <!-- <div class="error-msg" *ngIf="pageForm.submitted && !formData.modifier1">
+                                    Modifier1 is required.
+                                </div> -->
+
+                            </div>
+
+                            <!-- modifier2 -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Modifer 2
+                                </label>
+                                <p-select name="modifier2" #modifier2="ngModel" [options]="modifierList2"
+                                    [(ngModel)]="formData.modifier2" [showClear]="true" placeholder="Select Modifier2"
+                                    optionLabel="modifier_name" optionValue="id" class="full-width"
+                                    (onChange)="onModifier2Change()">>
+                                </p-select>
+                                <!-- <div class="error-msg" *ngIf="pageForm.submitted && !formData.modifier2">
+                                Modifier2 is required.
+                            </div> -->
+
+                            </div>
+
+                            <!-- modifier3 -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <label block mb-2>
+                                    Modifer 3
+                                </label>
+                                <p-select name="modifier3" #modifier3="ngModel" [options]="modifierList3"
+                                    [(ngModel)]="formData.modifier3" [showClear]="true" placeholder="Select Modifier3"
+                                    optionLabel="modifier_name" optionValue="id" class="full-width"
+                                    (onChange)="onModifier3Change()">
+                                </p-select>
+                                <!-- <div class="error-msg" *ngIf="pageForm.submitted && !formData.modifier3">
+                                Modifier3 is required.
+                            </div> -->
+
+                            </div>
+                        </div>
+                        <div class="first-line">
+                            <!-- item code -->
+                            <div class="p-field p-md-3 col-fixed">
+                                <div style="display: flex;">
+                                    <label block mb-2 style="margin-right: 5px;">
+                                        Material Code 
+                                    </label> <p-badge [value]="itemCodeCount" severity="info"  badgeSize="large"/>
+                                </div>
+                                <p-select name="itemcode" #itemcode="ngModel" [options]="itemCodeList"
+                                    [(ngModel)]="formData.item_code" [showClear]="true" placeholder="Select Item Code"
+                                    optionLabel="label" optionValue="id" class="full-width"
+                                    [filter]="true" filterBy="label" [virtualScroll]="true" [virtualScrollItemSize]="38"
+                                    (onChange)="onItemCodeChange()">
+                                </p-select>                                
+
+                            </div>
+
+                        </div>
+
+
+                        <div class="p-field p-col-12 p-md-2 mt-3 formActionAlign">
+                            <div>
+                                <button type="button" pButton label="Reset" icon="pi pi-times"
+                                    class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                    (click)="resetForm(pageForm)"></button>
+                            </div>
+
+                            <div class="app-button-panel">
+
+
+
+                                <button appCan="delete" type="button" pButton label="Delete All" icon="pi pi-trash"
+                                    class="p-button-secondary" severity="secondary" [raised]="true"
+                                    (click)="deleteAll()"></button>
+                                
+                                <p-button appCan="export" label="Export All" icon="pi pi-download" severity="secondary"
+                                    (onClick)="onDownloadData()"></p-button>
+
+                                <import-excel [dialogHeader]="'Import classification Master Excel'"
+                                    [fileFormatColumns]="'template_id,material_code,attributes,value'"
+                                    [templateUrl]="'assets/templates/UoM_Template.xlsx'"
+                                    [buttonLabel]="'Import From Excel'" (fileUploaded)="handleFile($event)"
+                                    [isDisabled]="false" [modelType]="'classification-value'">
+                                </import-excel>
+
+                            </div>
+
+                        </div>
+
+                        <p-card>
+                            <div class="p-formgrid p-grid">
+                                <div class="p-field p-col-12">
+                                    <label block mb-2>
+                                        Attributes (Child Records) <span class="required"> ( template code : {{templatecode  }} )</span>
+                                    </label>
+                                </div>
+
+                            </div>
+                            <div class="attributeTableContainer">
+                                <p-table [value]="attributeForm" showGridlines>
+                                    <ng-template pTemplate="header">
+                                        <tr>
+                                            <th style="width:120px">Seq</th>
+                                            <th style="width:350px">Attribute</th>
+                                            <th style="width:200px">Value</th>
+                                            <th style="width:200px">Abbreviation</th>
+                                            <th style="width:120px">Mandatory</th>
+                                            <th style="width:120px">Short Desc</th>
+                                            <th style="width:120px">Header</th>
+
+                                        </tr>
+                                    </ng-template>
+
+                                    <ng-template pTemplate="body" let-row let-i="rowIndex">
+                                        <tr>
+                                            <td>{{ row.sequence_number }}</td>
+                                            <td>{{ row.attribute_details.attribute_value }}</td>
+                                            <td>{{ row.value_details?.item_value_description }}</td>
+                                            <td>{{ row.value_details?.item_value_abbreviation }}</td>
+
+                                            <td class="text-center">
+                                                <p-checkbox [(ngModel)]="row.mandatory" binary="true"
+                                                    [ngModelOptions]="{ standalone: true }">
+                                                </p-checkbox>
+                                            </td>
+                                            <td class="text-center">
+                                                <p-checkbox [(ngModel)]="row.shortdescind" binary="true"
+                                                    [ngModelOptions]="{ standalone: true }">
+                                                </p-checkbox>
+                                            </td>
+                                            <td class="text-center">
+                                                <p-checkbox [(ngModel)]="row.header" binary="true"
+                                                    [ngModelOptions]="{ standalone: true }">
+                                                </p-checkbox>
+                                            </td>
+
+                                        </tr>
+                                    </ng-template>
+                                </p-table>
+
+                            </div>
+                        </p-card>
+
+
+                    </div>
+                </form>
+
+
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>
+
+<p-confirmdialog />

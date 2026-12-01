@@ -1,0 +1,99 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-clock-rotate-left text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Login History</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container-fluid py-2">
+            <p-card>
+                <div class="lh-toolbar">
+                    <div class="lh-filter">
+                        <label>User</label>
+                        <p-select [options]="users" optionLabel="username" optionValue="id" [(ngModel)]="userFilter"
+                            [showClear]="true" [filter]="true" filterBy="username" placeholder="All users"
+                            styleClass="lh-select"></p-select>
+                    </div>
+                    <div class="lh-filter">
+                        <label>Status</label>
+                        <p-select [options]="statusOptions" optionLabel="label" optionValue="value"
+                            [(ngModel)]="statusFilter" [showClear]="true" placeholder="All"
+                            styleClass="lh-select-sm"></p-select>
+                    </div>
+                    <div class="lh-filter">
+                        <label>From</label>
+                        <input pInputText type="date" [(ngModel)]="dateFrom" [max]="dateTo" />
+                    </div>
+                    <div class="lh-filter">
+                        <label>To</label>
+                        <input pInputText type="date" [(ngModel)]="dateTo" [min]="dateFrom" />
+                    </div>
+                    <div class="lh-actions">
+                        <button pButton type="button" label="Search" icon="pi pi-search" (click)="load()"></button>
+                        <button pButton type="button" label="Reset" icon="pi pi-refresh" severity="secondary"
+                            [outlined]="true" (click)="reset()"></button>
+                        <button appCan="export" pButton type="button" label="Export CSV" icon="pi pi-download"
+                            severity="secondary" [disabled]="!rows.length" (click)="dt.exportCSV()"></button>
+                    </div>
+                </div>
+
+                <p-table #dt [value]="rows" [columns]="exportColumns" exportFilename="login-history"
+                    dataKey="id" showGridlines [loading]="loading"
+                    [paginator]="true" [rows]="25" [rowsPerPageOptions]="[25, 50, 100]"
+                    [globalFilterFields]="['username','role_name','ip_address','user_agent','status']"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" class="primeTableAlign">
+                    <ng-template #caption>
+                        <div class="caption-container">
+                            <span style="margin-right: 10px;">Login / logout events</span>
+                            <input #search pInputText type="text" placeholder="Search..." style="width: 50%;"
+                                (input)="dt.filterGlobal(search.value, 'contains')" />
+                        </div>
+                    </ng-template>
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th pSortableColumn="username">User <p-sortIcon field="username" /></th>
+                            <th pSortableColumn="role_name">Role <p-sortIcon field="role_name" /></th>
+                            <th pSortableColumn="status">Result <p-sortIcon field="status" /></th>
+                            <th pSortableColumn="login_at">Login time <p-sortIcon field="login_at" /></th>
+                            <th pSortableColumn="logout_at">Logout time <p-sortIcon field="logout_at" /></th>
+                            <th pSortableColumn="duration_seconds">Duration <p-sortIcon field="duration_seconds" /></th>
+                            <th>Session</th>
+                            <th pSortableColumn="ip_address">IP address <p-sortIcon field="ip_address" /></th>
+                            <th>Browser</th>
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-row>
+                        <tr>
+                            <td>{{ row.username }}</td>
+                            <td>{{ row.role_name || '—' }}</td>
+                            <td>
+                                <p-tag [value]="row.status === 'success' ? 'Success' : 'Failed'"
+                                    [severity]="row.status === 'success' ? 'success' : 'danger'" />
+                            </td>
+                            <td>{{ row.login_at | date:'dd-MMM-yyyy HH:mm:ss' }}</td>
+                            <td>{{ row.logout_at ? (row.logout_at | date:'dd-MMM-yyyy HH:mm:ss') : '—' }}</td>
+                            <td>{{ duration(row.duration_seconds) || '—' }}</td>
+                            <td>
+                                <p-tag *ngIf="row.session_state" [value]="sessionLabel(row)"
+                                    [severity]="sessionSeverity(row)" />
+                            </td>
+                            <td>{{ row.ip_address || '—' }}</td>
+                            <td [title]="row.user_agent">{{ browser(row.user_agent) || '—' }}</td>
+                        </tr>
+                    </ng-template>
+                    <ng-template #emptymessage>
+                        <tr><td colspan="9">No login activity for these filters.</td></tr>
+                    </ng-template>
+                </p-table>
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>

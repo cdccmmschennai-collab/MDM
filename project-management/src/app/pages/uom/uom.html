@@ -1,0 +1,147 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">UOM Master</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+                <!-- <h4 class="card-title mb-1">UOM Master</h4>
+                <p class="text-muted mb-4 mt-3">Manage Unit of Measure definitions</p> -->
+
+
+                <!-- <div class="p-fluid p-card p-3"> -->
+                <!-- <h3>{{ isEditMode ? 'Edit UOM' : 'Add New UOM' }}</h3> -->
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
+                    <div class="p-formgrid p-grid">
+                        <div class="p-field p-col-12">
+                            <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage"
+                                severity="error" icon="pi pi-times-circle" styleClass="mb-2" escape="false">
+                                {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before
+                                submitting'}}</p-message>
+
+
+                        </div>
+                        <div class="row g-3">
+
+                            <div class="p-field col-6 md-6">
+                                <label mb-2>
+                                    UOM Code <span class="required">*</span>
+                                </label>
+                                <input pInputText name="uom_code" [(ngModel)]="formData.uom_code" #uom_code="ngModel"
+                                    required [ngClass]="{'ng-invalid': uom_code.invalid && uom_code.touched}"
+                                    placeholder="Enter UOM Code" maxlength="3" charCount #uomCount="charCount"
+                                    class="full-width" />
+                                <div class="error-msg" *ngIf="uom_code.invalid && uom_code.touched">
+                                    Code is required.
+                                </div>
+                                <p class="text-gray-500 text-sm mt-2">Max 3 characters ({{ uomCount.count }}/3)</p>
+                            </div>
+
+                            <div class="p-field col-6 md-6">
+                                <label mb-2>
+                                    Description <span class="required">*</span>
+                                </label>
+                                <input pInputText name="uom_description" [(ngModel)]="formData.uom_description"
+                                    #uom_description="ngModel" required
+                                    [ngClass]="{'ng-invalid': uom_description.invalid && uom_description.touched}"
+                                    placeholder="Enter UOM Description" maxlength="15" charCount
+                                    #uomDescribeCount="charCount" class="full-width" />
+                                <div class="error-msg" *ngIf="uom_description.invalid && uom_description.touched">
+                                    Description is required.
+                                </div>
+                                <p class="text-gray-500 text-sm mt-2">Max 15 characters ({{ uomDescribeCount.count
+                                    }}/15)</p>
+                            </div>
+                        </div>
+
+                        <div class="p-field p-col-12 p-md-2 formActionAlign">
+                            <div>
+                                <button pButton [appCan]="isEditMode ? 'edit' : 'create'" type="submit" [label]="isEditMode ? 'Update' : 'Add'"
+                                    [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'" [disabled]="pageForm.invalid"
+                                    [raised]="true"></button>
+                                &nbsp;&nbsp;
+                                <button type="button" pButton label="Reset" icon="pi pi-times"
+                                    class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                    (click)="resetForm(pageForm)"></button>
+                            </div>
+                            <import-excel [dialogHeader]="'Import UoM Excel'"
+                                [fileFormatColumns]="'uom_code, uom_description'"
+                                [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Import From Excel'"
+                                (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'uom'" >
+                            </import-excel>
+                        </div>
+                    </div>
+                </form>
+
+
+
+
+
+                <!-- PrimeNG Table -->
+                <p-table #dt1 [value]="pageData" showGridlines [paginator]="true" [rows]="5"
+                    [rowsPerPageOptions]="[5, 10, 20]" selectionMode="single" dataKey="id"
+                    [tableStyle]="{'min-width':'40rem'}" [globalFilterFields]="['uom_description']"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" class="primeTableAlign">
+                    <ng-template #caption>
+                        <div class="caption-container">
+                            <div style="flex: 80;">
+                                <span style="margin-right: 10px;"> Existing UOM </span> <input #searchInput pInputText
+                                    type="text" (input)="dt1.filterGlobal($event.target.value, 'contains')"
+                                    placeholder="Search..." style="width: 60%;margin-right: 10px;" />
+                                <p-button label="clear" icon="pi pi-filter-slash" [disabled]="!searchInput.value"
+                                    (onClick)="searchInput.value=''; dt1.filterGlobal('', 'contains')"></p-button>
+
+                            </div>
+                            <p-button appCan="export" label="Export All" icon="pi pi-download" severity="secondary"
+                                (onClick)="onDownloadData()" ></p-button>
+
+
+                        </div>
+                    </ng-template>
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 4rem" style="display: none;"><p-tableHeaderCheckbox /></th>
+                            <th>UOM Code</th>
+                            <th>Description</th>
+                            <th style="width: 150px;">Actions</th>
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td style="display: none;">
+                                <p-tableCheckbox [value]="record" />
+                            </td>
+                            <td>{{ record.uom_code }}</td>
+                            <td>{{ record.uom_description }}</td>
+                            <td>
+                                <button appCan="edit" pButton icon="pi pi-pencil" (click)="editRecord(record)"
+                                    style="margin-right: 5px;"></button>
+                                <button appCan="delete" pButton icon="pi pi-trash" (click)="deleteRecord(record.id!)"></button>
+                            </td>
+                        </tr>
+                    </ng-template>
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="4">No record found.</td>
+                        </tr>
+                    </ng-template>
+
+                </p-table>
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>
+
+<p-confirmdialog />

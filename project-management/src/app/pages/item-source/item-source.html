@@ -1,0 +1,117 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Item Source</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+                 
+                
+                        <div class="p-field p-col-12 p-md-2 mt-3 formActionAlign">
+                            <div style="font-weight: bold;">
+                                Item Source 
+                            </div>
+
+                            <div>                                   
+                                
+                            </div >
+                            <div class="app-button-panel">
+
+                             <button appCan="delete" type="button" pButton label="Delete All" icon="pi pi-trash" 
+                                    class="p-button-secondary ml-2" severity="secondary" [raised]="true" (click)="deleteAll()" ></button>
+
+                             <import-excel [dialogHeader]="'Import item source Excel'"
+                                [fileFormatColumns]="'material_code,short_desc,uom,discipline,material_group, classification_template,enriched_template,company_code,basic_text,internal_comments,inspection_text,po_text'"
+                                [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Import From Excel'"
+                                (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'item_source'">
+                            </import-excel>
+
+                        </div>
+                        </div>
+
+                        
+                <!-- PrimeNG Table -->
+                <p-table #dt1 [value]="pageData" showGridlines [paginator]="true" [rows]="50"
+                    [totalRecords]="totalRecords" selectionMode="single" dataKey="id"
+                    [tableStyle]="{'min-width':'100rem', 'table-layout': 'fixed'}" 
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" class="primeTableAlign"  [lazy]="true"
+                    (onLazyLoad)="loadLazy($event)"  [scrollable]="true" scrollHeight="60vh">
+                    <ng-template #caption>
+                        <div class="caption-container">
+                            <div style="flex: 80;">
+                                <span style="margin-right: 10px;"> Existing Item Source </span>
+                                <input #searchInput pInputText type="text"  [(ngModel)]="searchText"
+                                    (keyup.enter)="onSearchClick()" placeholder="Search..."
+                                    style="width: 60%;margin-right: 10px;" />
+                                
+                                    <p-button label="search" icon="pi pi-search" [disabled]="!searchInput.value"
+                                    (click)="onSearchClick()" class="app-button-right"></p-button>
+  
+                                <p-button label="clear" icon="pi pi-filter-slash" [disabled]="!searchInput.value"
+                                   (click)="clearSearch()"></p-button>
+
+                            </div>
+                            <p-button appCan="export" label="Export All" icon="pi pi-download" severity="secondary"
+                                (onClick)="onDownloadData()" ></p-button>
+
+
+                        </div>
+                    </ng-template>
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 4rem" style="display: none;"><p-tableHeaderCheckbox /></th>
+                            <th style="width: 160px;">Material Code</th>
+                            <th style="width: 300px;">Short description</th>
+                            <th style="width: 200px;">UOM Code</th>
+                            <th  style="width: 200px;">Discipline</th>
+                            <th  style="width: 300px;">Material Group Description</th>
+                            <th  style="width: 200px;">Template ID</th>
+                            <th  style="width: 200px;">Company Code</th>
+                            <th  style="width: 1200px;">Basic Text</th>
+                            <th style="width: 1200px;">Interal Comments</th>
+                            <th style="width: 1200px;">Inspection text</th>
+                            <th style="width: 1200px;">PO text</th>                            
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td style="display: none;">
+                                <p-tableCheckbox [value]="record" />
+                            </td>
+                            <td>{{ record.material_code }}</td>
+                            <td>{{ record.short_desc }}</td>
+                            <td>{{ record.uom_code }}</td>
+                            <td>{{ record.discipline_discipline }}</td>
+                            <td>{{ record.material_group_description }}</td>
+                            <td>{{ record.classification_template }}</td>                            
+                            <td>{{ record.company_code }}</td>
+                            <td>{{ record.basic_text }}</td>
+                            <td>{{ record.internal_comments }}</td>
+                            <td>{{ record.inspection_text }}</td>
+                            <td>{{ record.po_text }}</td>                                                        
+                        </tr>
+                    </ng-template>
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="2">No record found.</td>
+                        </tr>
+                    </ng-template>
+
+                </p-table>
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>
+
+<p-confirmdialog />

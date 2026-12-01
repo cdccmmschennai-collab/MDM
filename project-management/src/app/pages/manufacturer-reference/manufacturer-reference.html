@@ -1,0 +1,301 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Manufacturer Reference Details</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
+                    <div class="p-formgrid p-grid">
+                        <div class="p-field p-col-12">
+                            <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage"
+                                severity="error" icon="pi pi-times-circle" styleClass="mb-2" escape="false">
+                                {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before
+                                submitting'}}</p-message>
+                        </div>
+                        <!--  HERS number HERS_number -->
+                        <div class="row g-5">
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                     HERS Number
+                                </label>
+                                <input pInputText name="hers_number"
+                                    [(ngModel)]="formData.hers_number" #hers_number="ngModel"                                                                        
+                                    placeholder="Enter HERS number HERS_number" maxlength="18" charCount
+                                    #hersNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 18 characters ({{ hersNumber.count }}/18)</p>
+                            </div>
+
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                    Material Code
+                                </label>
+                                <input pInputText name="material_number"
+                                    [(ngModel)]="formData.material_number" #material_number="ngModel"                               
+                                    placeholder="Enter material number digit" maxlength="18" charCount
+                                    #materialNumber="charCount" class="full-width"  pattern="^[0-9]+$" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 18 characters ({{ materialNumber.count}}/18)</p>
+                            </div>
+
+                        </div>
+                        <!-- Select manufacturer  -->
+                            <div class="row g-5">
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                    Select Manufacturer <span class="required">*</span>
+                                </label>
+                                <p-select name="manufacturer"
+                                         #manufacturer="ngModel"
+                                        [options]="manufacturersList"
+                                        [(ngModel)]="formData.manufacturer"
+                                        optionLabel="manufacturer_code"
+                                        optionValue="id"
+                                        placeholder="Select Manufacturer"                                                                                 
+                                        [showClear]="true"
+                                        [filter]="true"
+                                        filterBy="manufacturer_code" class="full-width"
+                                        [virtualScroll]="true" [virtualScrollItemSize]="30" >                                          
+                                 </p-select>
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Select from Manufacturer Details</p>
+                            </div>
+
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                   Manufacturer Part Number <span class="required">*</span>
+                                </label>
+                                <input pInputText name="manufacturer_part_number"
+                                    [(ngModel)]="formData.manufacturer_part_number" #manufacturer_part_number="ngModel"
+                                    required
+                                    [ngClass]="{'ng-invalid': manufacturer_part_number.invalid && manufacturer_part_number.touched}"
+                                    placeholder="Enter manufacturer part number" maxlength="40" charCount
+                                    #manufacturerPartNumber="charCount" class="full-width" />
+                                <div class="error-msg"
+                                    *ngIf="manufacturer_part_number.invalid && manufacturer_part_number.touched">
+                                   Manufacturer Part Number is required.
+                                </div>
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 40 characters ({{ manufacturerPartNumber.count}}/40)</p>
+                            </div>
+
+                        </div>
+                        <!-- OEM part number -->
+                          <div class="row g-5">
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                      OEM Part Number
+                                </label>
+                                <input pInputText name="oem_part_number"
+                                    [(ngModel)]="formData.oem_part_number" #oem_part_number="ngModel"                                                                        
+                                    placeholder="Enter OEM part number" maxlength="100" charCount
+                                    #oemPartNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 100 characters ({{ oemPartNumber.count }}/100)</p>
+                            </div>
+
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                    OEM Model Number
+                                </label>
+                                <input pInputText name="oem_model_number"
+                                    [(ngModel)]="formData.oem_model_number" #oem_model_number="ngModel"                               
+                                    placeholder="Enter OEM model number" maxlength="100" charCount
+                                    #oemModelNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 100 characters ({{ oemModelNumber.count}}/100)</p>
+                            </div>
+
+                        </div>
+                        
+                        <!-- OEM serial number -->
+                          <div class="row g-5">
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                     OEM Serial Number
+                                </label>
+                                <input pInputText name="oem_serial_number"
+                                    [(ngModel)]="formData.oem_serial_number" #oem_serial_number="ngModel"                                                                        
+                                    placeholder="Enter OEM serial number" maxlength="64" charCount
+                                    #oemSerialNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 64 characters ({{ oemSerialNumber.count }}/64)</p>
+                            </div>
+
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                    Drawing Number
+                                </label>
+                                <input pInputText name="drawing_number"
+                                    [(ngModel)]="formData.drawing_number" #drawing_number="ngModel"                               
+                                    placeholder="Enter drawing number" maxlength="64" charCount
+                                    #drawingNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 64 characters ({{ drawingNumber.count}}/64)</p>
+                            </div>
+
+                        </div>
+                          
+                        <!--  position number -->
+                          <div class="row g-5">
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                     Position Number
+                                </label>
+                                <input pInputText name="position_number"
+                                    [(ngModel)]="formData.position_number" #position_number="ngModel"                                                                        
+                                    placeholder="Enter position number" maxlength="35" charCount
+                                    #positionNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 35 characters ({{ positionNumber.count }}/35)</p>
+                            </div>
+
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                    Tag Number
+                                </label>
+                                <input pInputText name="tag_number"
+                                    [(ngModel)]="formData.tag_number" #tag_number="ngModel"                               
+                                    placeholder="Enter tag number" maxlength="40" charCount
+                                    #tagNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 40 characters ({{ tagNumber.count}}/40)</p>
+                            </div>
+
+                        </div>
+                       
+                        <!--   assembly number  -->
+                          <div class="row g-5">
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                    Assembly Number
+                                </label>
+                                <input pInputText name="assembly_number"
+                                    [(ngModel)]="formData.assembly_number" #assembly_number="ngModel"                                                                        
+                                    placeholder="Enter Assembly number" maxlength="15" charCount
+                                    #assemblyNumber="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 15 characters ({{ assemblyNumber.count }}/15)</p>
+                            </div>
+
+                            <div class="p-field col-6 md-6">
+                                <label block mb-2>
+                                    Cross-Plant Material Status
+                                </label>
+                                <input pInputText name="material_status"
+                                    [(ngModel)]="formData.material_status" #material_status="ngModel"                               
+                                    placeholder="Enter Cross-Plant Material Status" maxlength="2" charCount
+                                    #materialStatus="charCount" class="full-width" />                              
+                                <p class="text-gray-500 txt-descripe text-sm mt-2">Max 2 characters ({{ materialStatus.count}}/2)</p>
+                            </div>
+
+                        </div>
+                        
+
+                        <div class="p-field p-col-12 p-md-2 formActionAlign">
+                            <div>
+                                <button pButton [appCan]="isEditMode ? 'edit' : 'create'" type="submit" [label]="isEditMode ? 'Update' : 'Add'"
+                                    [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'" [disabled]="pageForm.invalid"
+                                    [raised]="true"></button>
+                                &nbsp;&nbsp;
+                                <button type="button" pButton label="Reset" icon="pi pi-times"
+                                    class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                    (click)="resetForm(pageForm)"></button>
+                            </div>
+                            <import-excel [dialogHeader]="'Import Value Master Excel'"
+                                [fileFormatColumns]="'hers_number,material_number,manufacturer_number,manufacturer_part_number,oem_part_number,oem_model_number,oem_serial_number,drawing_number,position_number,tag_number,assembly_number,material_status'"
+                                [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Import From Excel'"
+                                (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'manufacturer-reference'">
+                            </import-excel>
+                        </div>
+
+
+                    </div>
+                </form>
+
+
+
+
+                <!-- PrimeNG Table -->
+                <p-table #dt1 [value]="pageData" showGridlines [paginator]="true" [rows]="50"
+                    [totalRecords]="totalRecords"  selectionMode="single" dataKey="id"
+                    [tableStyle]="{'min-width':'70rem', 'table-layout': 'fixed'}"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" class="primeTableAlign " [scrollable]="true"
+                     (onLazyLoad)="loadLazy($event)" [lazy]="true" scrollHeight="60vh" >
+                    <ng-template #caption>
+                        <div class="caption-container">
+                            <div style="flex: 80;">
+                                <span style="margin-right: 10px;"> Existing Manufacturer Reference Details </span>
+                               <input #searchInput pInputText type="text"  [(ngModel)]="searchText"
+                                    (keyup.enter)="onSearchClick()" placeholder="Search..."
+                                    style="width: 60%;margin-right: 10px;"  />
+                                
+                                    <p-button label="search" icon="pi pi-search" [disabled]="!searchInput.value"
+                                    (click)="onSearchClick()" class="app-button-right"></p-button>
+  
+                                <p-button label="clear" icon="pi pi-filter-slash" [disabled]="!searchInput.value"
+                                   (click)="clearSearch()"></p-button>
+                            </div>
+                            <p-button appCan="export" label="Export All" icon="pi pi-download" severity="secondary"
+                                (onClick)="onDownloadData()"></p-button>
+
+
+                        </div>
+                    </ng-template>
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 4rem" style="display: none;"><p-tableHeaderCheckbox /></th>
+                            <th style="width: 160px;">	HERS Number	</th>
+                            <th style="width: 160px;">	Material Code	</th>
+                            <th style="width: 120px;">	Manufacturer Number	</th>
+                            <th style="width: 360px;">	Manufacturer Part Number	</th>
+                            <th style="width: 360px;">	OEM Part Number	</th>
+                            <th style="width: 360px;">	OEM Model	</th>
+                            <th style="width: 160px;">	OEM Serial	</th>
+                            <th style="width: 160px;">	Drawing Number	</th>
+                            <th style="width: 120px;">	Position Number	</th>
+                            <th style="width: 120px;">	Tag Number	</th>
+                            <th style="width: 120px;">	Assembly Number	</th>
+                            <th style="width: 80px;">	Status	</th>
+                            <th style="width: 150px;">Actions</th>
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td style="display: none;">
+                                <p-tableCheckbox [value]="record" />
+                            </td>
+                            <td>{{ record.hers_number }}</td>
+                            <td>{{ record.material_number }}</td>
+                            <td>{{ record.manufacturer_number }}</td>
+                            <td>{{ record.manufacturer_part_number }}</td>
+                            <td>{{ record.oem_part_number }}</td>
+                            <td>{{ record.oem_model_number }}</td>
+                            <td>{{ record.oem_serial_number }}</td>
+                            <td>{{ record.drawing_number }}</td>
+                            <td>{{ record.position_number }}</td>
+                            <td>{{ record.tag_number }}</td>
+                            <td>{{ record.assembly_number }}</td>
+                            <td>{{ record.material_status }}</td>
+                            <td>
+                                <button appCan="edit" pButton icon="pi pi-pencil" (click)="editRecord(record)"
+                                    style="margin-right: 5px;"></button>
+                                <button appCan="delete" pButton icon="pi pi-trash" (click)="deleteRecord(record.id!)"></button>
+                            </td>
+                        </tr>
+                    </ng-template>
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="2">No record found.</td>
+                        </tr>
+                    </ng-template>
+
+                </p-table>
+            </p-card>
+        </div>
+    </div>
+</app-page-layout>
+
+<p-confirmdialog />

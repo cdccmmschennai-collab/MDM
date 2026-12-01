@@ -1,0 +1,134 @@
+@import "primeicons/primeicons.css";
+// @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+// @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap');
+// @import url('https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700&display=swap');
+//@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+
+
+
+$font-size-root: 12px;
+
+html {
+  font-size: 12px; /* makes 1rem = 14px */
+}
+
+// body {
+//   font-family: "Aptos", "Aptos Display", "Aptos Serif", sans-serif;
+// }
+
+
+body {
+  //font-family: 'Inter', sans-serif;
+  //font-family: 'Roboto', sans-serif;
+  //  font-family: 'Open Sans', sans-serif;
+  font-family: Arial, Helvetica, sans-serif ;
+   
+}
+
+table {
+  font-size: 13px;
+}
+
+
+.required {
+  color: red;
+}
+
+.error-msg {
+  color: red;
+  font-size: 0.8rem;
+}
+
+.ng-invalid.ng-touched {
+  border-color: red !important;
+}
+
+.p-field label {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+
+.container{
+  padding-left: 0px;  
+
+  label{
+  font-weight: bold;
+}
+   .full-width{
+  width: 100%;
+}
+
+
+
+}
+
+.gpheader{
+  height: 5rem;
+}
+
+.export-container{
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: .8rem;
+  align-items: center;
+}
+
+.caption-container{
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.formActionAlign{
+    display: flex;
+    justify-content: space-between;
+}
+
+.primeTableAlign{
+    border-top: solid #E8E8E8;   
+      
+    margin-top: 16px;
+}                                                                                                                         
+
+
+.global-spinner {
+  position: fixed !important;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+}
+
+
+.first-line{
+    display: flex;
+}
+
+.col-fixed{
+    width: 25%;
+}
+
+.app-button-panel{
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.app-count-info{
+  padding-left: 3px;
+}
+
+.app-button-right{
+    margin: 5px;
+}
+/* Page title in each screen's header bar (all pages): bold, uppercase, slightly larger,
+   in the app's Noir (zinc) palette. */
+.page-title{
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;         /* a little extra tracking reads better in caps */
+    text-transform: uppercase;
+    line-height: 1.2;
+    color: #18181b;                 /* zinc-900 */
+}

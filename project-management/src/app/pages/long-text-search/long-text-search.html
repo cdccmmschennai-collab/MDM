@@ -1,0 +1,129 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Long Text Search</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+    <div page-content>
+        <div class="container py-2">
+            <p-card>
+                <!-- Existing / Enriched data mode toggle (OFF = Existing, ON = Enriched) -->
+                <div class="data-mode-toggle">
+                    <span [class.active]="!isEnriched">Existing</span>
+                    <p-toggleswitch [(ngModel)]="isEnriched" [ngModelOptions]="{standalone: true}"
+                        (onChange)="onModeChange()" />
+                    <span [class.active]="isEnriched">Enriched</span>
+                </div>
+
+                <form [formGroup]="form">
+
+                    <div class="p-field p-col-12">
+                        <p-message *ngIf="apiErrorMessage" severity="error" icon="pi pi-times-circle"
+                            styleClass="mb-2">{{ apiErrorMessage }}</p-message>
+                    </div>
+
+                    <!-- Conditions -->
+                    <div formArrayName="conditions">
+                        <div *ngFor="let cond of conditions.controls; let i = index" [formGroupName]="i"
+                            class="row align-items-center mb-2">
+
+                            <div class="col-md-3">
+                                <p-select class="full-width" [options]="columns" formControlName="column"
+                                    placeholder="Column">
+                                </p-select>
+                            </div>
+
+                            <div class="col-md-2">
+                                <p-select class="full-width" [options]="operators" formControlName="operator">
+                                </p-select>
+                            </div>
+
+                            <div class="col-md-5">
+                                <input type="text" pInputText class="form-control" formControlName="value"
+                                    placeholder="Value" (keyup.enter)="search()" />
+                            </div>
+
+                            <div class="col-md-2 text-center">
+                                <button pButton type="button" icon="pi pi-trash" class="p-button-danger"
+                                    (click)="removeCondition(i)">
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Buttons -->
+                    <div class="mt-3 d-flex gap-2">
+                        <button pButton type="button" label="Add Condition" icon="pi pi-plus" class="btn btn-dark"
+                            (click)="addCondition()">
+                        </button>
+                        <button pButton type="button" label="reset" icon="pi pi-times " class="btn btn-dark"
+                            (click)="resetForm()">
+                        </button>
+                        <button pButton type="button" label="Search" icon="pi pi-search" class="btn btn-success"
+                            (click)="search()">
+                        </button>
+                    </div>
+
+                </form>
+            </p-card>
+            <div style="margin:5px"></div>
+            <p-card>
+
+                <div class="d-flex justify-content-end align-items-center mb-2" *ngIf="totalRecords > 0">
+                    <span class="me-3 fw-semibold">Total Records: {{ totalRecords | number }}</span>
+                    <button appCan="export" pButton type="button" label="Download Excel" icon="pi pi-file-excel"
+                        class="btn btn-success" (click)="downloadExcel()">
+                    </button>
+                </div>
+
+                <p-table #dt [value]="pageData" showGridlines [paginator]="true" [rows]="rowsize"
+                    [totalRecords]="totalRecords" selectionMode="single" dataKey="id"
+                    [tableStyle]="{'min-width':'70rem', 'table-layout': 'auto'}"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" class="primeTableAlign auto-width-table" [scrollable]="true"
+                    (onLazyLoad)="loadLazy($event)" [lazy]="true">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th>S.No</th>
+                            <th>Material Code</th>
+                            <th>Short Description</th>
+                            <th>Material Group</th>
+                            <th>Company Code</th>
+                            <th>UOM</th>
+                            <th>Template ID</th>
+                            <th class="wrap-col">PO Text</th>
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-record let-rowIndex="rowIndex">
+                        <tr [pSelectableRow]="record">
+                            <!-- PrimeNG rowIndex already includes the page offset -->
+                            <td>{{ rowIndex + 1 }}</td>
+                            <td>{{ record.item_code }}</td>
+                            <td>{{ record.short_desc }}</td>
+                            <td>{{ record.material_group_description }}</td>
+                            <td>{{ record.company_code }}</td>
+                            <td>{{ record.uom_description }}</td>
+                            <td>{{ record.template_id }}</td>
+                            <!-- full PO Text, line breaks kept -->
+                            <td class="wrap-col" style="white-space: pre-line;">{{ record.po_text }}</td>
+                        </tr>
+                    </ng-template>
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="8">No record found.</td>
+                        </tr>
+                    </ng-template>
+
+                </p-table>
+            </p-card>
+        </div>
+
+    </div>
+</app-page-layout>

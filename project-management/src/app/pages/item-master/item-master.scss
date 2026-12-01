@@ -1,0 +1,97 @@
+
+
+
+.compare-wrapper {
+    display: flex;
+    gap: 1rem;
+}
+
+.compare-column {
+    flex: 1;
+    min-width: 0; /* IMPORTANT for PrimeNG tables */
+}
+
+.app-header{
+    font-size: 1rem;
+    font-weight: bold;
+    font-style: italic;
+    margin-bottom: 0.5rem;
+    height: 30px;
+}
+
+.attributeTableContainer1{
+    display: flex;
+    justify-content: space-between;
+}
+
+.app-button-icon{
+    height: 25px;
+}
+
+.app-lab{
+     display: inline-block;
+  padding: 10px 10px;
+  border-radius: 12px;   /* 👈 round corners */
+  background-color: #e9ecef;
+  color: #495057;
+  font-size: 12px;
+  font-weight: bold;
+  width: 100%;
+  height: 35px;
+}
+
+
+.app-area{
+  height: 60px;
+  word-break: break-all;
+}
+
+:host ::ng-deep .p-datatable .p-datatable-tbody > tr.p-highlight {
+  background-color: #e3f2fd !important;
+  color: #000;
+}
+
+.formActionAlign1{
+    display: flex;
+    justify-content: flex-end;
+    gap: 30px;
+}
+
+.fullwidth{
+    width: 98%;
+}
+
+.app-fc{
+    display: flex;
+    align-items: center;
+    justify-items: center;
+    padding-right:5px;
+}
+
+.custom-accordion .p-accordion-header {
+    background-color: #4caf50;
+    color: white;
+}
+
+.p-accordionheader{
+    background-color: lightgray;
+}
+
+.app-lab-shortdesc{
+    width: 300px;
+    /* One line tall like the other read-only fields (was a fixed 90px, ~3 lines, which left
+       empty space below). min-height + auto lets a long description wrap instead of being cut. */
+    height: auto;
+    min-height: 35px;
+    line-height: 15px;
+}
+
+.accordion-content-border {
+    border-bottom: 0px solid #02b073;
+    padding-bottom: 0rem;
+    margin-bottom: 0.0rem;
+}
+
+.mandatory-highlight > td {    
+    background-color: #e8f5e9; //light green background for mandatory rows
+}

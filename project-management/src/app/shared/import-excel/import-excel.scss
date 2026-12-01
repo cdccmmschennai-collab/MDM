@@ -1,0 +1,30 @@
+
+.file-format-container {
+  display: flex; /* or display: grid */
+  flex-direction: column; /* vertical layout */
+  gap: 10px; /* space between elements */
+}
+
+.section-divider {
+    margin: 2rem 0;
+    border: 0;
+    height: 1px;
+    background: #555;
+}
+
+.file-format-container {
+    margin-top: 2rem;    
+    color: #555;
+}
+
+.custom-button{
+  margin-top: 1em; 
+  display: flex; 
+  gap: 10px;
+  justify-content:flex-end;
+}
+
+.app-error {
+  color: red;
+  font-weight: bold;
+}

@@ -1,0 +1,33 @@
+.lh-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.lh-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lh-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+:host ::ng-deep .lh-select {
+  min-width: 220px;
+}
+
+:host ::ng-deep .lh-select-sm {
+  min-width: 140px;
+}
+
+label {
+  display: block;
+  margin-bottom: 0.25rem;
+}

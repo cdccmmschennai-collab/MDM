@@ -1,0 +1,773 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-box-open text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Report</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+    <div page-content>
+        <div class="container py-2">
+
+            <p-message *ngIf="apiErrorMessage" severity="error" icon="pi pi-times-circle"
+                styleClass="mb-2">{{ apiErrorMessage }}</p-message>
+
+            <p-tabs [value]="activeTab ?? 'mandatory'" (valueChange)="onTabChange($event)">
+                <p-tablist>
+                    <p-tab value="mandatory">Mandatory Field Completion</p-tab>
+                    <p-tab value="class">Class Attribute Completion</p-tab>
+                    <p-tab value="placeholder">Placeholder Detection</p-tab>
+                    <p-tab value="source-gap">Source Gap Report</p-tab>
+                    <p-tab value="exact-duplicate">Exact Duplicate</p-tab>
+                </p-tablist>
+                <p-tabpanels>
+
+                    <!-- ===================== 1. Mandatory Field Completion ===================== -->
+                    <p-tabpanel value="mandatory">
+                        <p-card>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0 fw-semibold">Mandatory Field Completion - Discipline-wise</h6>
+                                    <small class="text-muted">Mandatory attributes (Classification Master) required vs
+                                        completed. Not completed = empty, a placeholder value or no classification
+                                        values. Additional Information excluded. Enriched values first, otherwise
+                                        Existing.</small>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
+                                        class="btn btn-dark" (click)="refresh()" [disabled]="loading"></button>
+                                    <button appCan="export" pButton type="button" label="Download Excel"
+                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadExcel()"
+                                        [loading]="downloading" [disabled]="downloading || !totalRecords"></button>
+                                </div>
+                            </div>
+
+                            <p-table [value]="summary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Discipline</th>
+                                        <th>Total Items</th>
+                                        <th>Complete Items</th>
+                                        <th>Items with incomplete mandatory fields</th>
+                                        <th>Mandatory Required</th>
+                                        <th>Mandatory Completed</th>
+                                        <th>Incomplete mandatory fields</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-s>
+                                    <tr>
+                                        <td>{{ s.discipline || '-' }}</td>
+                                        <td>{{ s.total_items | number }}</td>
+                                        <td>{{ s.complete_items | number }}</td>
+                                        <td>{{ s.items | number }}</td>
+                                        <td>{{ s.mandatory_required | number }}</td>
+                                        <td>{{ s.mandatory_completed | number }}</td>
+                                        <td>{{ s.incomplete_fields | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="footer">
+                                    <tr *ngIf="total">
+                                        <td class="fw-semibold">Total</td>
+                                        <td class="fw-semibold">{{ total.total_items | number }}</td>
+                                        <td class="fw-semibold">{{ total.complete_items | number }}</td>
+                                        <td class="fw-semibold">{{ total.items | number }}</td>
+                                        <td class="fw-semibold">{{ total.mandatory_required | number }}</td>
+                                        <td class="fw-semibold">{{ total.mandatory_completed | number }}</td>
+                                        <td class="fw-semibold">{{ total.incomplete_fields | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="7">{{ loading ? 'Loading...' : 'No mandatory attributes configured.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div style="margin:5px"></div>
+
+                        <!-- Item details (expand a row for its Item Source Values) -->
+                        <p-card>
+                            <p-table #dt [value]="pageData" showGridlines [paginator]="true" [rows]="rowsize"
+                                [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="totalRecords" [lazy]="true"
+                                (onLazyLoad)="loadLazy($event)" [loading]="loading" dataKey="material_code"
+                                [expandedRowKeys]="expandedRows" [tableStyle]="{'min-width':'70rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} items"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th style="width:3rem"></th>
+                                        <th>Material Code</th>
+                                        <th>Short Description</th>
+                                        <th>UOM Code</th>
+                                        <th>Discipline</th>
+                                        <th>Material Group</th>
+                                        <th>Template ID</th>
+                                        <th>Company Code</th>
+                                        <th>Data</th>
+                                        <th>Mandatory Required</th>
+                                        <th>Completed</th>
+                                        <th>Incomplete</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-item let-expanded="expanded">
+                                    <tr>
+                                        <td>
+                                            <button type="button" pButton [pRowToggler]="item"
+                                                class="p-button-text p-button-rounded p-button-sm"
+                                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></button>
+                                        </td>
+                                        <td>{{ item.material_code }}</td>
+                                        <td>{{ item.short_desc }}</td>
+                                        <td>{{ item.uom_code }}</td>
+                                        <td>{{ item.discipline }}</td>
+                                        <td>{{ item.material_group }}</td>
+                                        <td>{{ item.template_id }}</td>
+                                        <td>{{ item.company_code }}</td>
+                                        <td>{{ item.basis }}</td>
+                                        <td>{{ item.mandatory_required }}</td>
+                                        <td>{{ item.mandatory_completed }}</td>
+                                        <td><b style="color:#c0392b">{{ item.missing_count }}</b></td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="expandedrow" let-item>
+                                    <tr>
+                                        <td colspan="12" style="padding: 0.5rem 1rem 1rem 3rem;">
+                                            <div class="fw-semibold mb-1">Item Source Value</div>
+                                            <p-table [value]="item.attributes" showGridlines styleClass="p-datatable-sm">
+                                                <ng-template pTemplate="header">
+                                                    <tr>
+                                                        <th style="width:80px">Seq</th>
+                                                        <th>Attribute</th>
+                                                        <th>Value</th>
+                                                        <th>Data Source</th>
+                                                        <th>URL</th>
+                                                    </tr>
+                                                </ng-template>
+                                                <ng-template pTemplate="body" let-a>
+                                                    <!-- missing mandatory value highlighted -->
+                                                    <tr [style.background]="a.missing ? '#fdecea' : null">
+                                                        <td>{{ a.sequence_number }}</td>
+                                                        <td>{{ a.attribute }}<span *ngIf="a.mandatory" style="color:#c0392b"> *</span></td>
+                                                        <td>{{ a.value }}<i *ngIf="a.missing" style="color:#c0392b"> Missing</i></td>
+                                                        <td>{{ a.data_source }}</td>
+                                                        <td class="wrap-col">{{ a.url }}</td>
+                                                    </tr>
+                                                </ng-template>
+                                            </p-table>
+                                        </td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="12">{{ loading ? 'Loading...' : 'No items with incomplete mandatory fields.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+                    </p-tabpanel>
+
+                    <!-- ===================== 2. Class Attribute Completion ===================== -->
+                    <p-tabpanel value="class">
+                        <p-card>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0 fw-semibold">Class Attribute Completion - Discipline-wise</h6>
+                                    <small class="text-muted">All attributes of each classification's attribute matrix
+                                        (mandatory and non-mandatory; Additional Information excluded) required vs
+                                        completed. Not completed = empty, a placeholder value or no classification
+                                        values. Enriched values first, otherwise Existing.</small>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
+                                        class="btn btn-dark" (click)="refreshClass()" [disabled]="classLoading"></button>
+                                    <button appCan="export" pButton type="button" label="Download Excel"
+                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadClassExcel()"
+                                        [loading]="classDownloading"
+                                        [disabled]="classDownloading || !classTotalRecords"></button>
+                                </div>
+                            </div>
+
+                            <p-table [value]="classSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Discipline</th>
+                                        <th>Total Items</th>
+                                        <th>Complete Items</th>
+                                        <th>Items with incomplete attributes</th>
+                                        <th>Required</th>
+                                        <th>Completed</th>
+                                        <th>Incomplete attributes</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-s>
+                                    <tr>
+                                        <td>{{ s.discipline || '-' }}</td>
+                                        <td>{{ s.total_items | number }}</td>
+                                        <td>{{ s.complete_items | number }}</td>
+                                        <td>{{ s.items | number }}</td>
+                                        <td>{{ s.required | number }}</td>
+                                        <td>{{ s.completed | number }}</td>
+                                        <td>{{ s.incomplete_fields | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="footer">
+                                    <tr *ngIf="classTotal">
+                                        <td class="fw-semibold">Total</td>
+                                        <td class="fw-semibold">{{ classTotal.total_items | number }}</td>
+                                        <td class="fw-semibold">{{ classTotal.complete_items | number }}</td>
+                                        <td class="fw-semibold">{{ classTotal.items | number }}</td>
+                                        <td class="fw-semibold">{{ classTotal.required | number }}</td>
+                                        <td class="fw-semibold">{{ classTotal.completed | number }}</td>
+                                        <td class="fw-semibold">{{ classTotal.incomplete_fields | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="7">{{ classLoading ? 'Loading...' : 'No classification attributes configured.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div style="margin:5px"></div>
+
+                        <!-- Item details (expand a row for its Item Source Values) -->
+                        <p-card>
+                            <p-table #dtClass [value]="classPageData" showGridlines [paginator]="true"
+                                [rows]="classRowsize" [rowsPerPageOptions]="[10, 25, 50]"
+                                [totalRecords]="classTotalRecords" [lazy]="true" (onLazyLoad)="loadClassLazy($event)"
+                                [loading]="classLoading" dataKey="material_code" [expandedRowKeys]="classExpandedRows"
+                                [tableStyle]="{'min-width':'70rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} items"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th style="width:3rem"></th>
+                                        <th>Material Code</th>
+                                        <th>Short Description</th>
+                                        <th>UOM Code</th>
+                                        <th>Discipline</th>
+                                        <th>Material Group</th>
+                                        <th>Template ID</th>
+                                        <th>Company Code</th>
+                                        <th>Data</th>
+                                        <th>Required</th>
+                                        <th>Completed</th>
+                                        <th>Incomplete</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-item let-expanded="expanded">
+                                    <tr>
+                                        <td>
+                                            <button type="button" pButton [pRowToggler]="item"
+                                                class="p-button-text p-button-rounded p-button-sm"
+                                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></button>
+                                        </td>
+                                        <td>{{ item.material_code }}</td>
+                                        <td>{{ item.short_desc }}</td>
+                                        <td>{{ item.uom_code }}</td>
+                                        <td>{{ item.discipline }}</td>
+                                        <td>{{ item.material_group }}</td>
+                                        <td>{{ item.template_id }}</td>
+                                        <td>{{ item.company_code }}</td>
+                                        <td>{{ item.basis }}</td>
+                                        <td>{{ item.required }}</td>
+                                        <td>{{ item.completed }}</td>
+                                        <td><b style="color:#c0392b">{{ item.incomplete }}</b></td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="expandedrow" let-item>
+                                    <tr>
+                                        <td colspan="12" style="padding: 0.5rem 1rem 1rem 3rem;">
+                                            <div class="fw-semibold mb-1">Item Source Value</div>
+                                            <p-table [value]="item.attributes" showGridlines styleClass="p-datatable-sm">
+                                                <ng-template pTemplate="header">
+                                                    <tr>
+                                                        <th style="width:80px">Seq</th>
+                                                        <th>Attribute</th>
+                                                        <th>Value</th>
+                                                        <th>Data Source</th>
+                                                        <th>URL</th>
+                                                    </tr>
+                                                </ng-template>
+                                                <ng-template pTemplate="body" let-a>
+                                                    <!-- not completed attribute highlighted; * = mandatory -->
+                                                    <tr [style.background]="a.missing ? '#fdecea' : null">
+                                                        <td>{{ a.sequence_number }}</td>
+                                                        <td>{{ a.attribute }}<span *ngIf="a.mandatory" style="color:#c0392b"> *</span></td>
+                                                        <td>{{ a.value }}<i *ngIf="a.missing" style="color:#c0392b"> Missing</i></td>
+                                                        <td>{{ a.data_source }}</td>
+                                                        <td class="wrap-col">{{ a.url }}</td>
+                                                    </tr>
+                                                </ng-template>
+                                            </p-table>
+                                        </td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="12">{{ classLoading ? 'Loading...' : 'All classification attributes are completed.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+                    </p-tabpanel>
+
+                    <!-- ===================== 3. Placeholder Detection ===================== -->
+                    <!-- Same layout as tabs 1 and 2; mandatory + non-mandatory attributes, Additional Information excluded -->
+                    <p-tabpanel value="placeholder">
+                        <p-card>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0 fw-semibold">Placeholder Detection - Discipline-wise</h6>
+                                    <small class="text-muted">Attribute values that are placeholders
+                                        (---, NA, N/A, TBD, ., 0, NIL, UNKNOWN) instead of real values. Mandatory and
+                                        non-mandatory attributes; Additional Information excluded. Enriched values
+                                        first, otherwise Existing.</small>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
+                                        class="btn btn-dark" (click)="refreshPh()" [disabled]="phLoading"></button>
+                                    <button appCan="export" pButton type="button" label="Download Excel"
+                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadPhExcel()"
+                                        [loading]="phDownloading" [disabled]="phDownloading || !phTotalRecords"></button>
+                                </div>
+                            </div>
+
+                            <p-table [value]="phSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Discipline</th>
+                                        <th>Total Items</th>
+                                        <th>Clean Items</th>
+                                        <th>Items with placeholders</th>
+                                        <th>Values Checked</th>
+                                        <th>Valid Values</th>
+                                        <th>Placeholder Values</th>
+                                        <th>Mandatory Placeholders</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-s>
+                                    <tr>
+                                        <td>{{ s.discipline || '-' }}</td>
+                                        <td>{{ s.total_items | number }}</td>
+                                        <td>{{ s.clean_items | number }}</td>
+                                        <td>{{ s.items | number }}</td>
+                                        <td>{{ s.checked | number }}</td>
+                                        <td>{{ s.valid | number }}</td>
+                                        <td>{{ s.placeholders | number }}</td>
+                                        <td>{{ s.mandatory_placeholders | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="footer">
+                                    <tr *ngIf="phTotal">
+                                        <td class="fw-semibold">Total</td>
+                                        <td class="fw-semibold">{{ phTotal.total_items | number }}</td>
+                                        <td class="fw-semibold">{{ phTotal.clean_items | number }}</td>
+                                        <td class="fw-semibold">{{ phTotal.items | number }}</td>
+                                        <td class="fw-semibold">{{ phTotal.checked | number }}</td>
+                                        <td class="fw-semibold">{{ phTotal.valid | number }}</td>
+                                        <td class="fw-semibold">{{ phTotal.placeholders | number }}</td>
+                                        <td class="fw-semibold">{{ phTotal.mandatory_placeholders | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="8">{{ phLoading ? 'Loading...' : 'No classification attributes configured.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div style="margin:5px"></div>
+
+                        <!-- Items with placeholder values (expand a row for its Item Source Values) -->
+                        <p-card>
+                            <p-table #dtPh [value]="phPageData" showGridlines [paginator]="true" [rows]="phRowsize"
+                                [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="phTotalRecords" [lazy]="true"
+                                (onLazyLoad)="loadPhLazy($event)" [loading]="phLoading" dataKey="material_code"
+                                [expandedRowKeys]="phExpandedRows" [tableStyle]="{'min-width':'70rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} items"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th style="width:3rem"></th>
+                                        <th>Material Code</th>
+                                        <th>Short Description</th>
+                                        <th>UOM Code</th>
+                                        <th>Discipline</th>
+                                        <th>Material Group</th>
+                                        <th>Template ID</th>
+                                        <th>Company Code</th>
+                                        <th>Data</th>
+                                        <th>Values Checked</th>
+                                        <th>Valid</th>
+                                        <th>Placeholders</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-item let-expanded="expanded">
+                                    <tr>
+                                        <td>
+                                            <button type="button" pButton [pRowToggler]="item"
+                                                class="p-button-text p-button-rounded p-button-sm"
+                                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></button>
+                                        </td>
+                                        <td>{{ item.material_code }}</td>
+                                        <td>{{ item.short_desc }}</td>
+                                        <td>{{ item.uom_code }}</td>
+                                        <td>{{ item.discipline }}</td>
+                                        <td>{{ item.material_group }}</td>
+                                        <td>{{ item.template_id }}</td>
+                                        <td>{{ item.company_code }}</td>
+                                        <td>{{ item.basis }}</td>
+                                        <td>{{ item.checked }}</td>
+                                        <td>{{ item.valid }}</td>
+                                        <td><b style="color:#c0392b">{{ item.placeholders }}</b></td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="expandedrow" let-item>
+                                    <tr>
+                                        <td colspan="12" style="padding: 0.5rem 1rem 1rem 3rem;">
+                                            <div class="fw-semibold mb-1">Item Source Value</div>
+                                            <p-table [value]="item.attributes" showGridlines styleClass="p-datatable-sm">
+                                                <ng-template pTemplate="header">
+                                                    <tr>
+                                                        <th style="width:80px">Seq</th>
+                                                        <th>Attribute</th>
+                                                        <th>Value</th>
+                                                        <th>Data Source</th>
+                                                        <th>URL</th>
+                                                    </tr>
+                                                </ng-template>
+                                                <ng-template pTemplate="body" let-a>
+                                                    <!-- placeholder value highlighted; * = mandatory -->
+                                                    <tr [style.background]="a.missing ? '#fdecea' : null">
+                                                        <td>{{ a.sequence_number }}</td>
+                                                        <td>{{ a.attribute }}<span *ngIf="a.mandatory" style="color:#c0392b"> *</span></td>
+                                                        <td>{{ a.value }}<i *ngIf="a.missing" style="color:#c0392b"> Placeholder</i></td>
+                                                        <td>{{ a.data_source }}</td>
+                                                        <td class="wrap-col">{{ a.url }}</td>
+                                                    </tr>
+                                                </ng-template>
+                                            </p-table>
+                                        </td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="12">{{ phLoading ? 'Loading...' : 'No placeholder values found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+                    </p-tabpanel>
+
+                    <!-- ===================== 4. Source Gap Report ===================== -->
+                    <!-- Same layout as tabs 1-3; enriched records whose values have no source reference -->
+                    <p-tabpanel value="source-gap">
+                        <p-card>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0 fw-semibold">Source Gap Report - Discipline-wise</h6>
+                                    <small class="text-muted">Enriched records with attribute values but no supporting
+                                        source reference. A reference = a Data Source selected (Document URLs, Video
+                                        Links, Vendor, SAP, Physical verification, Web research, ...) or a URL. Records
+                                        with at least one referenced value are not listed.</small>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
+                                        class="btn btn-dark" (click)="refreshSg()" [disabled]="sgLoading"></button>
+                                    <button appCan="export" pButton type="button" label="Download Excel"
+                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadSgExcel()"
+                                        [loading]="sgDownloading" [disabled]="sgDownloading || !sgTotalRecords"></button>
+                                </div>
+                            </div>
+
+                            <p-table [value]="sgSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Discipline</th>
+                                        <th>Enriched Items</th>
+                                        <th>Items with source</th>
+                                        <th>Items with source gap</th>
+                                        <th>Attribute Values</th>
+                                        <th>With Source</th>
+                                        <th>Without Source</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-s>
+                                    <tr>
+                                        <td>{{ s.discipline || '-' }}</td>
+                                        <td>{{ s.total_items | number }}</td>
+                                        <td>{{ s.sourced_items | number }}</td>
+                                        <td>{{ s.items | number }}</td>
+                                        <td>{{ s.values | number }}</td>
+                                        <td>{{ s.with_source | number }}</td>
+                                        <td>{{ s.without_source | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="footer">
+                                    <tr *ngIf="sgTotal">
+                                        <td class="fw-semibold">Total</td>
+                                        <td class="fw-semibold">{{ sgTotal.total_items | number }}</td>
+                                        <td class="fw-semibold">{{ sgTotal.sourced_items | number }}</td>
+                                        <td class="fw-semibold">{{ sgTotal.items | number }}</td>
+                                        <td class="fw-semibold">{{ sgTotal.values | number }}</td>
+                                        <td class="fw-semibold">{{ sgTotal.with_source | number }}</td>
+                                        <td class="fw-semibold">{{ sgTotal.without_source | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="7">{{ sgLoading ? 'Loading...' : 'No enriched records yet.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div style="margin:5px"></div>
+
+                        <!-- Enriched records with a source gap (expand a row for its Item Source Values) -->
+                        <p-card>
+                            <p-table #dtSg [value]="sgPageData" showGridlines [paginator]="true" [rows]="sgRowsize"
+                                [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="sgTotalRecords" [lazy]="true"
+                                (onLazyLoad)="loadSgLazy($event)" [loading]="sgLoading" dataKey="material_code"
+                                [expandedRowKeys]="sgExpandedRows" [tableStyle]="{'min-width':'70rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} items"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th style="width:3rem"></th>
+                                        <th>Material Code</th>
+                                        <th>Short Description</th>
+                                        <th>UOM Code</th>
+                                        <th>Discipline</th>
+                                        <th>Material Group</th>
+                                        <th>Template ID</th>
+                                        <th>Company Code</th>
+                                        <th>Data</th>
+                                        <th>Attribute Values</th>
+                                        <th>With Source</th>
+                                        <th>Without Source</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-item let-expanded="expanded">
+                                    <tr>
+                                        <td>
+                                            <button type="button" pButton [pRowToggler]="item"
+                                                class="p-button-text p-button-rounded p-button-sm"
+                                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></button>
+                                        </td>
+                                        <td>{{ item.material_code }}</td>
+                                        <td>{{ item.short_desc }}</td>
+                                        <td>{{ item.uom_code }}</td>
+                                        <td>{{ item.discipline }}</td>
+                                        <td>{{ item.material_group }}</td>
+                                        <td>{{ item.template_id }}</td>
+                                        <td>{{ item.company_code }}</td>
+                                        <td>{{ item.basis }}</td>
+                                        <td>{{ item.values }}</td>
+                                        <td>{{ item.with_source }}</td>
+                                        <td><b style="color:#c0392b">{{ item.without_source }}</b></td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="expandedrow" let-item>
+                                    <tr>
+                                        <td colspan="12" style="padding: 0.5rem 1rem 1rem 3rem;">
+                                            <div class="fw-semibold mb-1">Item Source Value</div>
+                                            <p-table [value]="item.attributes" showGridlines styleClass="p-datatable-sm">
+                                                <ng-template pTemplate="header">
+                                                    <tr>
+                                                        <th style="width:80px">Seq</th>
+                                                        <th>Attribute</th>
+                                                        <th>Value</th>
+                                                        <th>Data Source</th>
+                                                        <th>URL</th>
+                                                    </tr>
+                                                </ng-template>
+                                                <ng-template pTemplate="body" let-a>
+                                                    <!-- value without source reference highlighted; * = mandatory -->
+                                                    <tr [style.background]="a.missing ? '#fdecea' : null">
+                                                        <td>{{ a.sequence_number }}</td>
+                                                        <td>{{ a.attribute }}<span *ngIf="a.mandatory" style="color:#c0392b"> *</span></td>
+                                                        <td>{{ a.value }}</td>
+                                                        <td>{{ a.data_source }}<i *ngIf="a.missing" style="color:#c0392b">No source</i></td>
+                                                        <td class="wrap-col">{{ a.url }}</td>
+                                                    </tr>
+                                                </ng-template>
+                                            </p-table>
+                                        </td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="12">{{ sgLoading ? 'Loading...' : 'No source gaps: every enriched record has a source reference.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+                    </p-tabpanel>
+
+                    <!-- ===================== 5. Exact Duplicate ===================== -->
+                    <!-- Same layout as tabs 1-4; same Mfr + Part Number, description and attribute values -->
+                    <p-tabpanel value="exact-duplicate">
+                        <p-card>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0 fw-semibold">Exact Duplicate - Discipline-wise</h6>
+                                    <small class="text-muted">Material records with the same Manufacturer + Part Number,
+                                        the identical normalized Material Description and exactly the same attribute
+                                        values (Enriched values first, otherwise Existing). Records linked through
+                                        several shared part numbers form one group.</small>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
+                                        class="btn btn-dark" (click)="refreshDup()" [disabled]="dupLoading"></button>
+                                    <button appCan="export" pButton type="button" label="Download Excel"
+                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadDupExcel()"
+                                        [loading]="dupDownloading" [disabled]="dupDownloading || !dupTotalRecords"></button>
+                                </div>
+                            </div>
+
+                            <p-table [value]="dupSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Discipline</th>
+                                        <th>Total Items</th>
+                                        <th>Unique Items</th>
+                                        <th>Items in duplicate groups</th>
+                                        <th>Duplicate Groups</th>
+                                        <th>Redundant Items</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-s>
+                                    <tr>
+                                        <td>{{ s.discipline || '-' }}</td>
+                                        <td>{{ s.total_items | number }}</td>
+                                        <td>{{ s.unique_items | number }}</td>
+                                        <td>{{ s.items | number }}</td>
+                                        <td>{{ s.groups | number }}</td>
+                                        <td>{{ s.redundant_items | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="footer">
+                                    <tr *ngIf="dupTotal">
+                                        <td class="fw-semibold">Total</td>
+                                        <td class="fw-semibold">{{ dupTotal.total_items | number }}</td>
+                                        <td class="fw-semibold">{{ dupTotal.unique_items | number }}</td>
+                                        <td class="fw-semibold">{{ dupTotal.items | number }}</td>
+                                        <td class="fw-semibold">{{ dupTotal.groups | number }}</td>
+                                        <td class="fw-semibold">{{ dupTotal.redundant_items | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="6">{{ dupLoading ? 'Loading...' : 'No items found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div style="margin:5px"></div>
+
+                        <!-- Duplicate records, grouped (expand a row for its Item Source Values) -->
+                        <p-card>
+                            <p-table #dtDup [value]="dupPageData" showGridlines [paginator]="true" [rows]="dupRowsize"
+                                [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="dupTotalRecords" [lazy]="true"
+                                (onLazyLoad)="loadDupLazy($event)" [loading]="dupLoading" dataKey="material_code"
+                                [expandedRowKeys]="dupExpandedRows" [tableStyle]="{'min-width':'80rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} items"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th style="width:3rem"></th>
+                                        <th>Material Code</th>
+                                        <th>Short Description</th>
+                                        <th>UOM Code</th>
+                                        <th>Discipline</th>
+                                        <th>Material Group</th>
+                                        <th>Template ID</th>
+                                        <th>Company Code</th>
+                                        <th>Data</th>
+                                        <th>Duplicate Group</th>
+                                        <th>Group Size</th>
+                                        <th>Manufacturer + Part Number</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-item let-expanded="expanded">
+                                    <tr>
+                                        <td>
+                                            <button type="button" pButton [pRowToggler]="item"
+                                                class="p-button-text p-button-rounded p-button-sm"
+                                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></button>
+                                        </td>
+                                        <td>{{ item.material_code }}</td>
+                                        <td>{{ item.short_desc }}</td>
+                                        <td>{{ item.uom_code }}</td>
+                                        <td>{{ item.discipline }}</td>
+                                        <td>{{ item.material_group }}</td>
+                                        <td>{{ item.template_id }}</td>
+                                        <td>{{ item.company_code }}</td>
+                                        <td>{{ item.basis }}<br *ngIf="!item.attribute_values"><small *ngIf="!item.attribute_values" class="text-muted">No attribute values</small></td>
+                                        <td><b style="color:#c0392b">{{ item.group_id }}</b></td>
+                                        <td>{{ item.group_size }}</td>
+                                        <td>{{ item.manufacturer }} / {{ item.part_number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="expandedrow" let-item>
+                                    <tr>
+                                        <td colspan="12" style="padding: 0.5rem 1rem 1rem 3rem;">
+                                            <div class="fw-semibold mb-1">Item Source Value</div>
+                                            <p-table [value]="item.attributes" showGridlines styleClass="p-datatable-sm">
+                                                <ng-template pTemplate="header">
+                                                    <tr>
+                                                        <th style="width:80px">Seq</th>
+                                                        <th>Attribute</th>
+                                                        <th>Value</th>
+                                                        <th>Data Source</th>
+                                                        <th>URL</th>
+                                                    </tr>
+                                                </ng-template>
+                                                <ng-template pTemplate="body" let-a>
+                                                    <!-- * = mandatory -->
+                                                    <tr>
+                                                        <td>{{ a.sequence_number }}</td>
+                                                        <td>{{ a.attribute }}<span *ngIf="a.mandatory" style="color:#c0392b"> *</span></td>
+                                                        <td>{{ a.value }}</td>
+                                                        <td>{{ a.data_source }}</td>
+                                                        <td class="wrap-col">{{ a.url }}</td>
+                                                    </tr>
+                                                </ng-template>
+                                            </p-table>
+                                        </td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="12">{{ dupLoading ? 'Loading...' : 'No exact duplicates found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+                    </p-tabpanel>
+
+                </p-tabpanels>
+            </p-tabs>
+        </div>
+    </div>
+</app-page-layout>

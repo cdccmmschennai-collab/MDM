@@ -1,0 +1,11 @@
+version: "3.9"
+
+services:
+  angular-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: angular-app:v1.0
+    ports:
+      - "80:80"   # host:container
+    container_name: angular-container

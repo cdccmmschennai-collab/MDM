@@ -1,0 +1,158 @@
+<app-page-layout>
+
+    <div page-header>
+        <nav class="navbar bg-white gpheader">
+            <div class="container-fluid">
+                <div class="d-flex align-items-center">
+                    <i class="fa-solid fa-user-shield text-primary me-2"></i>
+                    <h5 class="mb-0 page-title">Role Permissions</h5>
+                </div>
+            </div>
+        </nav>
+    </div>
+
+    <div page-content>
+        <div class="container-fluid py-2">
+            <div class="rp-layout">
+
+                <!-- Roles (user categories) -->
+                <p-card styleClass="rp-roles">
+                    <div class="rp-section-head">
+                        <h6 class="mb-0">User categories</h6>
+                        <button appCan="create" pButton type="button" icon="pi pi-plus" label="New"
+                            size="small" (click)="openNewRole()"></button>
+                    </div>
+                    <ul class="rp-role-list">
+                        <li *ngFor="let role of roles" [class.active]="role.id === selectedRole?.id"
+                            (click)="selectRole(role)">
+                            <div class="rp-role-name">
+                                {{ role.name }}
+                                <p-tag *ngIf="role.is_admin" value="Admin" severity="warn" styleClass="ms-1" />
+                            </div>
+                            <div class="rp-role-meta">
+                                <p-badge [value]="'' + (role.user_count ?? 0)" severity="secondary" />
+                                <button appCan="edit" pButton type="button" icon="pi pi-pencil" [text]="true"
+                                    size="small" title="Rename" (click)="$event.stopPropagation(); openEditRole(role)"></button>
+                                <button appCan="delete" pButton type="button" icon="pi pi-trash" [text]="true"
+                                    severity="danger" size="small" title="Delete"
+                                    (click)="$event.stopPropagation(); deleteRole(role)"></button>
+                            </div>
+                        </li>
+                    </ul>
+                </p-card>
+
+                <div class="rp-main" *ngIf="selectedRole">
+                    <!-- Permission grid -->
+                    <p-card>
+                        <div class="rp-section-head">
+                            <div>
+                                <h6 class="mb-0">Screen permissions — {{ selectedRole.name }}</h6>
+                                <small class="text-muted" *ngIf="selectedRole.is_admin">
+                                    Admin roles have full access to every screen; the grid below is ignored.
+                                </small>
+                            </div>
+                            <div class="d-flex gap-2" appCan="edit">
+                                <button pButton type="button" label="Undo" icon="pi pi-undo" severity="secondary"
+                                    [disabled]="!dirty" (click)="resetGrid()"></button>
+                                <button pButton type="button" label="Save" icon="pi pi-save" [disabled]="!dirty"
+                                    (click)="saveGrid()"></button>
+                            </div>
+                        </div>
+
+                        <p-table [value]="rows" showGridlines [scrollable]="true" scrollHeight="55vh"
+                            styleClass="p-datatable-sm rp-grid">
+                            <ng-template pTemplate="header">
+                                <tr>
+                                    <th>Screen</th>
+                                    <th *ngFor="let f of flags" class="text-center">
+                                        <div>{{ f.label }}</div>
+                                        <p-checkbox [binary]="true" [ngModel]="columnAll(f.key)"
+                                            (onChange)="setColumn(f.key, $event.checked)" title="Select all" />
+                                    </th>
+                                    <th class="text-center">All</th>
+                                </tr>
+                            </ng-template>
+                            <ng-template pTemplate="body" let-row>
+                                <tr>
+                                    <td>
+                                        {{ row.page_name }}
+                                        <small class="text-muted d-block">/{{ row.page_route }}</small>
+                                    </td>
+                                    <td *ngFor="let f of flags" class="text-center">
+                                        <p-checkbox [binary]="true" [(ngModel)]="row[f.key]"
+                                            (onChange)="onFlagChange(row, f.key)" />
+                                    </td>
+                                    <td class="text-center">
+                                        <p-checkbox [binary]="true" [ngModel]="rowAll(row)"
+                                            (onChange)="setRow(row, $event.checked)" />
+                                    </td>
+                                </tr>
+                            </ng-template>
+                        </p-table>
+                    </p-card>
+
+                    <!-- Members -->
+                    <p-card styleClass="mt-3">
+                        <div class="rp-section-head">
+                            <h6 class="mb-0">Users in {{ selectedRole.name }} ({{ members.length }})</h6>
+                            <button appCan="edit" pButton type="button" label="Add users" icon="pi pi-user-plus"
+                                (click)="openAddMembers()"></button>
+                        </div>
+                        <p-table [value]="members" showGridlines styleClass="p-datatable-sm" [paginator]="members.length > 10"
+                            [rows]="10">
+                            <ng-template pTemplate="header">
+                                <tr><th>Username</th><th>Name</th><th>Email</th><th>Status</th></tr>
+                            </ng-template>
+                            <ng-template pTemplate="body" let-u>
+                                <tr>
+                                    <td>{{ u.username }}</td>
+                                    <td>{{ u.first_name }} {{ u.last_name }}</td>
+                                    <td>{{ u.email }}</td>
+                                    <td><p-tag [value]="u.is_active ? 'Active' : 'Inactive'"
+                                            [severity]="u.is_active ? 'success' : 'secondary'" /></td>
+                                </tr>
+                            </ng-template>
+                            <ng-template #emptymessage>
+                                <tr><td colspan="4">No users in this role yet.</td></tr>
+                            </ng-template>
+                        </p-table>
+                    </p-card>
+                </div>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- New / rename role -->
+<p-dialog [(visible)]="showRoleDialog" [modal]="true" [style]="{ width: '420px' }"
+    [header]="roleForm.id ? 'Edit role' : 'New role'">
+    <p-message *ngIf="roleError" severity="error" styleClass="mb-2">{{ roleError }}</p-message>
+    <label class="d-block mb-1">Role name <span class="required">*</span></label>
+    <input pInputText [(ngModel)]="roleForm.name" maxlength="50" class="w-100" placeholder="e.g. Quality Reviewer" />
+    <div class="d-flex align-items-center mt-3">
+        <p-checkbox [(ngModel)]="roleForm.is_admin" [binary]="true" inputId="isAdminRole" />
+        <label for="isAdminRole" class="ms-2 mb-0">Admin role (full access to every screen)</label>
+    </div>
+    <small class="text-muted d-block mt-2" *ngIf="!roleForm.id">
+        A new role starts with no access. Tick its screens in the grid after creating it.
+    </small>
+    <div class="rp-dialog-actions">
+        <button pButton type="button" label="Cancel" severity="secondary" (click)="showRoleDialog = false"></button>
+        <button pButton type="button" label="Save" icon="pi pi-check" (click)="saveRole()"></button>
+    </div>
+</p-dialog>
+
+<!-- Add members -->
+<p-dialog [(visible)]="showAddMembers" [modal]="true" [style]="{ width: '480px' }"
+    [header]="'Add users to ' + (selectedRole?.name || '')">
+    <p class="text-muted">Selected users are moved to this role (each user has one role).</p>
+    <p-multiSelect [options]="allUsers" optionLabel="label" optionValue="id" [(ngModel)]="usersToAdd"
+        [filter]="true" placeholder="Select users" display="chip" appendTo="body" styleClass="w-100" />
+    <div class="rp-dialog-actions">
+        <button pButton type="button" label="Cancel" severity="secondary" (click)="showAddMembers = false"></button>
+        <button pButton type="button" label="Add" icon="pi pi-check" [disabled]="!usersToAdd.length"
+            (click)="addMembers()"></button>
+    </div>
+</p-dialog>
+
+<p-confirmdialog />
