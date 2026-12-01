@@ -64,7 +64,8 @@
         "serve": {
           "builder": "@angular/build:dev-server",
            "options": {
-            "proxyConfig": "src/proxy.conf.json"
+            "proxyConfig": "src/proxy.conf.json",
+            "allowedHosts": ["localhost", ".devtunnels.ms"]
           },
           "configurations": {
             "production": {
