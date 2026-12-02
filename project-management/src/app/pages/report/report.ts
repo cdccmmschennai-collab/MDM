@@ -115,7 +115,7 @@ export class Report {
       },
       error: (err) => {
         this.classLoading = false;
-        this.apiErrorMessage = err.error?.message || err.error?.detail || 'Failed to load the Class Attribute Completion report.';
+        this.apiErrorMessage = err.error?.message || err.error?.detail || 'Failed to load the Attribute Value Population report.';
       }
     });
   }

@@ -19,7 +19,7 @@
             <p-tabs [value]="activeTab ?? 'mandatory'" (valueChange)="onTabChange($event)">
                 <p-tablist>
                     <p-tab value="mandatory">Mandatory Field Completion</p-tab>
-                    <p-tab value="class">Class Attribute Completion</p-tab>
+                    <p-tab value="class">Attribute Value Population</p-tab>
                     <p-tab value="placeholder">Placeholder Detection</p-tab>
                     <p-tab value="source-gap">Source Gap Report</p-tab>
                     <p-tab value="exact-duplicate">Exact Duplicate</p-tab>
@@ -178,7 +178,7 @@
                         <p-card>
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
-                                    <h6 class="mb-0 fw-semibold">Class Attribute Completion - Discipline-wise</h6>
+                                    <h6 class="mb-0 fw-semibold">Attribute Value Population - Discipline-wise</h6>
                                     <small class="text-muted">All attributes of each classification's attribute matrix
                                         (mandatory and non-mandatory; Additional Information excluded) required vs
                                         completed. Not completed = empty, a placeholder value or no classification

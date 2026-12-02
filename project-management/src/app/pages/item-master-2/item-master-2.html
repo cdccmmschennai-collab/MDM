@@ -1,0 +1,318 @@
+<p-progressSpinner ariaLabel="loading" strokeWidth="8" fill="transparent" animationDuration=".5s"
+  *ngIf="isLoadingself" styleClass="global-spinner"></p-progressSpinner>
+
+<div class="im2">
+
+  <!-- ===================== Header ===================== -->
+  <div class="im2-header">
+    <div class="im2-title-block">
+      <nav class="im2-breadcrumb">
+        <span>Item Master</span><i class="pi pi-angle-right"></i><span class="current">Enrichment</span>
+      </nav>
+      <div class="im2-title">
+        <h1>{{ txtShortDesc || 'Select a material' }}</h1>
+        <span class="im2-matno" *ngIf="hasItem">#{{ formData.item_code }}</span>
+        <span class="im2-badge" [ngClass]="'tone-' + workflowStatus.tone">{{ workflowStatus.label }}</span>
+      </div>
+      <div class="im2-note" *ngIf="historyNote"><i class="pi pi-history"></i> {{ historyNote }}</div>
+    </div>
+
+    <div class="im2-actions">
+      <button type="button" class="im2-btn" (click)="prevItem()" [disabled]="!canPrev">
+        <i class="pi pi-chevron-left"></i> Previous
+      </button>
+      <button type="button" class="im2-btn" (click)="nextItem()" [disabled]="!canNext">
+        Next <i class="pi pi-chevron-right"></i>
+      </button>
+      <button appCan="create,edit" type="button" class="im2-btn" (click)="saveDraft()" [disabled]="!hasItem">
+        <i class="pi pi-save"></i> Save Draft
+      </button>
+      <button type="button" class="im2-btn im2-btn-outline" (click)="validate()" [disabled]="!hasItem">
+        <i class="pi pi-check-circle"></i> Validate
+      </button>
+      <button appCan="create,edit" type="button" class="im2-btn im2-btn-primary" (click)="submitToQC()" [disabled]="!hasItem">
+        <i class="pi pi-send"></i> Submit to QC
+      </button>
+    </div>
+  </div>
+
+  <div class="im2-error" *ngIf="errorNote">
+    <i class="pi pi-times-circle"></i> {{ errorNote }}
+  </div>
+
+  <!-- ===================== Field card ===================== -->
+  <div class="im2-card im2-fields">
+    <div class="im2-field">
+      <label>Noun</label>
+      <p-select [filter]="true" filterBy="noun_name" [options]="nounList" [(ngModel)]="formData.noun"
+        [showClear]="true" placeholder="Select Noun" optionLabel="noun_name" optionValue="id"
+        (onChange)="onNounChange()" appendTo="body"></p-select>
+    </div>
+    <div class="im2-field">
+      <label>Modifier 1</label>
+      <p-select [filter]="true" filterBy="modifier_name" [options]="modifierList1" [(ngModel)]="formData.modifier1"
+        [showClear]="true" placeholder="Select Modifier 1" optionLabel="modifier_name" optionValue="id"
+        (onChange)="onModifier1Change()" appendTo="body"></p-select>
+    </div>
+    <div class="im2-field">
+      <label>Modifier 2</label>
+      <p-select [filter]="true" filterBy="modifier_name" [options]="modifierList2" [(ngModel)]="formData.modifier2"
+        [showClear]="true" placeholder="Select Modifier 2" optionLabel="modifier_name" optionValue="id"
+        (onChange)="onModifier2Change()" appendTo="body"></p-select>
+    </div>
+    <div class="im2-field">
+      <label>Modifier 3</label>
+      <p-select [filter]="true" filterBy="modifier_name" [options]="modifierList3" [(ngModel)]="formData.modifier3"
+        [showClear]="true" placeholder="Select Modifier 3" optionLabel="modifier_name" optionValue="id"
+        (onChange)="onModifier3Change()" appendTo="body"></p-select>
+    </div>
+    <div class="im2-field">
+      <label>Template Code</label>
+      <p-select [options]="templateCodeList" [(ngModel)]="formData.template_id" [showClear]="true"
+        placeholder="Select Template" optionLabel="label" optionValue="id"
+        (onChange)="onTemplateCodeChange()" appendTo="body"></p-select>
+    </div>
+    <div class="im2-field">
+      <label>Material Code <span class="im2-count">{{ itemCodeCount }}</span></label>
+      <p-select [options]="itemCodeList" [(ngModel)]="formData.item_code" [showClear]="true"
+        placeholder="Select Material" optionLabel="label" optionValue="id" [filter]="true" filterBy="label"
+        [virtualScroll]="true" [virtualScrollItemSize]="32" (onChange)="onMaterialChange($event)"
+        appendTo="body"></p-select>
+    </div>
+    <div class="im2-field">
+      <label>Company – UoM – Discipline</label>
+      <div class="im2-readonly">{{ companyUomDiscipline || '—' }}</div>
+    </div>
+    <div class="im2-field">
+      <label>Short Description</label>
+      <div class="im2-readonly" [title]="txtShortDesc">{{ txtShortDesc || '—' }}</div>
+    </div>
+  </div>
+
+  <!-- ===================== Main two columns ===================== -->
+  <div class="im2-main">
+
+    <!-- ---------- Left: Attributes ---------- -->
+    <div class="im2-card im2-attributes">
+      <div class="im2-card-head">
+        <h2>Attributes</h2>
+        <span class="im2-muted">{{ filledTotal }} of {{ enrished_attributeForm.length }} filled</span>
+      </div>
+
+      <div class="im2-progress">
+        <div class="im2-progress-label">
+          <span>Mandatory completion <b>{{ mandatoryFilled }}/{{ mandatoryTotal }}</b></span>
+          <span>{{ progressPct }}% · {{ enrished_attributeForm.length }} attributes</span>
+        </div>
+        <div class="im2-progress-track"><div class="im2-progress-bar" [style.width.%]="progressPct"></div></div>
+      </div>
+
+      <p-table #enrichedAttributeTable [value]="enrished_attributeForm" dataKey="sequence_number"
+        [scrollable]="true" scrollHeight="460px" styleClass="im2-table"
+        [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '640px' }">
+        <ng-template pTemplate="header">
+          <tr>
+            <th style="width:48px">Seq</th>
+            <th style="width:24%">Attribute</th>
+            <th style="width:24%">Value</th>
+            <th style="width:17%">Data Source</th>
+            <th style="width:19%">URL / Reference</th>
+            <th style="width:96px">Status</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-row let-i="rowIndex">
+          <tr [ngClass]="{ 'is-mandatory': row.mandatory }">
+            <td class="im2-seq">{{ row.sequence_number }}</td>
+            <td class="im2-attr" [title]="row.attribute_details?.attribute_value">
+              {{ row.attribute_details?.attribute_value }}<span class="im2-req" *ngIf="row.mandatory">*</span>
+            </td>
+            <td [pEditableColumn]="row.value" [pEditableColumnField]="row.value_id" [pEditableColumnRowIndex]="row.id">
+              <p-cellEditor>
+                <ng-template pTemplate="input">
+                  <p-autoComplete [(ngModel)]="row.valueText" [suggestions]="row.filteredValues"
+                    (completeMethod)="searchValues($event, row)" field="item_value_description" [dropdown]="true"
+                    [ngModelOptions]="{standalone: true}" [minLength]="2" [forceSelection]="true"
+                    [virtualScroll]="true" [virtualScrollItemSize]="32" (onSelect)="onValueSelect($event, row, i)"
+                    appendTo="body">
+                    <ng-template let-item pTemplate="item">
+                      <div>{{ item.item_value_abbreviation }} <small class="im2-muted">({{ item.item_value_description }})</small></div>
+                    </ng-template>
+                  </p-autoComplete>
+                </ng-template>
+                <ng-template pTemplate="output">
+                  <span class="im2-value" [class.empty]="!row.value_details?.item_value_description">
+                    {{ row.value_details?.item_value_description || 'Click to enter' }}
+                  </span>
+                </ng-template>
+              </p-cellEditor>
+            </td>
+            <td>
+              <p-select [options]="dataSourceList" [ngModelOptions]="{standalone: true}" [(ngModel)]="row.datasource"
+                optionLabel="dataSource_value" optionValue="id" placeholder="Select" [showClear]="true"
+                appendTo="body" styleClass="im2-cell-select"></p-select>
+            </td>
+            <td>
+              <input type="text" pInputText class="im2-cell-input" [(ngModel)]="row.dataURL"
+                [ngModelOptions]="{standalone: true}" maxlength="2000" placeholder="https://…" />
+            </td>
+            <td>
+              <span class="im2-badge" [ngClass]="'tone-' + attrStatus(row).tone">{{ attrStatus(row).label }}</span>
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="emptymessage">
+          <tr><td colspan="6" class="im2-empty">Select a Material Code to load its attributes.</td></tr>
+        </ng-template>
+      </p-table>
+    </div>
+
+    <!-- ---------- Right: Free text + Validation ---------- -->
+    <div class="im2-side">
+      <div class="im2-card im2-tabs-card">
+        <p-tabs [(value)]="rightTab">
+          <p-tablist>
+            <p-tab *ngFor="let t of textTabs" [value]="t.key">{{ t.label }}</p-tab>
+          </p-tablist>
+          <p-tabpanels>
+            <!-- Same structure for every tab: Enriched (editable, saved) above Existing (read-only) -->
+            <p-tabpanel *ngFor="let t of textTabs" [value]="t.key">
+              <div class="im2-section">
+                <div class="im2-text-head">
+                  <label>Enriched <span class="im2-sub">{{ t.label }}</span></label>
+                  <span class="im2-counter">{{ textLength(enrichedText(t.key)) }} / {{ TEXT_LIMIT }}</span>
+                </div>
+                <textarea pTextarea class="im2-ta" rows="5" [maxlength]="TEXT_LIMIT" [readonly]="!hasItem"
+                  [ngModel]="enrichedText(t.key)" (ngModelChange)="setEnrichedText(t.key, $event)"
+                  [ngModelOptions]="{standalone: true}"
+                  [placeholder]="hasItem ? 'Enter enriched ' + t.label : 'Select a material first'"></textarea>
+              </div>
+
+              <div class="im2-section im2-section-ro">
+                <div class="im2-text-head">
+                  <label>Existing <span class="im2-sub">{{ t.label }}</span></label>
+                  <span class="im2-ro-tag"><i class="pi pi-lock"></i> Read-only</span>
+                </div>
+                <textarea class="im2-ta im2-ta-ro" rows="5" readonly
+                  [value]="existingText(t.key)"
+                  [placeholder]="hasItem ? 'No existing ' + t.label : ''"></textarea>
+              </div>
+            </p-tabpanel>
+          </p-tabpanels>
+        </p-tabs>
+      </div>
+
+      <div class="im2-card">
+        <div class="im2-card-head">
+          <h2>Validation</h2>
+          <button type="button" class="im2-link" (click)="validate()" [disabled]="!hasItem">Run checks</button>
+        </div>
+        <ul class="im2-checks" *ngIf="validated; else notValidated">
+          <li *ngFor="let c of validationChecks">
+            <span>{{ c.label }}</span>
+            <span class="im2-badge" [ngClass]="'tone-' + c.tone">{{ c.status }}</span>
+          </li>
+        </ul>
+        <ng-template #notValidated>
+          <p class="im2-muted im2-pad">Click <b>Validate</b> to check this material.</p>
+        </ng-template>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== Manufacturer & Part Numbers ===================== -->
+  <div class="im2-card">
+    <div class="im2-card-head">
+      <h2>Manufacturer &amp; Part Numbers</h2>
+      <button type="button" class="im2-btn im2-btn-primary" (click)="addManufacturerReference()"
+        [disabled]="!isAddManufacturerReference">
+        <i class="pi pi-plus"></i> Add Manufacturer
+      </button>
+    </div>
+
+    <p-table #enrichedManfuactureTable [value]="enrished_manufacturer_reference" dataKey="uuid" editMode="row"
+      [scrollable]="true" styleClass="im2-table" [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '860px' }">
+      <ng-template pTemplate="header">
+        <tr>
+          <th style="width:14%">HERS Number</th>
+          <th style="width:14%">Material Code</th>
+          <th style="width:16%">MFR Number</th>
+          <th style="width:22%">MFR Part Number</th>
+          <th style="width:18%">OEM Part No.</th>
+          <th style="width:90px">Check</th>
+          <th style="width:110px"></th>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-record let-i="rowIndex" let-editing="editing">
+        <tr [pEditableRow]="record">
+          <td>
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.hers_number" maxlength="18"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.hers_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td>
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.material_number" maxlength="18"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.material_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td>
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <p-select [options]="manufacturersList" appendTo="body" [(ngModel)]="record.manufacturer"
+                  [ngModelOptions]="{standalone: true}" optionLabel="manufacturer_code" optionValue="id"
+                  placeholder="Select" [showClear]="true" [filter]="true" filterBy="manufacturer_code"
+                  [virtualScroll]="true" [virtualScrollItemSize]="30" styleClass="im2-cell-select"></p-select>
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.manufacturer_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td>
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.manufacturer_part_number" maxlength="40"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.manufacturer_part_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td>
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.oem_part_number" maxlength="100"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.oem_part_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td>
+            <span class="im2-badge" [ngClass]="mfrCheck(record) === 'Valid' ? 'tone-ok' : 'tone-warn'">{{ mfrCheck(record) }}</span>
+          </td>
+          <td class="im2-row-actions">
+            <button *ngIf="!editing" pButton type="button" icon="pi pi-pencil" class="p-button-text"
+              (click)="onRowEditInitManufacture(record)" pInitEditableRow></button>
+            <button *ngIf="editing" pButton type="button" icon="pi pi-check" class="p-button-text p-button-success"
+              (click)="onRowSaveManufacture(record)" pSaveEditableRow></button>
+            <button *ngIf="editing" pButton type="button" icon="pi pi-times" class="p-button-text p-button-danger"
+              (click)="onRowCancelManufacture(record)" pCancelEditableRow></button>
+            <button *ngIf="!editing" pButton type="button" icon="pi pi-trash" class="p-button-text p-button-danger"
+              (click)="confirmDelete(record, i, false)"></button>
+          </td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage">
+        <tr><td colspan="7" class="im2-empty">No manufacturer references.</td></tr>
+      </ng-template>
+    </p-table>
+  </div>
+</div>
+
+<p-confirmDialog header="Confirm Delete" icon="pi pi-exclamation-triangle"></p-confirmDialog>

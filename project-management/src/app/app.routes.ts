@@ -31,6 +31,7 @@ import { MaterialGroup } from './pages/material-group/material-group';
 import { ItemSource } from './pages/item-source/item-source';
 import { ItemMaster } from './pages/item-master/item-master';
 import { ItemMaster1 } from './pages/item-master-1/item-master-1';
+import { ItemMaster2 } from './pages/item-master-2/item-master-2';
 import { DataSource } from './pages/data-source/data-source';
 import { AdvancedSearch } from './pages/advanced-search/advanced-search';
 import { ItemAdvancedSearch } from './pages/item-advanced-search/item-advanced-search';
@@ -72,6 +73,7 @@ export const routes: Routes = [
       { path: 'item-source', component: ItemSource },
       { path: 'item-master', component: ItemMaster },
       { path: 'item-master-1', component: ItemMaster1 },
+      { path: 'item-master-2', component: ItemMaster2 },
       { path: 'data-source', component: DataSource },
       { path: 'advanced-search', component: AdvancedSearch },
       { path: 'item-search', component: ItemAdvancedSearch },

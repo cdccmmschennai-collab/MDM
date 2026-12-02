@@ -27,9 +27,10 @@ PAGES = [
     ("item-source", "Item Source"),
     ("item-master", "Item Master"),
     ("item-master-1", "Item Master 1"),
+    ("item-master-2", "Item Master 2"),
     ("data-source", "Data Source"),
-    ("advanced-search", "Advanced Search"),
-    ("item-search", "Item Master Search"),
+    ("advanced-search", "Search (MFR & Long Text)"),
+    ("item-search", "Classification Value Search"),
     ("long-text-search", "Long Text Search"),
     ("report", "Report"),
     ("user-management", "User Management"),
@@ -44,7 +45,7 @@ REFERENCE = [
     "manufacturer-details", "manufacturer-profile",
 ]
 CATALOGUE = [
-    "item-master", "item-master-1", "item-source", "classification-master",
+    "item-master", "item-master-1", "item-master-2", "item-source", "classification-master",
     "classification-value", "manufacturer-reference",
 ]
 SEARCH = ["advanced-search", "item-search", "long-text-search", "report"]

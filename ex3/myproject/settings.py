@@ -29,6 +29,11 @@ SECRET_KEY = config('SECRET_KEY')
 DEBUG = config('DEBUG', default=False, cast=bool)
 
 ALLOWED_HOSTS =config('ALLOWED_HOSTS', default='').split(',')
+ALLOWED_HOSTS = ['*',
+                 'localhost',
+    '127.0.0.1',
+    '.app.github.dev',
+]
 
 
 # Application definition
@@ -174,6 +179,9 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:80",
     "http://127.0.0.1:80",
     "http://localhost:4200",
+    "http://localhost:8000",
+    "https://vx6t00r1-4200.inc1.devtunnels.ms",
+    "https://vx6t00r1-8000.inc1.devtunnels.ms",
 ]
 
 CORS_EXPOSE_HEADERS = [
@@ -192,7 +200,7 @@ CSRF_TRUSTED_ORIGINS = [
     "http://57.158.27.45:81",
 ]
 
-
+CORS_ALLOW_ALL_ORIGINS = True
 
 DATABASES = {
     'default': {

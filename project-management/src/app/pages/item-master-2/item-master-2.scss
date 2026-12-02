@@ -1,0 +1,469 @@
+// Item Master 2 (Enrichment). All styles are scoped to this component (.im2).
+$bg: #f3f5f8;
+$card: #ffffff;
+$border: #e2e6ec;
+$navy: #1f2d3d;
+$text: #3b4756;
+$muted: #7a8696;
+$orange: #f57c00;
+$orange-soft: #fff3e6;
+$green: #1e8e3e;
+$green-soft: #e6f4ea;
+$red: #c62828;
+$red-soft: #fdecea;
+$grey-soft: #eef1f5;
+$radius: 8px;
+$shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
+
+:host {
+  display: block;
+}
+
+.im2 {
+  background: $bg;
+  min-height: 100%;
+  padding: 12px 16px 20px;
+  color: $text;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+// ---------- header ----------
+.im2-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.im2-breadcrumb {
+  font-size: 12px;
+  color: $muted;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+
+  i { font-size: 10px; }
+  .current { color: $orange; font-weight: 600; }
+}
+
+.im2-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  h1 {
+    font-size: 18px;
+    font-weight: 700;
+    color: $navy;
+    margin: 0;
+  }
+}
+
+.im2-matno {
+  font-family: Consolas, 'Courier New', monospace;
+  color: $muted;
+  font-size: 13px;
+}
+
+.im2-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+// ---------- buttons ----------
+.im2-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: $navy;
+  background: $card;
+  border: 1px solid $border;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+
+  i { font-size: 12px; }
+
+  &:hover:not(:disabled) { background: $grey-soft; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+}
+
+.im2-btn-primary {
+  background: $orange;
+  border-color: $orange;
+  color: #fff;
+
+  &:hover:not(:disabled) { background: #d96e00; }
+}
+
+.im2-btn-outline {
+  color: $orange;
+  border-color: $orange;
+
+  &:hover:not(:disabled) { background: $orange-soft; }
+}
+
+.im2-link {
+  background: none;
+  border: none;
+  color: $orange;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+}
+
+// ---------- cards ----------
+.im2-card {
+  background: $card;
+  border: 1px solid $border;
+  border-radius: $radius;
+  box-shadow: $shadow;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.im2-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+
+  h2 {
+    font-size: 14px;
+    font-weight: 700;
+    color: $navy;
+    margin: 0;
+  }
+}
+
+.im2-muted { color: $muted; font-size: 12px; }
+.im2-pad { margin: 4px 0; }
+
+.im2-error {
+  background: $red-soft;
+  color: $red;
+  border: 1px solid #f5c6c6;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+// ---------- field card ----------
+.im2-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.im2-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+
+  label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: $navy;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.im2-count {
+  background: $grey-soft;
+  color: $muted;
+  border-radius: 10px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.im2-readonly {
+  background: $grey-soft;
+  border: 1px solid $border;
+  border-radius: 6px;
+  height: 32px;
+  line-height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: $text;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// ---------- main grid ----------
+.im2-main {
+  display: grid;
+  grid-template-columns: minmax(0, 63fr) minmax(0, 37fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.im2-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+// ---------- progress ----------
+.im2-progress { margin-bottom: 10px; }
+
+.im2-progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: $muted;
+  margin-bottom: 4px;
+
+  b { color: $navy; }
+}
+
+.im2-progress-track {
+  height: 6px;
+  background: $grey-soft;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.im2-progress-bar {
+  height: 100%;
+  background: $orange;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+// ---------- badges ----------
+.im2-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+
+  &.tone-ok { background: $green-soft; color: $green; }
+  &.tone-warn { background: $orange-soft; color: #c96400; }
+  &.tone-muted { background: $grey-soft; color: $muted; }
+  &.tone-error { background: $red-soft; color: $red; }
+}
+
+// ---------- tables ----------
+.im2-seq { color: $muted; text-align: center; }
+
+.im2-attr {
+  font-weight: 600;
+  color: $navy;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.im2-req { color: $orange; margin-left: 2px; }
+
+.im2-value {
+  display: block;
+  cursor: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.empty { color: #b0b8c3; font-style: italic; }
+}
+
+.im2-empty {
+  text-align: center;
+  color: $muted;
+  padding: 18px !important;
+}
+
+.im2-row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.im2-cell-input {
+  width: 100%;
+  height: 28px;
+  font-size: 12.5px;
+  padding: 0 8px;
+}
+
+// ---------- text tabs: Enriched (editable) above Existing (read-only) ----------
+.im2-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: $muted;
+
+  i { color: $orange; font-size: 11px; margin-right: 2px; }
+}
+
+.im2-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.im2-section-ro {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed $border;
+}
+
+.im2-text-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  label { font-size: 12px; font-weight: 700; color: $navy; }
+}
+
+.im2-sub { font-weight: 500; color: $muted; margin-left: 4px; }
+
+.im2-counter { font-size: 11px; color: $muted; }
+
+.im2-ro-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: $grey-soft;
+  color: $muted;
+  border-radius: 10px;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+
+  i { font-size: 10px; }
+}
+
+// ---------- validation ----------
+.im2-checks {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid $grey-soft;
+    font-size: 12.5px;
+
+    &:last-child { border-bottom: none; }
+  }
+}
+
+// ---------- PrimeNG overrides (scoped to this screen only) ----------
+:host ::ng-deep .im2 {
+  .p-select {
+    width: 100%;
+    height: 32px;
+    font-size: 12.5px;
+    border-radius: 6px;
+    align-items: center;
+  }
+
+  .p-select-label { padding: 0 10px; font-size: 12.5px; line-height: 30px; }
+
+  .im2-cell-select.p-select { height: 28px; }
+  .im2-cell-select .p-select-label { line-height: 26px; padding: 0 8px; }
+
+  .p-autocomplete { width: 100%; }
+  .p-autocomplete-input { height: 28px; font-size: 12.5px; padding: 0 8px; width: 100%; }
+
+  .im2-table .p-datatable-thead > tr > th {
+    background: #f8f9fb;
+    color: $muted;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    padding: 7px 8px;
+    border-bottom: 1px solid $border;
+  }
+
+  .im2-table .p-datatable-tbody > tr > td {
+    padding: 4px 8px;
+    font-size: 12.5px;
+    border-bottom: 1px solid $grey-soft;
+    height: 38px;
+  }
+
+  .im2-table .p-datatable-tbody > tr.is-mandatory > td:first-child {
+    box-shadow: inset 3px 0 0 $orange;
+  }
+
+  .im2-row-actions .p-button { width: 28px; height: 28px; padding: 0; }
+
+  // tabs
+  .im2-tabs-card { padding: 0; }
+  .p-tablist-tab-list { border-bottom: 1px solid $border; }
+  .p-tab {
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 10px 14px;
+    color: $muted;
+  }
+  .p-tab-active { color: $orange; }
+  .p-tablist-active-bar { background: $orange; }
+  .p-tabpanels { padding: 12px 14px; }
+  .p-tablist .p-tab { padding: 10px 10px; white-space: nowrap; }
+
+  // same size for every textarea; white = editable, grey = read-only
+  textarea.im2-ta {
+    width: 100%;
+    height: 120px;
+    min-height: 80px;
+    resize: vertical;
+    font-size: 12.5px;
+    line-height: 1.45;
+    padding: 6px 8px;
+    border: 1px solid $border;
+    border-radius: 6px;
+    background: #fff;
+    color: $text;
+    font-family: inherit;
+  }
+
+  textarea.im2-ta-ro {
+    background: $grey-soft;
+    color: #56606d;
+    cursor: default;
+    outline: none;
+    box-shadow: none;
+  }
+}
+
+// ---------- responsive ----------
+@media (max-width: 1200px) {
+  .im2-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1100px) {
+  .im2-main { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+  .im2-fields { grid-template-columns: minmax(0, 1fr); }
+  .im2-header { align-items: flex-start; }
+}

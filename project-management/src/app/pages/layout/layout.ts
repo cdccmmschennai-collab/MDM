@@ -54,8 +54,9 @@ export class Layout implements OnDestroy {
         // Hidden from the sidebar only (matched by route, so renaming a menu entry in the
         // database does not bring it back); the backend menu and the pages themselves are unchanged.
         // attributevalues = Attribute Values Units, item-category = Item Category,
-        // manufacturer-profile = Manufacturer Profile, template-master = Template Master
-        const HIDDEN_ROUTES = ['attributevalues', 'manufacturer-profile', 'item-category', 'template-master'];
+        // manufacturer-profile = Manufacturer Profile, template-master = Template Master,
+        // long-text-search = Long Text Search
+        const HIDDEN_ROUTES = ['attributevalues', 'manufacturer-profile', 'item-category', 'template-master', 'long-text-search'];
         this.menuItems = data.filter(m => !HIDDEN_ROUTES.includes((m.url || '').trim().toLowerCase()));
         this.menuItems = this.menuItems.map(item => ({
       ...item,
