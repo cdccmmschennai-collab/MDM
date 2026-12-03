@@ -1,21 +1,48 @@
-import { Component, OnDestroy } from '@angular/core';
+import { Component, HostListener, OnDestroy } from '@angular/core';
 import { KeepAliveRouteStrategy } from '../../services/keep-alive-route-strategy';
-import { Router, RouterOutlet } from "@angular/router";
+import { NavigationEnd, Router, RouterOutlet } from "@angular/router";
+import { Subscription, filter } from 'rxjs';
 import { MenuItem } from '../../services/menu.service';
 import { PermissionService } from '../../services/permission.service';
 import { AuthService } from '../../services/auth.service';
-import { BrowserModule } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
-import { Toast, ToastModule } from "primeng/toast";
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { ToastModule } from "primeng/toast";
 import { LoaderService } from '../../services/loader.service';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { PopoverModule } from 'primeng/popover';
 
+interface MenuGroup {
+  label: string;
+  icon: string;
+  items: MenuItem[];
+}
+
+/**
+ * Top navigation: the four main menus and the routes under each one, in display order.
+ * Item labels come from the backend menu (/api/user-menu/), so only pages the user is
+ * permitted to view appear, and a menu with no permitted pages is hidden.
+ */
+const MENU_GROUPS: { label: string; icon: string; routes: string[] }[] = [
+  {
+    label: 'Master', icon: 'pi pi-database', routes: [
+      'uoms', 'attributes', 'manufacturer-details', 'discipline', 'value-master',
+      'manufacturer-reference', 'noun-master', 'modifier-master', 'classification-value',
+      'classification-master', 'material-group', 'item-source', 'data-source',
+    ],
+  },
+  { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
+  {
+    label: 'Project', icon: 'pi pi-briefcase', routes: [
+      'project-configuration', 'report', 'user-management', 'role-permissions', 'login-history',
+    ],
+  },
+  { label: 'Item Master', icon: 'pi pi-box', routes: ['item-master', 'item-master-1', 'item-master-2'] },
+];
+
 @Component({
   selector: 'app-layout',
-  imports: [RouterOutlet, CommonModule, ButtonModule, ToastModule,ProgressSpinnerModule, PopoverModule],
+  imports: [RouterOutlet, CommonModule, ButtonModule, ToastModule, ProgressSpinnerModule, PopoverModule],
   templateUrl: './layout.html',
   styleUrl: './layout.scss',
 })
@@ -24,19 +51,30 @@ export class Layout implements OnDestroy {
   isLoading$!: any;
 
   menuItems: MenuItem[] = [];
+  menuGroups: MenuGroup[] = [];
 
-  selectedMenu?: MenuItem;
-  isCollapsed = false;
+  /** Route of the page on screen (first URL segment); drives the orange highlight. */
+  activeRoute = '';
+  /** Label of the open dropdown, or null when all are closed. */
+  openGroup: string | null = null;
+  /** Small screens: menus collapse behind the hamburger button. */
+  mobileOpen = false;
 
   // top-right profile menu
   profile: { name: string; initial: string; role: string | null; loginAt: string | null } | null = null;
 
+  private routerSub: Subscription;
+
   constructor(private permissionService: PermissionService, private authService: AuthService, private router: Router,
-    private sanitizer: DomSanitizer,
     private loaderService: LoaderService,
     private keepAlive: KeepAliveRouteStrategy
   ) {
     this.isLoading$ = this.loaderService.isLoading$;
+    this.activeRoute = PermissionService.routeOf(this.router.url);
+    // keeps the highlight right on refresh, back/forward and deep links, not only on menu clicks
+    this.routerSub = this.router.events
+      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
+      .subscribe(e => this.activeRoute = PermissionService.routeOf(e.urlAfterRedirects));
   }
 
   /**
@@ -45,28 +83,73 @@ export class Layout implements OnDestroy {
    * here drops every kept screen and the next login always starts fresh.
    */
   ngOnDestroy(): void {
+    this.routerSub.unsubscribe();
     this.keepAlive.clear();
   }
 
   ngOnInit(): void {
     this.permissionService.load().subscribe({
-      next: (data) => { 
-        // Hidden from the sidebar only (matched by route, so renaming a menu entry in the
+      next: (data) => {
+        // Hidden from the menu only (matched by route, so renaming a menu entry in the
         // database does not bring it back); the backend menu and the pages themselves are unchanged.
         // attributevalues = Attribute Values Units, item-category = Item Category,
         // manufacturer-profile = Manufacturer Profile, template-master = Template Master,
         // long-text-search = Long Text Search
         const HIDDEN_ROUTES = ['attributevalues', 'manufacturer-profile', 'item-category', 'template-master', 'long-text-search'];
         this.menuItems = data.filter(m => !HIDDEN_ROUTES.includes((m.url || '').trim().toLowerCase()));
-        this.menuItems = this.menuItems.map(item => ({
-      ...item,
-      iconSvg: this.sanitizer.bypassSecurityTrustHtml('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-package"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"></path><path d="M12 22V12"></path><polyline points="3.29 7 12 12 20.71 7"></polyline><path d="m7.5 4.27 9 5.15"></path></svg>')
-    }));
-      this.selectedMenu = this.menuItems.find(m=>m.url==this.router.url.split('/')[1])      
+        this.menuGroups = this.buildGroups(this.menuItems);
       },
       error: (err) => console.error('Menu load failed:', err)
     });
     this.loadProfile();
+  }
+
+  private buildGroups(items: MenuItem[]): MenuGroup[] {
+    const byRoute = new Map(items.map(m => [(m.url || '').trim().toLowerCase(), m]));
+    return MENU_GROUPS
+      .map(g => ({
+        label: g.label,
+        icon: g.icon,
+        items: g.routes.map(r => byRoute.get(r)).filter((m): m is MenuItem => !!m),
+      }))
+      .filter(g => g.items.length > 0);
+  }
+
+  isGroupActive(group: MenuGroup): boolean {
+    return group.items.some(m => this.isItemActive(m));
+  }
+
+  isItemActive(item: MenuItem): boolean {
+    return (item.url || '').trim().toLowerCase() === this.activeRoute.toLowerCase();
+  }
+
+  toggleGroup(label: string, event: Event): void {
+    event.stopPropagation();
+    this.openGroup = this.openGroup === label ? null : label;
+  }
+
+  toggleMobile(event: Event): void {
+    event.stopPropagation();
+    this.mobileOpen = !this.mobileOpen;
+    if (!this.mobileOpen) this.openGroup = null;
+  }
+
+  /** Clicks outside the menu bar close the open dropdown. */
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.topnav') || target?.closest('.topbar-burger')) return;
+    this.closeMenus();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    this.closeMenus();
+  }
+
+  private closeMenus(): void {
+    this.openGroup = null;
+    this.mobileOpen = false;
   }
 
   private loadProfile(): void {
@@ -85,17 +168,13 @@ export class Layout implements OnDestroy {
   }
 
   navigateTo(item: MenuItem) {
-    this.selectedMenu = item;
     this.router.navigate([item.url], { state: { permissions: item.permissions } });
+    this.closeMenus();
   }
 
   logout() {
     // clears tokens and cached role permissions, then goes to /login
     this.authService.logout();
   }
-
-toggleSidebar(){
- this.isCollapsed = !this.isCollapsed;
-}
 
 }

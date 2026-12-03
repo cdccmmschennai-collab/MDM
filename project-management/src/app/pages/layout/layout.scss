@@ -1,129 +1,178 @@
-// @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&display=swap');
+// App shell: navy top bar with four dropdown menus, page content below at full width.
+$navy: #1f2d3d;
+$navy-hover: #2b3b4f;
+$orange: #f57c00;
+$orange-soft: #fff3e6;
+$topbar-h: 52px;
 
-.layout-right{
-    background-color: #f3f4f6;
-    padding-top: 0px !important;
-    overflow: scroll;
-}
-
-/* Sidebar */
-  .sidebar {    
-    background-color: #1f2937;
-    width: 300px;
-    // overflow: scroll;
-    color: white;    
-    height: 99vh;
-    display: flex;
-    flex-direction: column;
-    padding: 5px;
-    padding-left: 10px;
-    .icon{
-        color: white;
-    }  
-    .icon-text{
-      font-size: medium;
-      margin-left: 1rem;
-      // font-family: 'Manrope', sans-serif !important;
-      font-family: Arial, Helvetica, sans-serif !important;
-
-    }
-
-    li{
-      display: flex;
-      margin: 1rem;
-       cursor: pointer;
-       
-    }
-
-    
-// .sidebar li:hover {
-//   background-color: #e2e8f0;   
-//   color: #000;                 
-// }
-
-
-li.selected {
-  background-color: #ea580c;   
-  color: #fff;
-  padding: 5px;
-}
-
-// .sidebar li.selected .icon-text,
-// .sidebar li.selected .icon {
-//   color: #fff;
-// }
-  }
-
-.sidebar.collapsed {
-  width: 70px;
-}
-
-
-.sidebar-logo {
-  height: 35px;
-  width: auto;
-}
-
-.sidebar.collapsed .sidebar-logo {
-  display: none;
-}
-
-.maser-logo{
+.layout {
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  height: 100px;
+  flex-direction: column;
+  height: 100vh;
+  width: 100%;
 }
 
-.app-tog-wrapper{
-  width: 30px;  
-  float: right;
-  margin-right: 5px;
-  
-  
-}
-
-.app-logo{
-  width:100%;
-  height: 100%;
-  object-fit: contain; /* keep the logo's proportions inside the 100px header */
-}
-
-
-.app-menu{
-
-   flex: 1; /* Take remaining space */
-   overflow-y: auto; /* Scroll if content overflows */   
-
-}
-.app-menu-header{
+// ---------- top bar ----------
+.topbar {
+  position: relative;
+  z-index: 1100;               // above page sticky headers; PrimeNG overlays are appended to body
+  flex: 0 0 $topbar-h;
+  height: $topbar-h;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-    
-  height : 40px;
+  gap: 16px;
+  padding: 0 16px;
+  background: $navy;
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
+.topbar-logo {
+  flex: 0 0 auto;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  background: #fff;             // logo artwork is on white
+  border-radius: 4px;
+  padding: 2px 6px;
+}
 
-/* Top-right profile icon (fixed so it stays put while the page scrolls) */
-.profile-avatar {
-  position: fixed;
-  top: 1.25rem;
-  right: 2rem;
-  z-index: 1000;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 50%;
+.app-logo {
+  height: 100%;
+  width: auto;
+  object-fit: contain;
+}
+
+.topbar-burger {
+  display: none;
+  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+  border-radius: 6px;
+  width: 36px;
+  height: 32px;
+  cursor: pointer;
+}
+
+.topbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+}
+
+// ---------- main menus ----------
+.topnav {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  gap: 2px;
+}
+
+.topnav-group {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+.topnav-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  background: none;
   border: none;
+  border-bottom: 3px solid transparent;
+  border-top: 3px solid transparent;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: Arial, Helvetica, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+
+  i { font-size: 13px; }
+
+  &:hover { background: $navy-hover; }
+  &:focus-visible { outline: 2px solid $orange; outline-offset: -2px; }
+}
+
+.topnav-chevron {
+  font-size: 10px !important;
+  opacity: 0.8;
+  transition: transform 0.15s;
+}
+
+.topnav-group.open .topnav-btn { background: $navy-hover; }
+.topnav-group.open .topnav-chevron { transform: rotate(180deg); }
+
+.topnav-group.active .topnav-btn {
+  color: $orange;
+  border-bottom-color: $orange;
+}
+
+// ---------- dropdown ----------
+.topnav-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 230px;
+  max-height: calc(100vh - #{$topbar-h} - 16px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #e2e6ec;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);
+
+  li {
+    display: flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 16px;
+    font-size: 13.5px;
+    color: $navy;
+    cursor: pointer;
+    white-space: nowrap;
+    border-left: 3px solid transparent;
+
+    &:hover, &:focus-visible { background: #f3f5f8; outline: none; }
+
+    &.selected {
+      color: $orange;
+      font-weight: 600;
+      background: $orange-soft;
+      border-left-color: $orange;
+    }
+  }
+}
+
+// ---------- page content ----------
+.layout-right {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+  background-color: #f3f4f6;
+  padding-top: 0 !important;
+}
+
+// ---------- profile (top right) ----------
+.profile-avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.6);
   background: #2563eb;
   color: #fff;
   font-weight: 600;
-  font-size: 1.1rem;
+  font-size: 1rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 
 .profile-avatar:hover,
@@ -144,9 +193,8 @@ li.selected {
 }
 
 .profile-avatar-lg {
-  position: static;
   cursor: default;
-  box-shadow: none;
+  border: none;
   flex: 0 0 auto;
 }
 
@@ -169,4 +217,61 @@ li.selected {
   margin-bottom: 0.75rem;
   border-top: 1px solid #e5e7eb;
   border-bottom: 1px solid #e5e7eb;
+}
+
+// ---------- responsive ----------
+@media (max-width: 1000px) {
+  .topnav-btn { padding: 0 10px; font-size: 13px; }
+}
+
+@media (max-width: 900px) {
+  .topbar-burger { display: inline-flex; align-items: center; justify-content: center; }
+
+  // menus collapse into a vertical panel under the bar; dropdowns open inline
+  .topnav {
+    display: none;
+    position: absolute;
+    top: $topbar-h;
+    left: 0;
+    right: 0;
+    height: auto;
+    max-height: calc(100vh - #{$topbar-h});
+    overflow-y: auto;
+    flex-direction: column;
+    background: $navy;
+    padding: 4px 0;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+
+    &.open { display: flex; }
+  }
+
+  .topnav-group { flex-direction: column; }
+
+  .topnav-btn {
+    height: 44px;
+    border-top: none;
+    border-bottom: none;
+    border-left: 3px solid transparent;
+  }
+
+  .topnav-chevron { margin-left: auto; }
+  .topnav-group.active .topnav-btn { border-left-color: $orange; }
+
+  .topnav-dropdown {
+    position: static;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0 0 4px;
+    background: $navy-hover;
+
+    li {
+      color: #fff;
+      padding-left: 38px;
+
+      &:hover, &:focus-visible { background: rgba(255, 255, 255, 0.08); }
+      &.selected { background: rgba(245, 124, 0, 0.15); }
+    }
+  }
 }

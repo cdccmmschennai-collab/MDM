@@ -1,46 +1,42 @@
 <p-progressSpinner ariaLabel="loading" strokeWidth="8" fill="transparent" animationDuration=".5s"
   *ngIf="isLoading$ | async" styleClass="global-spinner"></p-progressSpinner>
-<div class="d-flex layout">
+<div class="layout">
 
-  <div class="layout-left sidebar" [ngClass]="{ collapsed: isCollapsed }">
-    <div class="maser-logo">
-      <img src="cdc-logo.jpg" alt="CDC INT" class="sidebar-logo me-2 app-logo" style="background-color: white;" />
+  <!-- Top navigation: logo | Master / Search / Project / Item Master | profile -->
+  <header class="topbar">
+    <div class="topbar-logo">
+      <img src="cdc-logo.jpg" alt="CDC INT" class="app-logo" />
     </div>
-    <!-- <div class="app-tog-wrapper">
-      <button *ngIf="!isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-left"
-        class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()">    </button>     
-        <button *ngIf="isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-right"
-          class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()"></button>
-     
-    </div> -->
-    <hr>
-    <div class="app-menu-header">
-      <div class="app-menu-h" *ngIf="!isCollapsed">  <h5>Menu Items</h5></div>
-   
-    <div class="app-tog-wrapper">
-      <button *ngIf="!isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-left"
-        class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()">    </button>     
-        <button *ngIf="isCollapsed" pButton type="button" severity="secondary" icon="pi pi-arrow-right"
-          class="mb-3 w-100 toggle-btn" (click)="toggleSidebar()"></button>
-     
+
+    <button type="button" class="topbar-burger" aria-label="Menu" [attr.aria-expanded]="mobileOpen"
+      (click)="toggleMobile($event)">
+      <i class="pi" [ngClass]="mobileOpen ? 'pi-times' : 'pi-bars'"></i>
+    </button>
+
+    <nav class="topnav" [ngClass]="{ open: mobileOpen }">
+      <div class="topnav-group" *ngFor="let group of menuGroups"
+        [ngClass]="{ active: isGroupActive(group), open: openGroup === group.label }">
+        <button type="button" class="topnav-btn" [attr.aria-expanded]="openGroup === group.label"
+          (click)="toggleGroup(group.label, $event)">
+          <i [class]="group.icon"></i>
+          <span>{{ group.label }}</span>
+          <i class="pi pi-chevron-down topnav-chevron"></i>
+        </button>
+        <ul class="topnav-dropdown" *ngIf="openGroup === group.label" role="menu">
+          <li *ngFor="let item of group.items" role="menuitem" tabindex="0"
+            [ngClass]="{ selected: isItemActive(item) }"
+            (click)="navigateTo(item)" (keydown.enter)="navigateTo(item)">
+            {{ item.name }}
+          </li>
+        </ul>
+      </div>
+    </nav>
+
+    <div class="topbar-right">
+      <!-- profile icon: initial in a circle; click shows name, login time, logout -->
+      <button *ngIf="profile" type="button" class="profile-avatar" [title]="profile.name"
+        (click)="profileMenu.toggle($event)">{{ profile.initial }}</button>
     </div>
-    </div>
-    <div class="app-menu">
-    <ul class="nav flex-column">
-      <li *ngFor="let item of menuItems" [ngClass]="{'selected': item.name === selectedMenu?.name}" (click)="navigateTo(item)">        
-        <span class="icon" [innerHTML]="item.iconSvg"></span>
-        <span class="icon-text" *ngIf="!isCollapsed">{{ item.name }}</span>
-      </li>
-    </ul>
-  </div>
-  <hr>
-    <button *ngIf="!isCollapsed" pButton type="button" severity="secondary" label="Logout" icon="pi pi-sign-out"
-      class="mt-1" (click)="logout()"></button>
-  </div>
-  <div class="flex-grow-1 layout-right">
-    <!-- Top-right profile icon: initial in a circle; click shows name, login time, logout -->
-    <button *ngIf="profile" type="button" class="profile-avatar" [title]="profile.name"
-      (click)="profileMenu.toggle($event)">{{ profile.initial }}</button>
     <p-popover #profileMenu styleClass="profile-popover">
       <div *ngIf="profile" class="profile-card">
         <div class="profile-head">
@@ -58,7 +54,10 @@
           class="w-100" (click)="profileMenu.hide(); logout()"></button>
       </div>
     </p-popover>
+  </header>
+
+  <main class="layout-right">
     <router-outlet></router-outlet>
     <p-toast></p-toast>
-  </div>
+  </main>
 </div>

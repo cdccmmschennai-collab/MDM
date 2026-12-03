@@ -11,7 +11,7 @@
       </nav>
       <div class="im2-title">
         <h1>{{ txtShortDesc || 'Select a material' }}</h1>
-        <span class="im2-matno" *ngIf="hasItem">#{{ formData.item_code }}</span>
+        <span class="im2-matno" *ngIf="hasItem && formData.template_id" title="Template Code">{{ formData.template_id }}</span>
         <span class="im2-badge" [ngClass]="'tone-' + workflowStatus.tone">{{ workflowStatus.label }}</span>
       </div>
       <div class="im2-note" *ngIf="historyNote"><i class="pi pi-history"></i> {{ historyNote }}</div>
@@ -27,6 +27,7 @@
       <button appCan="create,edit" type="button" class="im2-btn" (click)="saveDraft()" [disabled]="!hasItem">
         <i class="pi pi-save"></i> Save Draft
       </button>
+      
       <button type="button" class="im2-btn im2-btn-outline" (click)="validate()" [disabled]="!hasItem">
         <i class="pi pi-check-circle"></i> Validate
       </button>
@@ -40,7 +41,9 @@
     <i class="pi pi-times-circle"></i> {{ errorNote }}
   </div>
 
-  <!-- ===================== Field card ===================== -->
+  <!-- ===================== Field card: one row ===================== -->
+  <!-- Template Code (auto-set from the selected material), Company – UoM – Discipline and
+       Short Description (shown as the page title) are not displayed here; their logic is unchanged. -->
   <div class="im2-card im2-fields">
     <div class="im2-field">
       <label>Noun</label>
@@ -67,25 +70,11 @@
         (onChange)="onModifier3Change()" appendTo="body"></p-select>
     </div>
     <div class="im2-field">
-      <label>Template Code</label>
-      <p-select [options]="templateCodeList" [(ngModel)]="formData.template_id" [showClear]="true"
-        placeholder="Select Template" optionLabel="label" optionValue="id"
-        (onChange)="onTemplateCodeChange()" appendTo="body"></p-select>
-    </div>
-    <div class="im2-field">
       <label>Material Code <span class="im2-count">{{ itemCodeCount }}</span></label>
       <p-select [options]="itemCodeList" [(ngModel)]="formData.item_code" [showClear]="true"
         placeholder="Select Material" optionLabel="label" optionValue="id" [filter]="true" filterBy="label"
         [virtualScroll]="true" [virtualScrollItemSize]="32" (onChange)="onMaterialChange($event)"
         appendTo="body"></p-select>
-    </div>
-    <div class="im2-field">
-      <label>Company – UoM – Discipline</label>
-      <div class="im2-readonly">{{ companyUomDiscipline || '—' }}</div>
-    </div>
-    <div class="im2-field">
-      <label>Short Description</label>
-      <div class="im2-readonly" [title]="txtShortDesc">{{ txtShortDesc || '—' }}</div>
     </div>
   </div>
 
