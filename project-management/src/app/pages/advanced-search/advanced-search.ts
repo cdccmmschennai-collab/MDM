@@ -40,7 +40,7 @@ export class AdvancedSearch {
 
   tables = [
     { label: 'Manufacturer Reference Details', value: 'manufacturer_reference' },
-    { label: 'Item Master', value: 'item_master' }
+    { label: 'Material Enrichment', value: 'item_master' }
   ];
 
   tableColumns: any = {

@@ -1,4 +1,4 @@
-// Item Master 2 (Enrichment). All styles are scoped to this component (.im2).
+// Material Enrichment Update (route item-master-2). All styles are scoped to this component (.im2).
 $bg: #f3f5f8;
 $card: #ffffff;
 $border: #e2e6ec;
@@ -63,12 +63,6 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
     color: $navy;
     margin: 0;
   }
-}
-
-.im2-matno {
-  font-family: Consolas, 'Courier New', monospace;
-  color: $muted;
-  font-size: 13px;
 }
 
 .im2-actions {
@@ -308,6 +302,35 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   padding: 0 8px;
 }
 
+// ---------- merged Data Source / URL cell: source dropdown and URL side by side ----------
+.im2-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.im2-source-url {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+
+  .im2-cell-input { flex: 1; min-width: 0; }
+}
+
+
+.im2-source-link {
+  flex: none;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1;
+  text-decoration: none;
+
+  &:hover { color: #2563eb; }
+}
+
 // ---------- text tabs: Enriched (editable) above Existing (read-only) ----------
 .im2-note {
   margin-top: 4px;
@@ -323,12 +346,6 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   gap: 4px;
 }
 
-.im2-section-ro {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed $border;
-}
-
 .im2-text-head {
   display: flex;
   justify-content: space-between;
@@ -341,19 +358,38 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 
 .im2-counter { font-size: 11px; color: $muted; }
 
-.im2-ro-tag {
-  display: inline-flex;
+// ---------- "Copy existing to enriched" popup (existing text, read-only) ----------
+.tx-dlg-head {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 4px;
-  background: $grey-soft;
-  color: $muted;
-  border-radius: 10px;
-  padding: 1px 8px;
-  font-size: 10.5px;
-  font-weight: 600;
-
-  i { font-size: 10px; }
+  margin-bottom: 6px;
+  font-size: 11.5px;
 }
+
+.tx-dlg-text {
+  max-height: 50vh;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid $border;
+  border-radius: 8px;
+  background: #fff;
+  color: $navy;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.tx-dlg-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: $orange;
+
+  i { font-size: 11px; margin-right: 3px; }
+}
+
+.tx-dlg-empty { margin: 4px 0; font-size: 12.5px; }
 
 // ---------- validation ----------
 .im2-checks {
@@ -387,6 +423,9 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   .p-select-label { padding: 0 10px; font-size: 12.5px; line-height: 30px; }
 
   .im2-cell-select.p-select { height: 28px; }
+  // fixed share of the cell so the dropdown and URL line up on every row
+  .im2-source .im2-source-select.p-select { flex: 0 0 45%; width: 45%; min-width: 0; }
+  .im2-source .im2-source-select .p-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .im2-cell-select .p-select-label { line-height: 26px; padding: 0 8px; }
 
   .p-autocomplete { width: 100%; }
@@ -415,9 +454,26 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   }
 
   .im2-row-actions .p-button { width: 28px; height: 28px; padding: 0; }
+  // manufacturer table: long references wrap inside their fixed-width column instead of overflowing
+  .im2-mfr-table .p-datatable-tbody > tr > td { overflow-wrap: anywhere; }
 
   // tabs
-  .im2-tabs-card { padding: 0; }
+  // text tabs: one rounded container; tab strip and panels are clipped inside its corners
+  .im2-tabs-card {
+    padding: 0;
+    border: 1px solid $border;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #fff;
+    .p-tabs,
+    .p-tablist,
+    .p-tablist-content,
+    .p-tablist-tab-list,
+    .p-tabpanels { background: transparent; }
+    .p-tablist-content { border-radius: 12px 12px 0 0; }
+    .p-tablist-tab-list { padding: 0 4px; }
+    .p-tabpanels { padding: 12px 14px 14px; border-radius: 0 0 12px 12px; }
+  }
   .p-tablist-tab-list { border-bottom: 1px solid $border; }
   .p-tab {
     font-size: 12.5px;
@@ -446,12 +502,105 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
     font-family: inherit;
   }
 
-  textarea.im2-ta-ro {
-    background: $grey-soft;
-    color: #56606d;
-    cursor: default;
-    outline: none;
-    box-shadow: none;
+  // ---------- text enrichment: tab row, status dot ----------
+  .tx-tabrow {
+    position: relative;
+  }
+  .p-tab:not(.p-tab-active) { color: $navy; }
+  .tx-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-left: 5px;
+    border-radius: 50%;
+    background: $green;
+    vertical-align: middle;
+  }
+
+  // ---------- enriched textarea + compare highlight layer ----------
+  // backdrop and textarea share font, padding, border and wrapping so the highlighted lines line up
+  .tx-wrap {
+    position: relative;
+    border-radius: 6px;
+    background: #fff;
+  }
+  .tx-backdrop,
+  textarea.tx-ta {
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.5;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+    letter-spacing: normal;
+  }
+  textarea.tx-ta {
+    position: relative;
+    display: block;
+    height: 200px;
+    min-height: 100px;
+    border-color: $border;
+    color: $navy;
+    background: #fff;
+    overflow-y: auto;
+  }
+  .tx-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    color: $navy;
+    pointer-events: none;
+    scrollbar-gutter: stable;
+  }
+  // Compare ON: orange text field and orange highlights; OFF: the default look above
+  .tx-compare {
+    box-shadow: 0 0 0 2px rgba($orange, 0.18);
+    .tx-backdrop { display: block; }
+    textarea.tx-ta {
+      border-color: $orange;
+      background: transparent;
+      color: transparent;
+      caret-color: $navy;
+      scrollbar-gutter: stable;
+    }
+  }
+  mark.tx-added {
+    background: $orange-soft;
+    color: #a84f00;   // darker orange: readable on the light orange background
+    padding: 0;
+    border-radius: 2px;
+  }
+
+  .tx-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin-top: 6px;
+  }
+  .tx-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: $navy;
+    cursor: pointer;
+    .p-toggleswitch {
+      width: 2.2rem;
+      height: 1.2rem;
+      // "Compare with existing" ON = orange in every state. PrimeNG colours the switch from these
+      // theme variables (the Noir theme makes them black); overriding them here covers on, hover and focus.
+      --p-toggleswitch-checked-background: #{$orange};
+      --p-toggleswitch-checked-hover-background: #d96e00;
+      --p-toggleswitch-checked-border-color: #{$orange};
+      --p-toggleswitch-checked-hover-border-color: #d96e00;
+      --p-toggleswitch-handle-checked-background: #fff;
+      --p-toggleswitch-handle-checked-hover-background: #fff;
+      --p-toggleswitch-focus-ring-color: #{$orange};
+    }
   }
 }
 
@@ -465,3 +614,344 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   .im2-fields { grid-template-columns: minmax(0, 1fr); }
   .im2-header { align-items: flex-start; }
 }
+
+// ---------- part number verification (Gemini + source evidence) ----------
+$yellow: #a07800;
+$yellow-soft: #fff8d6;
+$blue: #1565c0;
+$blue-soft: #e8f1fd;
+
+.mpn-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+
+  &.mpn-verified { background: $green-soft; color: $green; }
+  &.mpn-partial { background: $yellow-soft; color: $yellow; }
+  &.mpn-unverified { background: $grey-soft; color: $muted; }
+  &.mpn-invalid { background: $red-soft; color: $red; }
+  &.mpn-processing { background: $blue-soft; color: $blue; }
+}
+
+.mpn-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.mpn-url {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: $blue;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+}
+
+.mpn-reverify {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: $muted;
+  cursor: pointer;
+  font-size: 11px;
+
+  &:hover:not(:disabled) { color: $orange; }
+  &:disabled { opacity: 0.4; cursor: default; }
+  .pi { font-size: 11px; }
+}
+
+.mpn-ai-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 14px;
+  background: $blue-soft;
+  color: $blue;
+  vertical-align: middle;
+
+  &.conflict { background: $yellow-soft; color: $yellow; }
+}
+
+.mpn-panel {
+  border-top: 1px solid $border;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+// ---------- collapsible sections (Validation, Part Number Verification) ----------
+.cp-head {
+  cursor: pointer;
+  user-select: none;
+  border-radius: 4px;
+
+  &:hover h2, &:hover > span { color: $orange; }
+  &:focus-visible { outline: 2px solid $orange; outline-offset: 2px; }
+  h2, > span { display: inline-flex; align-items: center; gap: 6px; transition: color 0.15s; }
+}
+
+.cp-arrow {
+  font-size: 10px;
+  color: $muted;
+  transition: transform 0.2s ease;
+  &.open { transform: rotate(90deg); }
+}
+
+// height animation without measuring: grid row 0fr -> 1fr
+.cp-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.25s ease, opacity 0.2s ease;
+  &.open { grid-template-rows: 1fr; opacity: 1; }
+}
+
+.cp-inner { min-height: 0; overflow: hidden; }
+
+.mpn-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  color: $navy;
+  margin-bottom: 6px;
+}
+
+.mpn-item {
+  border: 1px solid $border;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.mpn-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.mpn-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpn-facts {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 2px 8px;
+  margin: 6px 0 0;
+  font-size: 12px;
+
+  dt { color: $muted; }
+  dd { margin: 0; word-break: break-word; }
+  a { color: $blue; }
+}
+
+.mpn-msg {
+  font-size: 11.5px;
+  color: $muted;
+  margin-top: 4px;
+
+  &.warn { color: $yellow; }
+}
+
+.mpn-evidence-toggle { margin-top: 4px; padding: 0; font-size: 12px; }
+
+.mpn-evidence {
+  margin-top: 6px;
+  font-size: 11.5px;
+
+  a { color: $blue; word-break: break-all; }
+}
+
+.mpn-snippet {
+  background: $grey-soft;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-style: italic;
+}
+
+.mpn-sub {
+  font-weight: 600;
+  color: $navy;
+  margin: 8px 0 3px;
+}
+
+.mpn-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th, td {
+    border-bottom: 1px solid $border;
+    padding: 3px 4px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { color: $muted; font-weight: 600; }
+}
+
+.mpn-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+
+  li { padding: 2px 0; }
+  .pi.ok { color: $green; }
+  .pi.bad { color: $red; }
+}
+
+.mpn-confirm {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: normal;
+
+  .im2-cell-input { width: 100%; }
+  .im2-link { padding: 0; font-size: 11.5px; text-align: left; }
+}
+
+.mpn-confirm-actions {
+  display: flex;
+  gap: 4px;
+
+  .im2-btn { padding: 2px 8px; font-size: 11.5px; }
+}
+
+a.mpn-reverify { text-decoration: none; }
+
+// ---------- Attachment tab: one list of files for the item ----------
+.at-count {
+  display: inline-block;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: $grey-soft;
+  color: $navy;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.at-section { padding: 4px 0; }
+
+.at-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+
+  label { font-weight: 600; color: $navy; font-size: 12.5px; }
+}
+
+.at-file-input { display: none; }
+
+.at-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.at-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid $border;
+  border-radius: 6px;
+  background: $card;
+  min-width: 0;
+}
+
+.at-icon { color: $muted; font-size: 14px; flex: none; }
+
+.at-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  color: $text;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  &:hover { color: $orange; text-decoration: underline; }
+}
+
+.at-meta { flex: none; color: $muted; font-size: 11.5px; }
+
+.at-action {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: $muted;
+  cursor: pointer;
+
+  &:hover { background: $grey-soft; color: $navy; }
+  &.at-delete:hover { background: $red-soft; color: $red; }
+}
+
+.at-empty {
+  margin: 0;
+  color: $muted;
+  font-size: 12px;
+
+  .pi { font-size: 12px; margin-right: 2px; }
+}
+
+// upload area of the Attachment tab: click or drag & drop
+.at-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 18px 12px;
+  border: 1.5px dashed #c5ccd6;
+  border-radius: $radius;
+  background: #fafbfc;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+
+  &:hover, &:focus-visible, &.over { border-color: $orange; background: $orange-soft; outline: none; }
+  &.busy { cursor: progress; }
+  &.disabled { cursor: not-allowed; opacity: 0.7; }
+  &.disabled:hover { border-color: #c5ccd6; background: #fafbfc; }
+}
+
+.at-drop-icon { font-size: 26px; color: $orange; }
+.at-drop.disabled .at-drop-icon { color: $muted; }
+.at-drop-title { font-weight: 600; color: $navy; font-size: 12.5px; }
+.at-drop-sub { color: $muted; font-size: 11.5px; }

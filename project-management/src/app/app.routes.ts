@@ -30,7 +30,6 @@ import { ClassificationMaster } from './pages/classification-master/classificati
 import { MaterialGroup } from './pages/material-group/material-group';
 import { ItemSource } from './pages/item-source/item-source';
 import { ItemMaster } from './pages/item-master/item-master';
-import { ItemMaster1 } from './pages/item-master-1/item-master-1';
 import { ItemMaster2 } from './pages/item-master-2/item-master-2';
 import { DataSource } from './pages/data-source/data-source';
 import { AdvancedSearch } from './pages/advanced-search/advanced-search';
@@ -72,7 +71,8 @@ export const routes: Routes = [
       { path: 'material-group', component: MaterialGroup },
       { path: 'item-source', component: ItemSource },
       { path: 'item-master', component: ItemMaster },
-      { path: 'item-master-1', component: ItemMaster1 },
+      // Item Master 1 was removed: old links / bookmarks open Material Enrichment
+      { path: 'item-master-1', redirectTo: 'item-master', pathMatch: 'full' },
       { path: 'item-master-2', component: ItemMaster2 },
       { path: 'data-source', component: DataSource },
       { path: 'advanced-search', component: AdvancedSearch },

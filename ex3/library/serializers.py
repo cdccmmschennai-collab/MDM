@@ -2,6 +2,7 @@ from rest_framework import serializers
 from core.models import User
 from .models import AttributeMaster, AttributeValuesUnits, ClassificationMaster, ClassificationMasterAttribute, ClassificationValue, ClassificationValueAttribute, DataSourceMaster, DisciplineMaster, ItemCategoryMaster, ItemMaster, ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerProfile, ManufacturerReferenceDetails, MaterialGroup, ModifierMaster, NounMaster, UomMaster, UploadJob, ValueMaster,ProjectConfiguration
 from .models import ManufacturerReferenceDetails,TemplateMaster,TemplateAttribute
+from .models import ItemMasterAttachments
 import re
 
 # class BookSerializer(serializers.ModelSerializer):
@@ -1285,3 +1286,21 @@ class ExistingSourceItemSearchSerializer(serializers.ModelSerializer):
     def get_isCompleted(self, obj):
         # Uses the prefetched ClassificationValue records; source-only items have none
         return any(cv.isCompleted for cv in obj.material_code_classification.all())
+
+
+class ItemMasterAttachmentSerializer(serializers.ModelSerializer):
+    """Read-only listing of one attachment (Item Master 2 Attachment tab). Upload / delete
+    are handled by ItemMasterAttachmentAPIView; the file itself is served by its download endpoint."""
+    created_by_username = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = ItemMasterAttachments
+        fields = ['id', 'ItemMaster', 'file_name', 'file_type', 'file_size',
+                  'created_date', 'created_by_username']
+        read_only_fields = fields
+
+    def get_created_by_username(self, obj):
+        try:
+            return User.objects.get(id=obj.created_by).username if obj.created_by else None
+        except User.DoesNotExist:
+            return None

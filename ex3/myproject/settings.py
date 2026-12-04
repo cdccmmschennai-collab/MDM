@@ -220,6 +220,28 @@ FILE_UPLOAD_HANDLERS = [
     "django.core.files.uploadhandler.TemporaryFileUploadHandler",
 ]
 
+# Google Gemini: Manufacturer Part Number verification (Item Master 2).
+# The key stays on the server (.env); an empty key turns the feature off.
+# Free-tier defaults: keep RPM / daily limit at or below your key's quota.
+# Gemini is OFF by default: part numbers are verified by a plain web search (headless browser).
+# Set MPN_USE_GEMINI=True (and GEMINI_API_KEY) to add Gemini again.
+MPN_USE_GEMINI = config('MPN_USE_GEMINI', default=False, cast=bool)
+GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
+GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-3.5-flash-lite')
+GEMINI_USE_SEARCH = config('GEMINI_USE_SEARCH', default='auto')   # auto | on | off
+GEMINI_RPM = config('GEMINI_RPM', default=8, cast=int)
+GEMINI_DAILY_LIMIT = config('GEMINI_DAILY_LIMIT', default=200, cast=int)
+# False = part number validation only (no attribute extraction / auto-fill)
+MPN_FILL_ATTRIBUTES = config('MPN_FILL_ATTRIBUTES', default=False, cast=bool)
+# Headless browser (pip install playwright && python -m playwright install chromium): reads pages built by
+# JavaScript and runs a plain web search for the part number. Ignored if Playwright is not installed.
+MPN_BROWSER = config('MPN_BROWSER', default=True, cast=bool)
+MPN_WEB_SEARCH = config('MPN_WEB_SEARCH', default=True, cast=bool)
+# Manufacturer site can't confirm, but this many different shop/distributor websites show the exact part
+# number + manufacturer name -> Verified (fewer -> Partially Verified)
+MPN_MIN_DISTRIBUTOR_SITES = config('MPN_MIN_DISTRIBUTOR_SITES', default=3, cast=int)
+MPN_VERIFY_CACHE_DAYS = config('MPN_VERIFY_CACHE_DAYS', default=90, cast=int)
+
 # Celery Config
 CELERY_BROKER_URL = 'redis://127.0.0.1:6379/0'
 CELERY_RESULT_BACKEND = 'redis://127.0.0.1:6379/0'

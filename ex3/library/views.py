@@ -42,6 +42,8 @@ class ModelRoutePermissionMixin:
 from rest_framework.response import Response 
 from rest_framework import viewsets,permissions,generics,status
 from rest_framework.views import APIView
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+import mimetypes
 from openpyxl import Workbook
 import pandas as pd
 from django.db.models import Func, IntegerField, Subquery, OuterRef,ProtectedError, Count, Exists
@@ -66,6 +68,8 @@ import logging
 from Levenshtein import distance
 
 from library import serializers
+from .models import ItemMasterAttachments
+from .serializers import ItemMasterAttachmentSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -666,7 +670,7 @@ class ClassificationMasterViewSet(UserTrackingModelViewSet):
     
 class ClassificationValueDropdownAPIView(APIView):
     permission_classes = [PagePermission]
-    page_route = ['classification-value', 'item-master', 'item-master-1']
+    page_route = ['classification-value', 'item-master', 'item-master-2']
     required_action = 'view'
 
     @staticmethod
@@ -817,7 +821,7 @@ class ClassificationValueDropdownAPIView(APIView):
 
 class ClassificationMasterDropdownAPIView(APIView):
     permission_classes = [PagePermission]
-    page_route = ['classification-master', 'item-search', 'item-master', 'item-master-1']
+    page_route = ['classification-master', 'item-search', 'item-master', 'item-master-2']
     required_action = 'view'
 
     def get(self, request):
@@ -933,7 +937,7 @@ class ItemMasterViewSet(UserTrackingModelViewSet):
 
 class ItemMasterDropdownAPIView(APIView):
     permission_classes = [PagePermission]
-    page_route = ['item-master', 'item-master-1']
+    page_route = ['item-master', 'item-master-2']
     required_action = 'view'
 
     def get(self, request):        
@@ -1785,7 +1789,7 @@ class ItemMasterAttributeValuesAPIView(APIView):
     filtered by template_id and attribute_id.
     """
     permission_classes = [PagePermission]
-    page_route = ['item-search', 'item-master', 'item-master-1']
+    page_route = ['item-search', 'item-master', 'item-master-2']
     required_action = 'view'
 
     def get(self, request):
@@ -2437,3 +2441,210 @@ class ExactDuplicateReportExcelExport(APIView):
         out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         out['Content-Disposition'] = 'attachment; filename="Exact_Duplicate_Report.xlsx"'
         return out
+
+
+# ---------------------------------------------------------------------------
+# Manufacturer Part Number verification (Gemini + source evidence), Material Enrichment Update
+# ---------------------------------------------------------------------------
+
+class MpnVerifyAPIView(APIView):
+    """
+    POST {manufacturer_id, mpn, item_code, template_id, force?}
+    Verifies one manufacturer part number and maps verified values to the template's mandatory
+    attributes. Saves nothing on the item: the page fills empty attributes and the user saves as usual.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-master-2', 'item-master']
+    required_action = 'view'   # reads/caches verification results; item data is saved via im-dropdown PUT
+
+    def post(self, request):
+        from library.services import mpn_verifier
+
+        if not mpn_verifier.is_enabled():
+            return Response({'enabled': False, 'status': 'DISABLED',
+                             'message': 'Part number verification is not available: install the headless browser '
+                                        '(pip install playwright && python -m playwright install chromium).'})
+
+        manufacturer_id = request.data.get('manufacturer_id')
+        mpn = str(request.data.get('mpn') or '').strip()
+        item_code = request.data.get('item_code')
+        template_id = request.data.get('template_id')
+        force = bool(request.data.get('force'))
+
+        if not manufacturer_id or not mpn:
+            return Response({'error': 'manufacturer_id and mpn are required'}, status=status.HTTP_400_BAD_REQUEST)
+        if not ManufacturerDetails.objects.filter(pk=manufacturer_id).exists():
+            return Response({'error': 'Manufacturer not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            data = mpn_verifier.verify_for_item(manufacturer_id, mpn[:40], item_code, template_id,
+                                                force=force, user_id=request.user.id)
+        except Exception:  # noqa: BLE001 - never break the page; report as unverified
+            logger.exception('MPN verification failed for %s / %s', manufacturer_id, mpn)
+            return Response({'enabled': True, 'status': 'UNVERIFIED', 'mpn': mpn,
+                             'message': 'Verification failed on the server. Try Re-verify later.'})
+        return Response(data)
+
+
+class MpnVerifyHistoryAPIView(APIView):
+    """GET ?manufacturer_id=&mpn= : last verification runs for one manufacturer part number."""
+    permission_classes = [PagePermission]
+    page_route = ['item-master-2', 'item-master']
+    required_action = 'view'
+
+    def get(self, request):
+        from library.models import MpnVerificationHistory
+        from library.services.mpn_verifier import normalize_mpn
+
+        manufacturer_id = request.GET.get('manufacturer_id')
+        mpn = request.GET.get('mpn')
+        if not manufacturer_id or not mpn:
+            return Response({'error': 'manufacturer_id and mpn are required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        rows = MpnVerificationHistory.objects.filter(
+            verification__manufacturer_id=manufacturer_id,
+            verification__normalized_mpn=normalize_mpn(mpn),
+        ).order_by('-created_date')[:20]
+        users = dict(User.objects.filter(id__in={r.created_by for r in rows if r.created_by})
+                     .values_list('id', 'username'))
+        return Response([{
+            'status': r.status,
+            'triggered_by': r.triggered_by,
+            'created_date': r.created_date,
+            'created_by_username': users.get(r.created_by),
+            'error': r.error,
+            'sources_checked': [
+                {k: s.get(k) for k in ('url', 'source_type', 'http_status', 'mpn_found', 'manufacturer_found', 'passed', 'error')}
+                for s in (r.sources_checked or [])
+            ],
+        } for r in rows])
+
+
+class MpnConfirmAPIView(APIView):
+    """
+    POST {manufacturer_id, mpn, url, manual?}: the user found the part on a page (e.g. with
+    "Search on Google" in their own browser). The server opens the link and confirms the part
+    number and manufacturer on it; manual=True saves a traceable manual confirmation instead.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-master-2', 'item-master']
+    required_action = 'view'
+
+    def post(self, request):
+        from library.services import mpn_verifier
+
+        manufacturer_id = request.data.get('manufacturer_id')
+        mpn = str(request.data.get('mpn') or '').strip()[:40]
+        url = str(request.data.get('url') or '').strip()[:2000]
+        if not manufacturer_id or not mpn or not url:
+            return Response({'ok': False, 'message': 'manufacturer_id, mpn and url are required'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if not ManufacturerDetails.objects.filter(pk=manufacturer_id).exists():
+            return Response({'ok': False, 'message': 'Manufacturer not found'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            data, error = mpn_verifier.confirm_by_user(
+                manufacturer_id, mpn, url, user_id=request.user.id,
+                username=getattr(request.user, 'username', ''), manual=bool(request.data.get('manual')))
+        except Exception:  # noqa: BLE001
+            logger.exception('MPN confirmation failed for %s / %s', manufacturer_id, mpn)
+            return Response({'ok': False, 'message': 'Confirmation failed on the server. Try again.'})
+        return Response(error or data)
+
+
+# ---------- Material Enrichment Update (item-master-2): Attachment tab (files of an enriched item) ----------
+
+ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024          # 25 MB per file
+ATTACHMENT_MAX_PER_ITEM = 50
+ATTACHMENT_EXTENSIONS = {
+    # PDF / Word
+    '.pdf', '.doc', '.docx',
+    # Excel
+    '.xls', '.xlsx', '.xlsm', '.csv',
+    # images
+    '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.tif', '.tiff',
+}
+
+
+class ItemMasterAttachmentAPIView(APIView):
+    """
+    Files attached to an enriched item (ItemMaster), shown in the Material Enrichment Update Attachment tab.
+
+    GET    item-master-attachments/?item_master=<id>     list
+    POST   item-master-attachments/                      multipart: item_master, file
+    GET    item-master-attachments/<pk>/download/        the file (always as a download)
+    DELETE item-master-attachments/<pk>/                 remove the row and its stored file
+
+    Viewing needs View on the Material Enrichment screens; uploading or deleting needs Edit (the files are
+    part of the enriched item, which is saved with Edit). Nothing else on the item is changed.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-master-2', 'item-master']
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_required_action(self, request):
+        return 'view' if request.method in ('GET', 'HEAD', 'OPTIONS') else 'edit'
+
+    def get(self, request, pk=None, download=False):
+        if pk is not None:
+            if not download:
+                return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+            return self._download(pk)
+        item_master_id = request.GET.get('item_master')
+        if not str(item_master_id or '').isdigit():
+            return Response({'error': 'item_master is required'}, status=status.HTTP_400_BAD_REQUEST)
+        rows = ItemMasterAttachments.objects.filter(ItemMaster_id=int(item_master_id)).order_by('created_date')
+        return Response(ItemMasterAttachmentSerializer(rows, many=True).data)
+
+    def post(self, request, pk=None, download=False):
+        if pk is not None or download:
+            return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+        item_master_id = request.data.get('item_master')
+        upload = request.FILES.get('file')
+
+        if not str(item_master_id or '').isdigit():
+            return Response({'error': 'Save the item first, then add attachments.'}, status=status.HTTP_400_BAD_REQUEST)
+        item_master = ItemMaster.objects.filter(pk=int(item_master_id)).first()
+        if not item_master:
+            return Response({'error': 'Enriched item not found. Save the item first.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not upload:
+            return Response({'error': 'No file received.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # keep only the base name, whichever path separator the browser sent
+        file_name = (upload.name or '').replace('\\', '/').rsplit('/', 1)[-1].strip()[:255]
+        ext = os.path.splitext(file_name)[1].lower()
+        if not file_name or ext not in ATTACHMENT_EXTENSIONS:
+            return Response({'error': 'File type not allowed. Use PDF, Word, Excel/CSV or an image.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if upload.size == 0:
+            return Response({'error': 'The file is empty.'}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > ATTACHMENT_MAX_BYTES:
+            return Response({'error': 'File is larger than 25 MB.'}, status=status.HTTP_400_BAD_REQUEST)
+        if ItemMasterAttachments.objects.filter(ItemMaster=item_master).count() >= ATTACHMENT_MAX_PER_ITEM:
+            return Response({'error': f'An item can have at most {ATTACHMENT_MAX_PER_ITEM} attachments.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        row = ItemMasterAttachments.objects.create(
+            ItemMaster=item_master, file=upload, file_name=file_name,
+            file_type=ext.lstrip('.'), file_size=upload.size,
+            created_by=request.user.id, modified_by=request.user.id,
+        )
+        return Response(ItemMasterAttachmentSerializer(row).data, status=status.HTTP_201_CREATED)
+
+    def delete(self, request, pk=None, download=False):
+        if pk is None or download:
+            return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+        row = get_object_or_404(ItemMasterAttachments, pk=pk)
+        row.delete()   # the stored file is removed by the post_delete handler in models.py
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @staticmethod
+    def _download(pk):
+        row = get_object_or_404(ItemMasterAttachments, pk=pk)
+        if not row.file or not row.file.storage.exists(row.file.name):
+            raise Http404('File not found')
+        content_type = mimetypes.guess_type(row.file_name)[0] or 'application/octet-stream'
+        response = FileResponse(row.file.open('rb'), as_attachment=True,
+                                filename=row.file_name or os.path.basename(row.file.name),
+                                content_type=content_type)
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response

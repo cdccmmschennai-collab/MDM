@@ -1,6 +1,8 @@
 import re
 
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.core.validators import RegexValidator
 import uuid
 
@@ -784,19 +786,27 @@ class ItemMasterManufacturerReference(TimeStampedUserModel):
         return f"{self.manufacturer_part_number} ({self.manufacturer})"
     
 class ItemMasterAttachments(TimeStampedUserModel):
+    # Files attached to an enriched item (Item Master 2: Attachment tab)
     ItemMaster=models.ForeignKey('ItemMaster',on_delete=models.CASCADE,related_name='attachments')
-    file = models.FileField(upload_to='classification_attachments/')
+    file = models.FileField(upload_to='item_master_attachments/%Y/%m/')
     file_name = models.CharField(max_length=255, blank=True)
     file_type = models.CharField(max_length=50, blank=True)
-    file_size = models.PositiveIntegerField(null=True, blank=True) 
+    file_size = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = "mdm_item_master_attachments"
-        constraints = [           
+        constraints = [
         ]
 
     def __str__(self):
         return f"{self.file_name} ({self.file_type})"
+
+
+@receiver(post_delete, sender=ItemMasterAttachments)
+def _delete_attachment_file(sender, instance, **kwargs):
+    """Remove the stored file when its row is deleted (directly or by ItemMaster cascade)."""
+    if instance.file:
+        instance.file.delete(save=False)
 
 class ItemMasterAttribute(TimeStampedUserModel):
     template = models.ForeignKey('ItemMaster', on_delete=models.CASCADE, related_name='attributes')
@@ -835,3 +845,58 @@ class DataSourceMaster(TimeStampedUserModel):
 
     def __str__(self):
         return f"{self.dataSource_value}"
+
+# ---------------------------------------------------------------------------
+# Manufacturer Part Number verification (Gemini + source evidence), Item Master 2
+# ---------------------------------------------------------------------------
+
+class MpnVerification(TimeStampedUserModel):
+    """Latest verification result for one manufacturer + part number (also the result cache)."""
+    STATUS_CHOICES = [
+        ('VERIFIED', 'Verified'),
+        ('PARTIAL', 'Partially Verified'),
+        ('REVIEW', 'Review'),
+        ('UNVERIFIED', 'Unverified'),
+        ('INVALID', 'Invalid'),
+    ]
+    manufacturer = models.ForeignKey('ManufacturerDetails', on_delete=models.CASCADE, related_name='mpn_verifications')
+    mpn = models.CharField(max_length=40)
+    normalized_mpn = models.CharField(max_length=40, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='UNVERIFIED')
+    product_name = models.CharField(max_length=255, blank=True, default='')
+    product_category = models.CharField(max_length=255, blank=True, default='')
+    manufacturer_match = models.BooleanField(default=False)
+    source_url = models.CharField(max_length=2000, blank=True, default='')
+    source_type = models.CharField(max_length=20, blank=True, default='')
+    evidence_snippet = models.TextField(blank=True, default='')
+    specs = models.JSONField(default=list, blank=True)      # extracted attributes with their own evidence check
+    sources = models.JSONField(default=list, blank=True)    # every URL checked and what was found on it
+    mismatch_notes = models.TextField(blank=True, default='')
+    message = models.CharField(max_length=500, blank=True, default='')
+    model_used = models.CharField(max_length=60, blank=True, default='')
+    verified_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'mdm_mpn_verification'
+        constraints = [
+            models.UniqueConstraint(fields=['manufacturer', 'normalized_mpn'], name='uq_mpn_verification_mfr_mpn')
+        ]
+
+    def __str__(self):
+        return f"{self.manufacturer_id} / {self.mpn}: {self.status}"
+
+
+class MpnVerificationHistory(TimeStampedUserModel):
+    """One row per verification run (automatic or manual), for traceability and the daily budget."""
+    verification = models.ForeignKey('MpnVerification', on_delete=models.CASCADE, related_name='history')
+    status = models.CharField(max_length=20)
+    triggered_by = models.CharField(max_length=10, default='auto')   # auto | manual
+    gemini_called = models.BooleanField(default=False)
+    raw_response = models.JSONField(null=True, blank=True)
+    sources_checked = models.JSONField(default=list, blank=True)
+    error = models.CharField(max_length=500, blank=True, default='')
+
+    class Meta:
+        db_table = 'mdm_mpn_verification_history'
+        ordering = ['-created_date']

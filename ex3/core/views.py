@@ -26,7 +26,7 @@ from core.serializers import (
 
 FLAGS = ['can_view', 'can_create', 'can_edit', 'can_delete', 'can_export']
 
-# Menu order = screen order in role_matrix.PAGES (e.g. Item Master 1 right after Item Master);
+# Menu order = screen order in role_matrix.PAGES (e.g. Material Enrichment Update right after Material Enrichment);
 # pages not listed there come last, by id.
 MENU_ORDER = {route: i for i, (route, _) in enumerate(PAGES)}
 

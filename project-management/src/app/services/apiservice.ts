@@ -108,6 +108,16 @@ export class ApiService {
   return this.http.post(`${this.baseUrl}search/`, payload, { params });
 }
 
+// Multipart upload (FormData), e.g. item-master-attachments
+uploadForm<T>(endpoint: string, formData: FormData): Observable<T> {
+  return this.http.post<T>(`${this.baseUrl}${endpoint}/`, formData);
+}
+
+// GET a file as a Blob (authenticated download), e.g. item-master-attachments/5/download
+downloadBlob(endpoint: string): Observable<Blob> {
+  return this.http.get(`${this.baseUrl}${endpoint}/`, { responseType: 'blob' });
+}
+
 // Excel export of all Item Master advanced-search results (same payload as search())
 downloadItemSearchExcel(payload: any): Observable<Blob> {
   return this.http.post(`${this.baseUrl}search/item-export/`, payload, { responseType: 'blob' });

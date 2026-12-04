@@ -304,6 +304,7 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
 
         // Ensure template bindings update after async data load
         try { this.cdr.detectChanges(); } catch (e) {}
+        this.afterEnrichmentLoaded();
 
 
       },
@@ -605,6 +606,9 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
       error: (err) => this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Save Failed'),
     });
   }
+
+  /** Called after a material's enrichment data has loaded. No-op here; Material Enrichment Update overrides it. */
+  protected afterEnrichmentLoaded(): void {}
 
   private buildItemMasterFromForm(): ItemMasterModel {
     const source = this.enrshed_item_source;

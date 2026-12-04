@@ -7,7 +7,7 @@ Report screen (3 reports + their Excel exports):
   3. Placeholder Detection: attribute values that are placeholders (PLACEHOLDER_VALUES).
 Additional Information attributes are excluded from all three reports.
 
-Values are read the way Item Master 1 shows them: the Enriched record (ItemMaster) when the item
+Values are read the way Material Enrichment shows them: the Enriched record (ItemMaster) when the item
 has one, otherwise the Existing record (ClassificationValue); items with neither have no values.
 Read-only: nothing here writes to the database.
 """

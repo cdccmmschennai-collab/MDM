@@ -37,7 +37,7 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[] }[] = [
       'project-configuration', 'report', 'user-management', 'role-permissions', 'login-history',
     ],
   },
-  { label: 'Item Master', icon: 'pi pi-box', routes: ['item-master', 'item-master-1', 'item-master-2'] },
+  { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
 ];
 
 @Component({
@@ -88,8 +88,10 @@ export class Layout implements OnDestroy {
   }
 
   ngOnInit(): void {
-    this.permissionService.load().subscribe({
-      next: (data) => {
+    const apply = {
+      next: (data: MenuItem[]) => {
+        // An empty answer means the refresh failed: keep the menu already shown
+        if (!data.length && this.menuItems.length) return;
         // Hidden from the menu only (matched by route, so renaming a menu entry in the
         // database does not bring it back); the backend menu and the pages themselves are unchanged.
         // attributevalues = Attribute Values Units, item-category = Item Category,
@@ -99,8 +101,13 @@ export class Layout implements OnDestroy {
         this.menuItems = data.filter(m => !HIDDEN_ROUTES.includes((m.url || '').trim().toLowerCase()));
         this.menuGroups = this.buildGroups(this.menuItems);
       },
-      error: (err) => console.error('Menu load failed:', err)
-    });
+      error: (err: unknown) => console.error('Menu load failed:', err)
+    };
+    // 1. the menu saved for this session shows at once;
+    // 2. then it is fetched again once per app load, so renamed screens (e.g. Material Enrichment)
+    //    and permission changes appear on a browser refresh without logging out
+    this.permissionService.load().subscribe(apply);
+    this.permissionService.load(true).subscribe(apply);
     this.loadProfile();
   }
 

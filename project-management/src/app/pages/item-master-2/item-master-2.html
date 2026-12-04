@@ -11,7 +11,6 @@
       </nav>
       <div class="im2-title">
         <h1>{{ txtShortDesc || 'Select a material' }}</h1>
-        <span class="im2-matno" *ngIf="hasItem && formData.template_id" title="Template Code">{{ formData.template_id }}</span>
         <span class="im2-badge" [ngClass]="'tone-' + workflowStatus.tone">{{ workflowStatus.label }}</span>
       </div>
       <div class="im2-note" *ngIf="historyNote"><i class="pi pi-history"></i> {{ historyNote }}</div>
@@ -97,15 +96,14 @@
       </div>
 
       <p-table #enrichedAttributeTable [value]="enrished_attributeForm" dataKey="sequence_number"
-        [scrollable]="true" scrollHeight="460px" styleClass="im2-table"
+        [scrollable]="true" styleClass="im2-table"
         [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '640px' }">
         <ng-template pTemplate="header">
           <tr>
             <th style="width:48px">Seq</th>
             <th style="width:24%">Attribute</th>
             <th style="width:24%">Value</th>
-            <th style="width:17%">Data Source</th>
-            <th style="width:19%">URL / Reference</th>
+            <th style="width:36%">Data Source / URL</th>
             <th style="width:96px">Status</th>
           </tr>
         </ng-template>
@@ -133,17 +131,31 @@
                   <span class="im2-value" [class.empty]="!row.value_details?.item_value_description">
                     {{ row.value_details?.item_value_description || 'Click to enter' }}
                   </span>
+                  <span class="mpn-ai-tag" *ngIf="isAiFilled(row)"
+                    title="Filled from a verified part number source. Check it; picking a value yourself removes this tag.">AI</span>
+                  <span class="mpn-ai-tag conflict" *ngIf="isAiConflict(row)"
+                    title="Verified part numbers gave different values: choose the correct value.">Review</span>
                 </ng-template>
               </p-cellEditor>
             </td>
+            <!-- Data Source / URL: source (row.datasource) and URL (row.dataURL) side by side in one column,
+                 on every row. Both stay separate properties, so the save payload, reports and validation
+                 are unchanged. -->
             <td>
-              <p-select [options]="dataSourceList" [ngModelOptions]="{standalone: true}" [(ngModel)]="row.datasource"
-                optionLabel="dataSource_value" optionValue="id" placeholder="Select" [showClear]="true"
-                appendTo="body" styleClass="im2-cell-select"></p-select>
-            </td>
-            <td>
-              <input type="text" pInputText class="im2-cell-input" [(ngModel)]="row.dataURL"
-                [ngModelOptions]="{standalone: true}" maxlength="2000" placeholder="https://…" />
+              <div class="im2-source">
+                <p-select [options]="dataSourceList" [ngModelOptions]="{standalone: true}" [(ngModel)]="row.datasource"
+                  optionLabel="dataSource_value" optionValue="id" placeholder="Select source" [showClear]="true"
+                  appendTo="body" styleClass="im2-cell-select im2-source-select"></p-select>
+                <div class="im2-source-url">
+                  <input type="text" pInputText class="im2-cell-input" [(ngModel)]="row.dataURL"
+                    [ngModelOptions]="{standalone: true}" maxlength="2000" placeholder="https://…"
+                    [title]="row.dataURL || ''" />
+                  <a *ngIf="isLink(row.dataURL)" class="im2-source-link" [href]="row.dataURL.trim()"
+                    target="_blank" rel="noopener noreferrer" [title]="'Open ' + row.dataURL.trim()">
+                    <i class="pi pi-external-link"></i>
+                  </a>
+                </div>
+              </div>
             </td>
             <td>
               <span class="im2-badge" [ngClass]="'tone-' + attrStatus(row).tone">{{ attrStatus(row).label }}</span>
@@ -152,7 +164,7 @@
         </ng-template>
 
         <ng-template pTemplate="emptymessage">
-          <tr><td colspan="6" class="im2-empty">Select a Material Code to load its attributes.</td></tr>
+          <tr><td colspan="5" class="im2-empty">Select a Material Code to load its attributes.</td></tr>
         </ng-template>
       </p-table>
     </div>
@@ -161,51 +173,256 @@
     <div class="im2-side">
       <div class="im2-card im2-tabs-card">
         <p-tabs [(value)]="rightTab">
-          <p-tablist>
-            <p-tab *ngFor="let t of textTabs" [value]="t.key">{{ t.label }}</p-tab>
-          </p-tablist>
+          <div class="tx-tabrow">
+            <p-tablist>
+              <p-tab *ngFor="let t of textTabs" [value]="t.key">
+                {{ t.label }}<span class="tx-dot" *ngIf="hasText(t.key)" title="Enriched text entered"></span>
+              </p-tab>
+              <p-tab value="attachments">
+                <i class="pi pi-paperclip"></i> Attachment<span class="at-count" *ngIf="itemAttachments.length">{{ itemAttachments.length }}</span>
+              </p-tab>
+            </p-tablist>
+          </div>
           <p-tabpanels>
             <!-- Same structure for every tab: Enriched (editable, saved) above Existing (read-only) -->
             <p-tabpanel *ngFor="let t of textTabs" [value]="t.key">
               <div class="im2-section">
                 <div class="im2-text-head">
-                  <label>Enriched <span class="im2-sub">{{ t.label }}</span></label>
+                  <label>Enriched {{ t.label }}</label>
                   <span class="im2-counter">{{ textLength(enrichedText(t.key)) }} / {{ TEXT_LIMIT }}</span>
                 </div>
-                <textarea pTextarea class="im2-ta" rows="5" [maxlength]="TEXT_LIMIT" [readonly]="!hasItem"
-                  [ngModel]="enrichedText(t.key)" (ngModelChange)="setEnrichedText(t.key, $event)"
-                  [ngModelOptions]="{standalone: true}"
-                  [placeholder]="hasItem ? 'Enter enriched ' + t.label : 'Select a material first'"></textarea>
+                <!-- compare on: the highlight layer sits under a transparent textarea, so the text stays editable -->
+                <div class="tx-wrap" [class.tx-compare]="compareMode[t.key]">
+                  <div class="tx-backdrop" #bd aria-hidden="true"><ng-container *ngIf="compareMode[t.key]"><ng-container *ngFor="let s of diffSegments(t.key); let last = last"><mark *ngIf="s.added" class="tx-added">{{ s.text }}</mark><ng-container *ngIf="!s.added">{{ s.text }}</ng-container>{{ last ? ' ' : NL }}</ng-container></ng-container></div>
+                  <textarea pTextarea #ta class="im2-ta tx-ta" [maxlength]="TEXT_LIMIT" [readonly]="!hasItem"
+                    [ngModel]="enrichedText(t.key)" (ngModelChange)="setEnrichedText(t.key, $event)"
+                    [ngModelOptions]="{standalone: true}" (scroll)="syncScroll(ta, bd)"
+                    [placeholder]="hasItem ? 'Enter enriched ' + t.label : 'Select a material first'"></textarea>
+                </div>
+                <div class="tx-actions">
+                  <button type="button" class="im2-btn" (click)="openExisting(t.key)" [disabled]="!hasItem">
+                    <i class="pi pi-copy"></i> Copy existing to enriched
+                  </button>
+                  <label class="tx-toggle">
+                    <p-toggleswitch [(ngModel)]="compareMode[t.key]" [ngModelOptions]="{standalone: true}"
+                      (onChange)="syncScroll(ta, bd)"></p-toggleswitch>
+                    <span>Compare with existing</span>
+                  </label>
+                </div>
               </div>
 
-              <div class="im2-section im2-section-ro">
-                <div class="im2-text-head">
-                  <label>Existing <span class="im2-sub">{{ t.label }}</span></label>
-                  <span class="im2-ro-tag"><i class="pi pi-lock"></i> Read-only</span>
+            </p-tabpanel>
+
+            <!-- Attachment tab: files of the enriched item (PDF, Word, Excel/CSV, images; 25 MB each).
+                 Stored on the saved enriched item, so uploads are immediate (no Save needed). -->
+            <p-tabpanel value="attachments">
+              <div class="at-section">
+                <div class="at-head">
+                  <label>Attachment <span class="im2-muted" *ngIf="itemAttachments.length">({{ itemAttachments.length }})</span></label>
                 </div>
-                <textarea class="im2-ta im2-ta-ro" rows="5" readonly
-                  [value]="existingText(t.key)"
-                  [placeholder]="hasItem ? 'No existing ' + t.label : ''"></textarea>
+
+                <!-- Upload area: click to browse or drag files onto it. Disabled (with the reason) until uploads are possible. -->
+                <input #fileInput type="file" class="at-file-input" multiple [accept]="ATTACH_ACCEPT"
+                  (change)="onPickFiles(fileInput)" />
+                <div class="at-drop" role="button" [attr.tabindex]="canAttach && !uploading ? 0 : -1"
+                  [attr.aria-disabled]="!canAttach || uploading > 0"
+                  [class.disabled]="!canAttach" [class.busy]="uploading > 0" [class.over]="dragOver"
+                  (click)="canAttach && !uploading && fileInput.click()"
+                  (keydown.enter)="canAttach && !uploading && fileInput.click()"
+                  (keydown.space)="$event.preventDefault(); canAttach && !uploading && fileInput.click()"
+                  (dragover)="onDragOver($event)" (dragleave)="dragOver = false" (drop)="onDropFiles($event)">
+                  <i class="pi at-drop-icon" [ngClass]="uploading ? 'pi-spin pi-spinner' : 'pi-cloud-upload'"></i>
+                  <ng-container *ngIf="canAttach; else dropDisabled">
+                    <span class="at-drop-title">{{ uploading ? 'Uploading ' + uploading + ' file(s)…' : 'Drag & drop files here or click to upload' }}</span>
+                    <span class="at-drop-sub">PDF, Word, Excel/CSV or images, up to 25 MB each</span>
+                  </ng-container>
+                  <ng-template #dropDisabled>
+                    <span class="at-drop-title">
+                      {{ !hasItem ? 'Select a material first' : !enrished_id ? 'Save the item first to add attachments' : 'Edit permission is needed to upload' }}
+                    </span>
+                  </ng-template>
+                </div>
+
+                <ul class="at-list" *ngIf="itemAttachments.length; else noAttachments">
+                  <li *ngFor="let a of itemAttachments" class="at-item">
+                    <i class="pi at-icon" [ngClass]="attachIcon(a)"></i>
+                    <button type="button" class="at-name" (click)="downloadAttachment(a)"
+                      [title]="'Download ' + a.file_name">{{ a.file_name }}</button>
+                    <span class="at-meta" [title]="(a.created_by_username ? 'By ' + a.created_by_username + ', ' : '') + (a.created_date | date:'medium')">
+                      {{ fileSize(a.file_size) }}
+                    </span>
+                    <button type="button" class="at-action" (click)="downloadAttachment(a)" title="Download">
+                      <i class="pi pi-download"></i>
+                    </button>
+                    <button type="button" class="at-action at-delete" *ngIf="canAttach"
+                      (click)="confirmRemoveAttachment(a)" title="Delete">
+                      <i class="pi pi-trash"></i>
+                    </button>
+                  </li>
+                </ul>
+                <ng-template #noAttachments>
+                  <p class="at-empty" *ngIf="hasItem && enrished_id">{{ attachmentsLoading ? 'Loading…' : 'No attachments yet.' }}</p>
+                </ng-template>
               </div>
             </p-tabpanel>
           </p-tabpanels>
         </p-tabs>
       </div>
 
-      <div class="im2-card">
-        <div class="im2-card-head">
-          <h2>Validation</h2>
-          <button type="button" class="im2-link" (click)="validate()" [disabled]="!hasItem">Run checks</button>
-        </div>
-        <ul class="im2-checks" *ngIf="validated; else notValidated">
-          <li *ngFor="let c of validationChecks">
-            <span>{{ c.label }}</span>
-            <span class="im2-badge" [ngClass]="'tone-' + c.tone">{{ c.status }}</span>
-          </li>
-        </ul>
-        <ng-template #notValidated>
-          <p class="im2-muted im2-pad">Click <b>Validate</b> to check this material.</p>
+      <!-- Existing text of the active tab (Item Source, read-only); copy from here into the enriched text -->
+      <p-dialog [(visible)]="existingDialogOpen" [modal]="true" [closable]="true" [closeOnEscape]="true"
+        [dismissableMask]="true" [draggable]="false" [resizable]="false" appendTo="body"
+        [style]="{ width: '560px' }" [breakpoints]="{ '640px': '94vw' }" styleClass="tx-dialog"
+        [header]="'Existing ' + existingDialogLabel">
+        <ng-container *ngIf="existingDialogKey as k">
+          <ng-container *ngIf="existingText(k); else noExisting">
+            <div class="tx-dlg-head">
+              <span class="im2-muted">Read-only</span>
+              <span class="im2-counter">{{ textLength(existingText(k)) }} / {{ TEXT_LIMIT }}</span>
+            </div>
+            <div class="tx-dlg-text">{{ existingText(k) }}</div>
+            <p class="tx-dlg-note" *ngIf="hasText(k) && enrichedText(k) !== existingText(k)">
+              <i class="pi pi-exclamation-triangle"></i> This replaces the current enriched text.
+            </p>
+          </ng-container>
+          <ng-template #noExisting>
+            <p class="im2-muted tx-dlg-empty">No existing {{ existingDialogLabel }} for this material.</p>
+          </ng-template>
+        </ng-container>
+        <ng-template pTemplate="footer">
+          <button type="button" class="im2-btn" (click)="existingDialogOpen = false">Cancel</button>
+          <button type="button" class="im2-btn im2-btn-primary" [disabled]="!existingDialogKey || !existingText(existingDialogKey)"
+            (click)="copyExisting(existingDialogKey!)">
+            <i class="pi pi-copy"></i> Copy to enriched
+          </button>
         </ng-template>
+      </p-dialog>
+
+      <div class="im2-card">
+        <!-- Collapsible: the whole header toggles; Run checks keeps working without toggling -->
+        <div class="im2-card-head cp-head" role="button" tabindex="0" [attr.aria-expanded]="validationOpen"
+          (click)="validationOpen = !validationOpen"
+          (keydown.enter)="validationOpen = !validationOpen" (keydown.space)="$event.preventDefault(); validationOpen = !validationOpen">
+          <h2><i class="pi pi-chevron-right cp-arrow" [class.open]="validationOpen"></i> Validation</h2>
+          <button type="button" class="im2-link" (click)="$event.stopPropagation(); validate()"
+            (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()" [disabled]="!hasItem">Run checks</button>
+        </div>
+        <div class="cp-body" [class.open]="validationOpen" [attr.inert]="validationOpen ? null : ''">
+          <div class="cp-inner">
+            <ul class="im2-checks" *ngIf="validated; else notValidated">
+              <li *ngFor="let c of validationChecks">
+                <span>{{ c.label }}</span>
+                <span class="im2-badge" [ngClass]="'tone-' + c.tone">{{ c.status }}</span>
+              </li>
+            </ul>
+            <ng-template #notValidated>
+              <p class="im2-muted im2-pad">Click <b>Validate</b> to check this material.</p>
+            </ng-template>
+          </div>
+        </div>
+
+        <!-- Part number verification (Gemini + source evidence); advisory, does not block Submit to QC -->
+        <div class="mpn-panel" *ngIf="hasItem && mpnEnabled">
+          <div class="mpn-panel-head cp-head" role="button" tabindex="0" [attr.aria-expanded]="mpnPanelOpen"
+            (click)="mpnPanelOpen = !mpnPanelOpen"
+            (keydown.enter)="mpnPanelOpen = !mpnPanelOpen" (keydown.space)="$event.preventDefault(); mpnPanelOpen = !mpnPanelOpen">
+            <span><i class="pi pi-chevron-right cp-arrow" [class.open]="mpnPanelOpen"></i> Part Number Verification</span>
+            <button type="button" class="im2-link" (click)="$event.stopPropagation(); verifyAll(false)" [disabled]="mpnBusy"
+              (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()"
+              title="Verify rows (cached results are reused)">
+              <i class="pi pi-refresh" [class.pi-spin]="mpnBusy"></i>
+            </button>
+          </div>
+          <div class="cp-body" [class.open]="mpnPanelOpen" [attr.inert]="mpnPanelOpen ? null : ''">
+          <div class="cp-inner">
+          <p class="im2-muted im2-pad" *ngIf="!mpnRows.length">No manufacturer part numbers to verify.</p>
+
+          <div class="mpn-item" *ngFor="let x of mpnRows">
+            <div class="mpn-item-head">
+              <span class="mpn-title">{{ x.result.manufacturer_name || x.record.manufacturer_number }} ·
+                <b>{{ x.record.manufacturer_part_number }}</b></span>
+              <span class="mpn-badge" [ngClass]="mpnBadge(x.result.status).cls">{{ mpnBadge(x.result.status).label }}</span>
+            </div>
+            <ng-container *ngIf="x.result.status !== 'QUEUED' && x.result.status !== 'PROCESSING'">
+              <dl class="mpn-facts">
+                <dt>Product</dt><dd>{{ x.result.product_name || '—' }}</dd>
+                <dt>Manufacturer match</dt><dd>{{ x.result.manufacturer_match ? 'Confirmed' : 'Not confirmed' }}</dd>
+                <dt>Source</dt>
+                <dd>
+                  <a *ngIf="showMpnUrl(x.result); else noSrc" [href]="x.result.source_url" target="_blank"
+                    rel="noopener noreferrer">{{ sourceLabel(x.result) }}
+                    <i class="pi pi-external-link"></i></a>
+                  <ng-template #noSrc>—</ng-template>
+                </dd>
+                <ng-container *ngIf="x.result.attributes_enabled">
+                  <dt>Mandatory attributes</dt>
+                  <dd>{{ x.result.mandatory_found || 0 }} of {{ x.result.mandatory_total || 0 }} found
+                    <span *ngIf="x.result.mandatory_missing?.length"> · {{ x.result.mandatory_missing!.length }} missing</span></dd>
+                  <dt>Extracted / unverified</dt>
+                  <dd>{{ x.result.extracted_count || 0 }} / {{ x.result.unverified_count || 0 }}</dd>
+                </ng-container>
+              </dl>
+              <div class="mpn-msg" *ngIf="x.result.message">{{ x.result.message }}</div>
+              <div class="mpn-msg warn" *ngIf="x.result.mismatch_notes">Mismatch: {{ x.result.mismatch_notes }}</div>
+              <div class="mpn-msg" *ngIf="x.result.attributes_enabled && x.result.mandatory_missing?.length">
+                Missing: {{ x.result.mandatory_missing!.join(', ') }}
+              </div>
+
+              <button type="button" class="im2-link mpn-evidence-toggle" (click)="toggleEvidence(x.record)">
+                {{ mpnEvidenceOpen[x.record.uuid] ? 'Hide evidence' : 'Show evidence' }}
+              </button>
+              <div class="mpn-evidence" *ngIf="mpnEvidenceOpen[x.record.uuid]">
+                <div *ngIf="x.result.evidence_snippet" class="mpn-snippet">“{{ x.result.evidence_snippet }}”</div>
+
+                <ng-container *ngIf="x.result.attributes_enabled">
+                <div class="mpn-sub">Extracted attributes</div>
+                <table class="mpn-table" *ngIf="x.result.attributes?.length; else noAttrs">
+                  <tr><th>Attribute</th><th>Extracted</th><th>Value Master</th><th>Source</th><th>Status</th></tr>
+                  <tr *ngFor="let a of x.result.attributes">
+                    <td>{{ a.attribute_name }}</td>
+                    <td>{{ a.extracted_value }}</td>
+                    <td>{{ a.value_text || '—' }}</td>
+                    <td><a *ngIf="a.source_url" [href]="a.source_url" target="_blank" rel="noopener noreferrer">link</a></td>
+                    <td>{{ a.status === 'VERIFIED' ? 'Verified' : a.status === 'REVIEW' ? 'Review' : 'No Value Master match' }}</td>
+                  </tr>
+                </table>
+                <ng-template #noAttrs><p class="im2-muted">None confirmed on a source page.</p></ng-template>
+                </ng-container>
+
+                <ng-container *ngIf="x.result.attributes_enabled && x.result.suggestions?.length">
+                  <div class="mpn-sub">Not used (no evidence)</div>
+                  <ul class="mpn-list">
+                    <li *ngFor="let sgn of x.result.suggestions">{{ sgn.attribute_name }}: {{ sgn.extracted_value }}
+                      <span class="im2-muted">({{ sgn.reason }})</span></li>
+                  </ul>
+                </ng-container>
+
+                <div class="mpn-sub">Sources checked</div>
+                <ul class="mpn-list">
+                  <li *ngFor="let src of x.result.sources">
+                    <i class="pi" [ngClass]="src.passed ? 'pi-check-circle ok' : 'pi-times-circle bad'"></i>
+                    <a [href]="src.url" target="_blank" rel="noopener noreferrer">{{ src.url }}</a>
+                    <span class="im2-muted"> · {{ src.source_type }} · MPN {{ src.mpn_found ? 'found' : 'not found' }}
+                      · manufacturer {{ src.manufacturer_found ? 'found' : 'not found' }}{{ src.error ? ' · ' + src.error : '' }}</span>
+                  </li>
+                  <li *ngIf="!x.result.sources?.length" class="im2-muted">No sources.</li>
+                </ul>
+
+                <div class="mpn-sub">History</div>
+                <ul class="mpn-list">
+                  <li *ngFor="let h of mpnHistory[x.record.uuid]">
+                    {{ h.created_date | date:'dd-MMM-yyyy HH:mm' }} · {{ mpnBadge(h.status).label }} · {{ h.triggered_by }}
+                    <span *ngIf="h.created_by_username"> · {{ h.created_by_username }}</span>
+                    <span class="im2-muted" *ngIf="h.error"> · {{ h.error }}</span>
+                  </li>
+                  <li *ngIf="!mpnHistory[x.record.uuid]?.length" class="im2-muted">No history.</li>
+                </ul>
+              </div>
+            </ng-container>
+          </div>
+          </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -221,16 +438,23 @@
     </div>
 
     <p-table #enrichedManfuactureTable [value]="enrished_manufacturer_reference" dataKey="uuid" editMode="row"
-      [scrollable]="true" styleClass="im2-table" [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '860px' }">
+      [scrollable]="true" styleClass="im2-table im2-mfr-table" [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '1880px' }">
       <ng-template pTemplate="header">
         <tr>
-          <th style="width:14%">HERS Number</th>
-          <th style="width:14%">Material Code</th>
-          <th style="width:16%">MFR Number</th>
-          <th style="width:22%">MFR Part Number</th>
-          <th style="width:18%">OEM Part No.</th>
-          <th style="width:90px">Check</th>
-          <th style="width:110px"></th>
+          <th style="width:130px">HERS Number</th>
+          <th style="width:130px">Material Code</th>
+          <th style="width:130px">Manufacturer Number</th>
+          <th style="width:240px">Manufacturer Part Number</th>
+          <th style="width:150px">OEM Part Number</th>
+          <th style="width:140px">OEM Model</th>
+          <th style="width:130px">OEM Serial</th>
+          <th style="width:130px">Drawing Number</th>
+          <th style="width:110px">Position Number</th>
+          <th style="width:120px">Tag Number</th>
+          <th style="width:120px">Assembly Number</th>
+          <th style="width:70px">Status</th>
+          <th style="width:80px">Check</th>
+          <th style="width:110px">Actions</th>
         </tr>
       </ng-template>
       <ng-template pTemplate="body" let-record let-i="rowIndex" let-editing="editing">
@@ -270,7 +494,43 @@
                 <input pInputText class="im2-cell-input" [(ngModel)]="record.manufacturer_part_number" maxlength="40"
                   [ngModelOptions]="{standalone: true}" />
               </ng-template>
-              <ng-template pTemplate="output">{{ record.manufacturer_part_number }}</ng-template>
+              <ng-template pTemplate="output">
+                {{ record.manufacturer_part_number }}
+                <div class="mpn-cell" *ngIf="mpnEnabled && mpnResult(record) as r">
+                  <span class="mpn-badge" [ngClass]="mpnBadge(r.status).cls" [title]="r.message || ''">{{ mpnBadge(r.status).label }}</span>
+                  <button type="button" class="mpn-reverify" title="Re-verify this part number"
+                    *ngIf="r.status !== 'QUEUED' && r.status !== 'PROCESSING'" [disabled]="mpnBusy"
+                    (click)="$event.stopPropagation(); reverify(record)"><i class="pi pi-refresh"></i></button>
+                  <a *ngIf="showMpnUrl(r)" class="mpn-url" [href]="r.source_url" target="_blank" rel="noopener noreferrer"
+                    [title]="r.source_url!" (click)="$event.stopPropagation()">{{ r.source_url }}</a>
+                </div>
+                <div class="mpn-cell" *ngIf="mpnEnabled && hasItem && !mpnResult(record) && record.manufacturer && record.manufacturer_part_number">
+                  <button type="button" class="mpn-reverify" title="Verify this part number" [disabled]="mpnBusy"
+                    (click)="$event.stopPropagation(); reverify(record)"><i class="pi pi-search"></i> Verify</button>
+                </div>
+                <!-- Not verified: search normal Google in the user's browser, then confirm with the page link -->
+                <div class="mpn-cell" *ngIf="mpnEnabled && hasItem && canConfirm(record)">
+                  <a class="mpn-reverify" [href]="googleUrl(record)" target="_blank" rel="noopener noreferrer"
+                    title="Search this part number on Google (new tab)" (click)="$event.stopPropagation()">
+                    <i class="pi pi-google"></i> Google</a>
+                  <button type="button" class="mpn-reverify" title="Confirm with the link of the page that shows this part"
+                    (click)="$event.stopPropagation(); toggleConfirm(record)"><i class="pi pi-check"></i> Confirm</button>
+                </div>
+                <div class="mpn-confirm" *ngIf="confirmOpen[record.uuid]" (click)="$event.stopPropagation()">
+                  <input type="text" pInputText class="im2-cell-input" placeholder="Paste page link (https://…)"
+                    [(ngModel)]="confirmUrl[record.uuid]" [ngModelOptions]="{standalone: true}" maxlength="2000"
+                    (keydown.enter)="confirmPart(record)" (keydown.space)="$event.stopPropagation()" />
+                  <div class="mpn-confirm-actions">
+                    <button type="button" class="im2-btn im2-btn-primary" [disabled]="confirmBusy[record.uuid]"
+                      (click)="confirmPart(record)">
+                      <i class="pi" [ngClass]="confirmBusy[record.uuid] ? 'pi-spin pi-spinner' : 'pi-check'"></i> Check link</button>
+                    <button type="button" class="im2-btn" (click)="toggleConfirm(record)">Cancel</button>
+                  </div>
+                  <div class="mpn-msg warn" *ngIf="confirmError[record.uuid]">{{ confirmError[record.uuid] }}</div>
+                  <button type="button" class="im2-link" *ngIf="confirmCanManual[record.uuid]" [disabled]="confirmBusy[record.uuid]"
+                    (click)="confirmPart(record, true)">I checked this page myself – confirm anyway</button>
+                </div>
+              </ng-template>
             </p-cellEditor>
           </td>
           <td>
@@ -280,6 +540,69 @@
                   [ngModelOptions]="{standalone: true}" />
               </ng-template>
               <ng-template pTemplate="output">{{ record.oem_part_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td [title]="record.oem_model_number || ''">
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.oem_model_number" maxlength="100"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.oem_model_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td [title]="record.oem_serial_number || ''">
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.oem_serial_number" maxlength="64"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.oem_serial_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td [title]="record.drawing_number || ''">
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.drawing_number" maxlength="64"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.drawing_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td [title]="record.position_number || ''">
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.position_number" maxlength="35"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.position_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td [title]="record.tag_number || ''">
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.tag_number" maxlength="40"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.tag_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td [title]="record.assembly_number || ''">
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.assembly_number" maxlength="15"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.assembly_number }}</ng-template>
+            </p-cellEditor>
+          </td>
+          <td [title]="record.material_status || ''">
+            <p-cellEditor>
+              <ng-template pTemplate="input">
+                <input pInputText class="im2-cell-input" [(ngModel)]="record.material_status" maxlength="2"
+                  [ngModelOptions]="{standalone: true}" />
+              </ng-template>
+              <ng-template pTemplate="output">{{ record.material_status }}</ng-template>
             </p-cellEditor>
           </td>
           <td>
@@ -298,7 +621,7 @@
         </tr>
       </ng-template>
       <ng-template pTemplate="emptymessage">
-        <tr><td colspan="7" class="im2-empty">No manufacturer references.</td></tr>
+        <tr><td colspan="14" class="im2-empty">No manufacturer references.</td></tr>
       </ng-template>
     </p-table>
   </div>
