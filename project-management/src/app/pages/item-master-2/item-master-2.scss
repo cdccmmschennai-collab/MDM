@@ -216,9 +216,10 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   strong { color: $navy; font-weight: 600; margin-right: 6px; }
 }
 
+// Class / Material Code count badges: app orange (same as the top-menu highlight)
 .im2-count {
-  background: $grey-soft;
-  color: $muted;
+  background: $orange;
+  color: #fff;
   border-radius: 10px;
   padding: 0 7px;
   font-size: 11px;

@@ -5,7 +5,7 @@ import { Subscription, filter } from 'rxjs';
 import { MenuItem } from '../../services/menu.service';
 import { PermissionService } from '../../services/permission.service';
 import { AuthService } from '../../services/auth.service';
-import { CommonModule } from '@angular/common';
+import { CommonModule, Location } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { ToastModule } from "primeng/toast";
 import { LoaderService } from '../../services/loader.service';
@@ -40,6 +40,18 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[] }[] = [
   { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
 ];
 
+/**
+ * Menu targets that open in a new browser tab when chosen from these pages (so the work on the current
+ * page stays open); every other menu click navigates in place as before. Routes are lower-case.
+ * from: ['*'] = any page. to: ['*'] = every menu page except the 'from' pages themselves.
+ * The page already on screen never opens a second tab (clicking it behaves as before).
+ * Only top-menu clicks use this; login / logout / error redirects always stay in the same tab.
+ */
+const NEW_TAB_RULES: { from: string[]; to: string[] }[] = [
+  // any page -> any other menu page opens in a new tab (already logged in, see openInNewTab)
+  { from: ['*'], to: ['*'] },
+];
+
 @Component({
   selector: 'app-layout',
   imports: [RouterOutlet, CommonModule, ButtonModule, ToastModule, ProgressSpinnerModule, PopoverModule],
@@ -67,7 +79,8 @@ export class Layout implements OnDestroy {
 
   constructor(private permissionService: PermissionService, private authService: AuthService, private router: Router,
     private loaderService: LoaderService,
-    private keepAlive: KeepAliveRouteStrategy
+    private keepAlive: KeepAliveRouteStrategy,
+    private location: Location
   ) {
     this.isLoading$ = this.loaderService.isLoading$;
     this.activeRoute = PermissionService.routeOf(this.router.url);
@@ -175,8 +188,31 @@ export class Layout implements OnDestroy {
   }
 
   navigateTo(item: MenuItem) {
+    if (this.opensInNewTab(item) && this.openInNewTab(item)) {
+      this.closeMenus();
+      return;
+    }
     this.router.navigate([item.url], { state: { permissions: item.permissions } });
     this.closeMenus();
+  }
+
+  /** True when NEW_TAB_RULES says this menu item opens in a new tab from the page on screen. */
+  private opensInNewTab(item: MenuItem): boolean {
+    const from = this.activeRoute.toLowerCase();
+    const to = (item.url || '').trim().toLowerCase();
+    if (to === from) return false;   // page already on screen: same tab, as before
+    return NEW_TAB_RULES.some(r => (r.from.includes('*') || r.from.includes(from)) &&
+      (r.to.includes(to) || (r.to.includes('*') && !r.from.includes(to))));
+  }
+
+  /**
+   * Opens the item's page in a new browser tab; false if the browser blocked it (caller then navigates in place).
+   * Opened by script WITHOUT 'noopener' on purpose: the browser then copies this tab's sessionStorage (login
+   * tokens, cached permissions) into the new tab, so it opens already logged in.
+   */
+  private openInNewTab(item: MenuItem): boolean {
+    const url = this.location.prepareExternalUrl(this.router.serializeUrl(this.router.createUrlTree([item.url])));
+    return !!window.open(url, '_blank');
   }
 
   logout() {
