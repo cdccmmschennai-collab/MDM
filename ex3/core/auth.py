@@ -32,6 +32,28 @@ def user_agent(request):
     return (request.META.get('HTTP_USER_AGENT', '') if request is not None else '')[:255]
 
 
+def issue_tokens(user, request):
+    """
+    Tokens for a user who has proved who they are (password or Microsoft sign-in): records the
+    successful login and puts its session id in the tokens, so logout and Login History work the same
+    for every way of signing in.
+    """
+    entry = LoginHistory.objects.create(
+        user=user, username=user.get_username(),
+        status=LoginHistory.STATUS_SUCCESS, session_id=uuid.uuid4(),
+        ip_address=client_ip(request), user_agent=user_agent(request))
+    refresh = TokenObtainPairSerializer.get_token(user)
+    refresh[SID_CLAIM] = str(entry.session_id)
+    update_last_login(None, user)
+    return {'refresh': str(refresh), 'access': str(refresh.access_token)}
+
+
+def record_failed_login(request, username, user=None):
+    LoginHistory.objects.create(
+        user=user, username=(username or '')[:150], status=LoginHistory.STATUS_FAILED,
+        ip_address=client_ip(request), user_agent=user_agent(request))
+
+
 def session_closed(sid):
     """True when the login session behind this sid was logged out."""
     if not sid:
@@ -50,20 +72,10 @@ class TrackedTokenObtainPairSerializer(TokenObtainPairSerializer):
             super(TokenObtainPairSerializer, self).validate(attrs)
         except exceptions.AuthenticationFailed:
             user = get_user_model().objects.filter(**{self.username_field: username}).first()
-            LoginHistory.objects.create(
-                user=user, username=username, status=LoginHistory.STATUS_FAILED,
-                ip_address=client_ip(request), user_agent=user_agent(request))
+            record_failed_login(request, username, user)
             raise
 
-        entry = LoginHistory.objects.create(
-            user=self.user, username=getattr(self.user, self.username_field),
-            status=LoginHistory.STATUS_SUCCESS, session_id=uuid.uuid4(),
-            ip_address=client_ip(request), user_agent=user_agent(request))
-
-        refresh = self.get_token(self.user)
-        refresh[SID_CLAIM] = str(entry.session_id)
-        update_last_login(None, self.user)
-        return {'refresh': str(refresh), 'access': str(refresh.access_token)}
+        return issue_tokens(self.user, request)
 
 
 class TrackedTokenRefreshSerializer(TokenRefreshSerializer):

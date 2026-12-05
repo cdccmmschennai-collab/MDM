@@ -68,7 +68,7 @@ import logging
 from Levenshtein import distance
 
 from library import serializers
-from .models import ItemMasterAttachments
+from .models import ClassMaster, ItemMasterAttachments
 from .serializers import ItemMasterAttachmentSerializer
 
 logger = logging.getLogger(__name__)
@@ -2648,3 +2648,28 @@ class ItemMasterAttachmentAPIView(APIView):
                                 content_type=content_type)
         response['X-Content-Type-Options'] = 'nosniff'
         return response
+
+
+# ---------- Material Enrichment Update (item-master-2): Class dropdown ----------
+
+class ClassDropdownAPIView(APIView):
+    """
+    GET class-dropdown/ : the Classes (Noun + Modifier 1-3 combinations, library/services/class_master.py),
+    with the Noun / Modifier ids to fill in on the page. The Class table is synced from Classification
+    Master first, so new templates (also Excel uploads) and renamed Nouns / Modifiers show at once.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-master-2', 'item-master']
+    required_action = 'view'
+
+    def get(self, request):
+        from library.services.class_master import sync_classes
+        try:
+            sync_classes()
+        except Exception:  # noqa: BLE001 - a failed sync must not hide the classes already saved
+            logger.exception('Class table sync failed')
+        rows = (ClassMaster.objects.filter(is_active=True).order_by('class_name', 'id')
+                .values('id', 'class_name', 'noun_id', 'modifier1_id', 'modifier2_id', 'modifier3_id',
+                        'noun__noun_name', 'modifier1__modifier_name', 'modifier2__modifier_name',
+                        'modifier3__modifier_name'))
+        return Response(list(rows))

@@ -56,6 +56,23 @@
                             </div>
                             <p class="text-gray-500 text-sm mt-2">Max 200 characters ({{ manufacturername.count }}/200)</p>
                         </div>
+                        <!-- Optional: used by Part Number Verification to search the manufacturer's own website -->
+                        <div class="p-field col-6 md-6">
+                            <label block mb-2>Website</label>
+                            <input pInputText name="website" [(ngModel)]="formData.website" maxlength="200"
+                                placeholder="e.g. skf.com" class="full-width" />
+                            <p class="text-gray-500 text-sm mt-2">Optional. Pages on this site count as official manufacturer sources.</p>
+                        </div>
+                        <div class="p-field col-6 md-6">
+                            <label block mb-2>Product Search URL</label>
+                            <input pInputText name="product_search_url" [(ngModel)]="formData.product_search_url"
+                                maxlength="500" pattern="^https?://.*\{mpn\}.*$" #searchUrl="ngModel"
+                                placeholder="e.g. https://www.skf.com/group/search?q={mpn}" class="full-width" />
+                            <div class="error-msg" *ngIf="searchUrl.invalid && searchUrl.touched">
+                                Use a full http(s) address with {{ '{' }}mpn{{ '}' }} where the part number goes.
+                            </div>
+                            <p class="text-gray-500 text-sm mt-2">Optional. The site's search page; {{ '{' }}mpn{{ '}' }} is replaced by the part number.</p>
+                        </div>
                     </div>
                         <div class="p-field p-col-12 p-md-2 formActionAlign">
                             <div>
@@ -107,6 +124,7 @@
                             <th style="width: 4rem" style="display: none;"><p-tableHeaderCheckbox /></th>
                             <th  style="width: 150px;">Manufacturer Code</th>
                             <th>Manufacturer Name</th>
+                            <th style="width: 200px;">Website</th>
                             <th style="width: 100px;">Actions</th>
                         </tr>
                     </ng-template>
@@ -117,6 +135,7 @@
                             </td>
                             <td>{{ record.manufacturer_code }}</td>
                             <td>{{ record.manufacturer_name }}</td>
+                            <td>{{ record.website }}</td>
                             <td>
                                 <button appCan="edit" pButton icon="pi pi-pencil" (click)="editRecord(record)"
                                     style="margin-right: 5px;"></button>

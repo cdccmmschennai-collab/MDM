@@ -28,7 +28,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from html import unescape
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 import requests
 from django.conf import settings
@@ -86,15 +86,37 @@ class GeminiError(Exception):
 # helpers
 # ---------------------------------------------------------------------------
 
+def ai_engine():
+    """MPN_AI_ENGINE: gemini (default) | ollama (free local model, reads the confirmed pages) | none."""
+    return str(getattr(settings, 'MPN_AI_ENGINE', 'gemini') or 'gemini').strip().lower()
+
+
+def ollama_enabled():
+    return ai_engine() == 'ollama'
+
+
+def claude_enabled():
+    """Claude (Anthropic API, paid) with its own web search: MPN_AI_ENGINE=claude and ANTHROPIC_API_KEY set."""
+    return ai_engine() == 'claude' and bool(getattr(settings, 'ANTHROPIC_API_KEY', ''))
+
+
+def claude_budget_left():
+    """Cost guard: Claude calls allowed today (CLAUDE_DAILY_LIMIT), counted from the history table."""
+    return max(0, int(getattr(settings, 'CLAUDE_DAILY_LIMIT', 300)) - calls_today())
+
+
 def gemini_enabled():
     """Gemini is used only when MPN_USE_GEMINI=True and a key is set (default: off, web search only)."""
-    return bool(getattr(settings, 'MPN_USE_GEMINI', False)) and bool(getattr(settings, 'GEMINI_API_KEY', ''))
+    return ai_engine() == 'gemini' and bool(getattr(settings, 'MPN_USE_GEMINI', False)) \
+        and bool(getattr(settings, 'GEMINI_API_KEY', ''))
 
 
 def is_enabled():
     """Verification works with Gemini, or with the headless-browser web search alone (no API key)."""
     from library.services import web_reader
-    return gemini_enabled() or web_reader.search_enabled()
+    if ai_engine() == 'claude':
+        return claude_enabled()         # Claude only: no other search technique is used
+    return gemini_enabled() or claude_enabled() or web_reader.search_enabled()
 
 
 def fill_attributes_enabled():
@@ -145,8 +167,11 @@ def _manufacturer_on_page(name, text):
     return re.search(r'(?<![A-Za-z0-9])' + re.escape(tokens[0]) + r'(?![A-Za-z0-9])', text, re.IGNORECASE) is not None
 
 
-def _is_official_domain(url, manufacturer_name):
+def _is_official_domain(url, manufacturer_name, website=''):
     host = (urlparse(url).hostname or '').lower()
+    site = (website or '').strip().lower()
+    if site and (host == site or host.endswith('.' + site)):
+        return True      # the manufacturer's own website, as entered in Manufacturer Details
     host_alnum = _alnum(host)
     tokens = _manufacturer_tokens(manufacturer_name)
     if not tokens:
@@ -376,6 +401,71 @@ Answer with ONLY this JSON (no markdown, no comments):
 If you cannot find reliable evidence, set "exists": null and leave "sources" empty."""
 
 
+EXTRACT_MAX_PAGES = 3          # local model: only the best confirmed pages
+EXTRACT_WINDOW = 1500          # characters kept around each part number hit
+EXTRACT_MAX_CHARS = 6000       # page text sent to the local model in total
+
+
+def _excerpt(text, pattern, window=EXTRACT_WINDOW, limit=EXTRACT_MAX_CHARS):
+    """The parts of a page around the part number (merged windows), at most `limit` characters."""
+    text = text or ''
+    spans = []
+    for m in (pattern.finditer(text) if pattern else []):
+        start, end = max(0, m.start() - window), min(len(text), m.end() + window)
+        if spans and start <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((start, end))
+    if not spans:
+        return text[:limit]
+    return ' … '.join(text[a:b] for a, b in spans)[:limit]
+
+
+def build_extract_prompt(ctx, checked, texts):
+    """
+    Prompt for the local model: read ONLY the given page excerpts (already confirmed to show the part
+    number and the manufacturer) and copy facts from them. It cannot browse and is never asked whether
+    the part exists.
+    """
+    pattern = mpn_pattern(ctx['mpn'])
+    passed = [c for c in checked if c['passed']]
+    passed.sort(key=lambda c: c['source_type'] not in OFFICIAL_TYPES)   # official pages first
+    pages = passed[:EXTRACT_MAX_PAGES]
+    budget = EXTRACT_MAX_CHARS // max(1, len(pages))
+    blocks = []
+    for i, c in enumerate(pages, 1):
+        body = _excerpt(texts.get(c['url']) or texts.get(c['requested_url']) or '', pattern, limit=budget)
+        blocks.append(f'SOURCE {i}\nURL: {c["url"]}\nTITLE: {c.get("title") or ""}\nTEXT: {body}')
+    modifiers = ' / '.join(m for m in (ctx.get('modifier1'), ctx.get('modifier2'), ctx.get('modifier3')) if m and m != '--')
+    if fill_attributes_enabled():
+        wanted = ', '.join(ctx['mandatory_attributes']) or '(none listed)'
+        attr_task = (f'3. Copy the values of these attributes if the text states them: {wanted} '
+                     '(and other key technical specifications). Copy each value and unit exactly as written.')
+    else:
+        attr_task = '3. Leave "attributes" empty.'
+    return f"""You read product web pages for a material master data team. Use ONLY the source text below.
+Do not use your own knowledge. Do not guess. If something is not written in the text, leave it out.
+
+Manufacturer: {ctx['manufacturer_name']}
+Manufacturer part number (MPN): {ctx['mpn']}
+Material description: {ctx.get('short_desc') or ''}
+Noun: {ctx.get('noun') or ''}
+Modifiers: {modifiers}
+
+{chr(10).join(blocks)}
+
+Tasks:
+1. product_name: the product name for this exact MPN as written in the text.
+2. product_category: the product type as written in the text.
+{attr_task}
+4. mismatches: list clear contradictions between the product in the text and the material description /
+   noun / modifiers (e.g. text says "ball valve", description says "gate valve"). Empty if none.
+Every attribute needs "source_url" = the URL of the SOURCE it was copied from.
+
+Answer with ONLY this JSON:
+{{"product_name": "", "product_category": "", "attributes": [{{"name": "", "value": "", "source_url": ""}}], "mismatches": []}}"""
+
+
 def _parse_json(text):
     """Lenient JSON parsing: code fences, text around the object."""
     if not text:
@@ -525,13 +615,16 @@ def _gemini_candidates(ai, grounding):
     return unique[:FETCH_MAX_URLS]
 
 
-def _evaluate(cand, page, pattern, manufacturer_name, origin):
+def _evaluate(cand, page, pattern, manufacturer_name, origin, website=''):
     """What was actually found on one page."""
     text = page['text']
     mpn_found = bool(pattern and text and pattern.search(text))
-    mfr_found = _manufacturer_on_page(manufacturer_name, text)
     final_url = page['final_url']
-    if _is_official_domain(final_url, manufacturer_name):
+    # a page on the website entered for this manufacturer (Manufacturer Details) confirms the manufacturer,
+    # e.g. "MERLIN GERIN (SCHNEIDER ELECTRIC)" parts on se.com, where pages only say "Schneider Electric"
+    on_own_site = bool(website) and bool(text) and _is_official_domain(final_url, '', website)
+    mfr_found = on_own_site or _manufacturer_on_page(manufacturer_name, text)
+    if _is_official_domain(final_url, manufacturer_name, website):
         source_type = 'DATASHEET' if ('pdf' in page['content_type'] or final_url.lower().endswith('.pdf')) else 'MANUFACTURER'
     else:
         source_type = 'DISTRIBUTOR'
@@ -540,7 +633,7 @@ def _evaluate(cand, page, pattern, manufacturer_name, origin):
         'url': final_url,
         'title': page.get('title') or cand.get('title', ''),
         'ai_type': cand.get('ai_type', ''),
-        'origin': origin,                       # gemini | search
+        'origin': origin,                       # gemini | manufacturer | search | claude | user
         'via': page.get('via', 'http'),         # http | browser
         'source_type': source_type,
         'http_status': page['http_status'],
@@ -552,16 +645,20 @@ def _evaluate(cand, page, pattern, manufacturer_name, origin):
     }
 
 
-def _check_sources(ai, grounding, mpn, manufacturer_name):
+def _check_sources(ai, grounding, mpn, manufacturer_name, site=None):
     """
     Open candidate pages and record what was actually found on each:
       1. Gemini's links, plain HTTP (fast, in parallel).
-      2. Headless browser, if installed: a plain web search for the part number exactly as stored
-         (e.g. "62062ZC3"), opening results in rank order; then Gemini's links that plain HTTP could
-         not confirm (pages built by JavaScript). Stops once an official source confirms the part.
+      2. Headless browser, if installed: the manufacturer's own product search page (Manufacturer Details
+         "product search URL"), following only result links that show the part number; then Gemini's links
+         that plain HTTP could not confirm (pages built by JavaScript); then a plain web search for the part
+         number. Stops once an official source confirms the part.
+    site: {'website': 'skf.com', 'search_url': 'https://…?q={mpn}'} or None.
     """
     from library.services import web_reader
 
+    site = site or {}
+    website = site.get('website') or ''
     pattern = mpn_pattern(mpn)
     checked, texts = [], {}
 
@@ -579,7 +676,7 @@ def _check_sources(ai, grounding, mpn, manufacturer_name):
         pages = list(pool.map(lambda c: fetch_page(c['url']), gemini_cands))
     retry = []
     for cand, page in zip(gemini_cands, pages):
-        entry = _evaluate(cand, page, pattern, manufacturer_name, 'gemini')
+        entry = _evaluate(cand, page, pattern, manufacturer_name, 'gemini', website)
         add(entry, page['text'])
         if not entry['passed'] and entry['error'] != 'URL not allowed':
             retry.append((cand, entry))
@@ -590,20 +687,51 @@ def _check_sources(ai, grounding, mpn, manufacturer_name):
     try:
         with web_reader.BrowserSession() as browser:
             opened = 0
+            # 0. the manufacturer's own site (Manufacturer Details "Product / Search URL", {mpn} = part number):
+            #    - {mpn} in the page path (e.g. https://www.se.com/ae/en/product/{mpn}/) = the product page itself;
+            #    - {mpn} in the query (e.g. …/search?q={mpn}) = a search page: only its result links that show
+            #      the part number are opened; the search page never counts (it repeats the query even with
+            #      no results). Error pages (HTTP 4xx/5xx) never count either.
+            template = site.get('search_url') or ''
+            if template and pattern:
+                target = template.replace('{mpn}', quote(mpn.strip(), safe=''))
+                if '{mpn}' in urlparse(template).path:
+                    links = [{'url': target, 'title': ''}]
+                else:
+                    # result links only: never another search page (other language / filters repeat the query)
+                    def is_result(link):
+                        parts = urlparse(link['url'])
+                        if 'search' in parts.path.lower() or pattern.search(unquote(parts.query)):
+                            return False
+                        return bool(pattern.search(f"{link.get('title', '')} {unquote(parts.path)}"))
+                    links = [l for l in browser.links(target) if is_result(l)][:3]
+                for link in links:
+                    if opened >= BROWSER_MAX_PAGES or official_confirmed():
+                        break
+                    if any(_same_url(c['url'], link['url']) for c in checked):
+                        continue
+                    page = browser.read(link['url'])
+                    opened += 1
+                    if page['error'] == 'PDF/download':
+                        page = fetch_page(link['url'])          # catalogue / datasheet PDF
+                    if (page.get('http_status') or 0) >= 400:
+                        page = {**page, 'text': ''}             # "not found" pages may repeat the part number
+                    add(_evaluate({'url': link['url'], 'title': link.get('title', '')}, page, pattern,
+                                  manufacturer_name, 'manufacturer', website), page['text'])
             # 1. Gemini first: its links that plain HTTP could not confirm (pages built by JavaScript)
             for cand, old in retry:
                 if opened >= BROWSER_MAX_PAGES or official_confirmed():
                     break
                 page = browser.read(cand['url'])
                 opened += 1
-                entry = _evaluate(cand, page, pattern, manufacturer_name, 'gemini')
+                entry = _evaluate(cand, page, pattern, manufacturer_name, 'gemini', website)
                 if entry['passed'] or (page['text'] and not old['passed']):
                     checked.remove(old)          # the browser's reading replaces the plain HTTP one
                     add(entry, page['text'])
             # 2. then web search, led by Gemini's identification of the part
             if web_reader.search_enabled():
                 seen = set()
-                for query in _search_queries(ai, mpn, manufacturer_name):
+                for query in _search_queries(ai, mpn, manufacturer_name, website):
                     if opened >= BROWSER_MAX_PAGES or official_confirmed():
                         break
                     for result in browser.search(query, max_results=10):
@@ -623,15 +751,16 @@ def _check_sources(ai, grounding, mpn, manufacturer_name):
                         if any(_same_url(c['url'], page['final_url']) for c in checked):
                             continue
                         cand = {'url': page['final_url'], 'title': result.get('title', '')}
-                        add(_evaluate(cand, page, pattern, manufacturer_name, 'search'), page['text'])
+                        add(_evaluate(cand, page, pattern, manufacturer_name, 'search', website), page['text'])
     except Exception as exc:  # noqa: BLE001 - browser problems must not break verification
         logger.warning('Headless browser unavailable: %s', exc)
     return checked, texts
 
 
-def _search_queries(ai, mpn, manufacturer_name):
+def _search_queries(ai, mpn, manufacturer_name, website=''):
     """
     Web search queries, best first:
+      0. the part number on the manufacturer's own website (site:skf.com "62062ZC3"), when known;
       1. Gemini's identification of the part (e.g. "SKF 6206-2Z/C3 Deep groove ball bearing"),
          which carries the manufacturer's own spelling of the number even when it is stored as "62062ZC3";
       2. manufacturer name + the part number as stored;
@@ -642,6 +771,8 @@ def _search_queries(ai, mpn, manufacturer_name):
         return re.sub(r'[\s"]+', ' ', str(text or '')).strip()[:120]
 
     queries = []
+    if website:
+        queries.append(f'site:{clean(website)} "{clean(mpn)}"')
     product = clean((ai or {}).get('product_name')) if isinstance(ai, dict) else ''
     if product and (ai or {}).get('exists') is not False:
         queries.append(product)
@@ -711,7 +842,7 @@ def _decide_status(ai, checked, specs, ai_grounded=False):
     # Invalid only when Gemini searched the web (grounded) and still found nothing: an answer from
     # memory alone is never enough to call a part number invalid (it was wrong for NTN 6206ZZC3).
     if ai_grounded and ai and ai.get('exists') is False and not any_mpn:
-        return 'INVALID', 'Gemini reports this part number does not exist and no source shows it.'
+        return 'INVALID', f'{_ai_label()} reports this part number does not exist and no source shows it.'
     if passed and (conflict or mismatches):
         return 'REVIEW', 'Sources disagree or the product does not match the material description.'
     if official:
@@ -762,10 +893,15 @@ def verify(manufacturer, mpn, item_code=None, template=None, force=False, user_i
 
     from library.services import web_reader
     use_gemini = gemini_enabled()
+    use_claude = claude_enabled()
+    claude_allowed = use_claude and claude_budget_left() > 0
     gemini_allowed = use_gemini and budget_left() > 0
     if use_gemini and not gemini_allowed and not web_reader.search_enabled():
         return record, {'cached': bool(record), 'status_override': QUOTA_EXCEEDED,
                         'message': 'Daily verification limit reached - retry tomorrow.'}
+    if use_claude and not claude_allowed:
+        return record, {'cached': bool(record), 'status_override': QUOTA_EXCEEDED,
+                        'message': 'Daily Claude verification limit reached - retry tomorrow.'}
 
     ctx = _context(manufacturer, mpn, item_code, template)
     if record is None:
@@ -774,10 +910,22 @@ def verify(manufacturer, mpn, item_code=None, template=None, force=False, user_i
     record.modified_by = user_id
     record.model_used = settings.GEMINI_MODEL
 
-    history = {'triggered_by': 'manual' if force else 'auto', 'gemini_called': gemini_allowed, 'raw_response': None,
+    # gemini_called = "an AI web search was called" (Gemini or Claude); counted for the daily limits
+    history = {'triggered_by': 'manual' if force else 'auto', 'gemini_called': gemini_allowed or claude_allowed,
+               'raw_response': None,
                'sources_checked': [], 'error': ''}
     ai, grounding, ai_grounded = None, [], False
-    if not use_gemini:
+    claude_pages = []
+    if use_claude:
+        from library.services.claude_client import ClaudeQuotaError
+        record.model_used = _claude_model()[:60]
+        try:
+            ai, grounding, claude_pages, ai_grounded = _claude_ask(ctx, history)
+        except ClaudeQuotaError as exc:
+            # rate / spending limit or no credit: Claude only, so nothing else is tried and nothing stored
+            return (record if record.pk else None), {
+                'cached': bool(record.pk), 'status_override': QUOTA_EXCEEDED, 'message': str(exc)[:300]}
+    elif not use_gemini:
         record.model_used = 'web search'          # normal mode: plain web search for the part number
     elif not gemini_allowed:
         history['error'] = 'Gemini daily limit reached: web search only'
@@ -806,7 +954,15 @@ def verify(manufacturer, mpn, item_code=None, template=None, force=False, user_i
             logger.error('Gemini call failed for %s %s: %s', manufacturer.pk, mpn, exc)
             history['error'] = str(exc)[:500]
 
-    checked, texts = _check_sources(ai, grounding, mpn, manufacturer.manufacturer_name)
+    site = {'website': getattr(manufacturer, 'website', '') or '',
+            'search_url': getattr(manufacturer, 'product_search_url', '') or ''}
+    if use_claude:
+        checked, texts = _claude_evidence(mpn, manufacturer.manufacturer_name, site['website'],
+                                          claude_pages, grounding)
+    else:
+        checked, texts = _check_sources(ai, grounding, mpn, manufacturer.manufacturer_name, site)
+    if ollama_enabled():
+        ai = _ollama_read(ctx, checked, texts, history, record)
     specs = _verify_attributes(ai, checked, texts)
     status_value, message = _decide_status(ai, checked, specs, ai_grounded=ai_grounded)
     if history['error'] and status_value == 'UNVERIFIED':
@@ -836,6 +992,113 @@ def verify(manufacturer, mpn, item_code=None, template=None, force=False, user_i
     history['sources_checked'] = checked
     MpnVerificationHistory.objects.create(verification=record, status=status_value, created_by=user_id, **history)
     return record, {'cached': False, 'status_override': None, 'message': record.message}
+
+
+def _ai_label():
+    return 'Claude' if ai_engine() == 'claude' else 'Gemini'
+
+
+def _claude_model():
+    from library.services.claude_client import model_name
+    return model_name()
+
+
+def _claude_ask(ctx, history):
+    """
+    Claude with its own web search (MPN_AI_ENGINE=claude): same prompt and JSON answer as Gemini.
+    Returns (ai, sources it found, grounded). Errors go to the history; verification then continues
+    with this server's own page checks, exactly as when Gemini fails.
+    """
+    from library.services.claude_client import ClaudeError, call_claude
+
+    prompt = build_prompt(ctx).replace(
+        'Use Google Search.', 'Use the web_search tool to find pages and web_fetch to read them.') + (
+        '\n"mismatches" lists ONLY clear contradictions between the product and the material description / '
+        'noun / modifiers given above (e.g. the product is a gate valve, the description says ball valve). '
+        'Leave it empty when those fields are empty or nothing contradicts them; put other remarks in "notes".'
+        '\nOpen every page you list in "sources" with web_fetch, so its text can be checked.')
+    from library.services.claude_client import ClaudeQuotaError
+    try:
+        result = call_claude(prompt)
+    except ClaudeQuotaError:
+        raise
+    except ClaudeError as exc:
+        logger.warning('Claude call failed for %s: %s', ctx['mpn'], exc)
+        history['error'] = str(exc)[:500]
+        return None, [], [], False
+    ai, sources, pages, raw = result['ai'], result['sources'], result['pages'], result['raw']
+    history['raw_response'] = ai if isinstance(ai, dict) else {'unparsed_text': (raw or '')[:20000]}
+    if not isinstance(ai, dict):
+        history['error'] = 'Claude answer was not valid JSON'
+        return None, sources, pages, False
+    return ai, sources, pages, bool(result['searches'] and sources)
+
+
+CLAUDE_MAX_EVIDENCE = 30      # pages / search results recorded per part number
+
+
+def _claude_evidence(mpn, manufacturer_name, website, pages, search_results):
+    """
+    Claude-only evidence (MPN_AI_ENGINE=claude): no page is downloaded by this server.
+      1. pages Claude opened with web_fetch: their full text is checked;
+      2. Claude's search results: their title and address are checked (pages Claude could not read as
+         text, e.g. shops built with JavaScript, still count when the result itself shows the part).
+    Same rule as everywhere: the exact part number AND the manufacturer must be shown.
+    """
+    pattern = mpn_pattern(mpn)
+    checked, texts = [], {}
+
+    def page_of(url, title, text, ctype, via):
+        return {'requested_url': url, 'final_url': url, 'http_status': 200, 'content_type': ctype,
+                'text': text, 'title': title, 'via': via, 'error': '' if text else 'No readable text'}
+
+    for p in pages:
+        if any(_same_url(c['url'], p['url']) for c in checked):
+            continue
+        entry = _evaluate({'url': p['url'], 'title': p['title']},
+                          page_of(p['url'], p['title'], p['text'], p['content_type'], 'claude-fetch'),
+                          pattern, manufacturer_name, 'claude', website)
+        if entry['passed'] or not any(_same_url(r['url'], p['url']) for r in search_results):
+            checked.append(entry)
+            texts[p['url']] = p['text']
+    for r in search_results:
+        if len(checked) >= CLAUDE_MAX_EVIDENCE:
+            break
+        if any(_same_url(c['url'], r['url']) and c['passed'] for c in checked):
+            continue
+        text = f"{r.get('title') or ''} {unquote(urlparse(r['url']).path)}".strip()
+        entry = _evaluate({'url': r['url'], 'title': r.get('title') or ''},
+                          page_of(r['url'], r.get('title') or '', text, 'text/html', 'claude-search'),
+                          pattern, manufacturer_name, 'claude', website)
+        if entry['mpn_found']:
+            entry['snippet'] = f"Search result: {r.get('title') or r['url']}"[:400]
+        checked = [c for c in checked if not _same_url(c['url'], r['url'])] + [entry]
+        texts.setdefault(r['url'], text)
+    return checked[:CLAUDE_MAX_EVIDENCE], texts
+
+
+def _ollama_read(ctx, checked, texts, history, record):
+    """
+    Local model (MPN_AI_ENGINE=ollama): reads the pages that passed the evidence check and returns
+    product name / category / attributes / mismatches. Nothing passed -> nothing to read, no call.
+    An Ollama problem is recorded in the history; the status still comes from the evidence check.
+    """
+    from library.services.ollama_client import OllamaError, call_ollama, model_name
+
+    record.model_used = f'ollama:{model_name()}'[:60]
+    if not any(c['passed'] for c in checked):
+        return None
+    try:
+        ai, raw = call_ollama(build_extract_prompt(ctx, checked, texts))
+    except OllamaError as exc:
+        logger.warning('Ollama call failed for %s: %s', ctx['mpn'], exc)
+        history['error'] = str(exc)[:500]
+        return None
+    history['raw_response'] = ai if isinstance(ai, dict) else {'unparsed_text': (raw or '')[:20000]}
+    if not isinstance(ai, dict):
+        history['error'] = 'Ollama answer was not valid JSON'
+        return None
+    return ai
 
 
 # ---------------------------------------------------------------------------
@@ -974,6 +1237,15 @@ def _read_for_confirmation(url, mpn, manufacturer_name):
 
     pattern = mpn_pattern(mpn)
     cand = {'url': url, 'title': ''}
+    if ai_engine() == 'claude':
+        # Claude only: Claude opens the page; this server downloads nothing
+        from library.services.claude_client import ClaudeError, read_page
+        try:
+            page = read_page(url)
+        except ClaudeError as exc:
+            page = {'requested_url': url, 'final_url': url, 'http_status': None, 'content_type': '',
+                    'text': '', 'title': '', 'via': 'claude', 'error': str(exc)[:200]}
+        return _evaluate(cand, page, pattern, manufacturer_name, 'user')
     page = fetch_page(url)
     entry = _evaluate(cand, page, pattern, manufacturer_name, 'user')
     if not entry['passed'] and web_reader.available():

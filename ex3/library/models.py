@@ -99,6 +99,12 @@ class ManufacturerDetails(TimeStampedUserModel):
         ]
     )
     manufacturer_name = models.CharField(max_length=200, unique=True)
+    # Optional, used by part number verification (library/services/mpn_verifier.py):
+    # website = the manufacturer's own domain (pages there count as official sources);
+    # product_search_url = the site's search page with {mpn} where the part number goes,
+    # opened first to find the product page / catalogue.
+    website = models.CharField(max_length=200, blank=True, default='')
+    product_search_url = models.CharField(max_length=500, blank=True, default='')
     
     class Meta:
         db_table = 'mdm_manufacturer_details'
@@ -785,6 +791,30 @@ class ItemMasterManufacturerReference(TimeStampedUserModel):
     def __str__(self):
         return f"{self.manufacturer_part_number} ({self.manufacturer})"
     
+class ClassMaster(TimeStampedUserModel):
+    """
+    Class = one Noun + Modifier 1-3 combination, named by joining their names
+    (e.g. Noun "BREAKER" + Modifier 1 "CIRCUIT" -> "BREAKER CIRCUIT").
+    Filled and kept up to date from Classification Master by library/services/class_master.py
+    (sync_classes); never edited by hand. combo_key makes each combination unique
+    (NULL modifiers included, which a plain unique constraint on the FKs would not catch).
+    """
+    class_name = models.CharField(max_length=100, db_index=True)
+    combo_key = models.CharField(max_length=64, unique=True)
+    noun = models.ForeignKey('NounMaster', on_delete=models.CASCADE, related_name='classes')
+    modifier1 = models.ForeignKey('ModifierMaster', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    modifier2 = models.ForeignKey('ModifierMaster', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    modifier3 = models.ForeignKey('ModifierMaster', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    # False when no Classification Master template uses the combination any more (kept, not deleted)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "mdm_class_master"
+
+    def __str__(self):
+        return self.class_name
+
+
 class ItemMasterAttachments(TimeStampedUserModel):
     # Files attached to an enriched item (Item Master 2: Attachment tab)
     ItemMaster=models.ForeignKey('ItemMaster',on_delete=models.CASCADE,related_name='attachments')

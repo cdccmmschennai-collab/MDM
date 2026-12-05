@@ -128,6 +128,30 @@ class BrowserSession:
                     pass
         return result
 
+    def links(self, url, limit=300):
+        """Links of a page (e.g. a manufacturer's product search results): [{'url', 'title'}], http(s) only."""
+        page = None
+        try:
+            page, _ = self._open(url)
+            items = page.eval_on_selector_all(
+                'a[href]', 'els => els.map(a => ({url: a.href, title: (a.innerText || a.title || "").trim()}))')
+            out, seen = [], set()
+            for item in items:
+                link = (item.get('url') or '').split('#')[0]
+                if link.startswith(('http://', 'https://')) and link not in seen:
+                    seen.add(link)
+                    out.append({'url': link, 'title': re.sub(r'\s+', ' ', item.get('title') or '')[:300]})
+            return out[:limit]
+        except Exception as exc:  # noqa: BLE001 - a broken search page must not stop verification
+            logger.warning('Manufacturer search page failed: %s', exc.__class__.__name__)
+            return []
+        finally:
+            if page:
+                try:
+                    page.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
     def search(self, query, max_results=6):
         """Plain web search; returns [{'url', 'title'}] in rank order (links resolve when opened)."""
         with _search_lock:

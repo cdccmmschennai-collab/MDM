@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, Observable, tap } from 'rxjs';
+import { BehaviorSubject, Observable, from, switchMap, tap } from 'rxjs';
+import type { IPublicClientApplication } from '@azure/msal-browser';
 import {environment } from '../../environments/environment'
 import { Router } from '@angular/router';
 import { PermissionService } from './permission.service';
@@ -9,6 +10,12 @@ import { PermissionService } from './permission.service';
 const API_LOGIN = environment.apiUrl+'token/';
 const API_REFRESH = environment.apiUrl+'token/refresh/';
 export const API_LOGOUT = environment.apiUrl+'logout/';
+/** Sign in with Microsoft: GET = settings for the popup, POST {id_token} = our tokens (ex3/core/microsoft_auth.py) */
+export const API_MS_LOGIN = environment.apiUrl+'auth/microsoft/';
+/** Page the Microsoft popup returns to; main.ts hands the answer back to the login page there. */
+export const MS_REDIRECT_PATH = '/msal-redirect';
+
+export interface MicrosoftLoginConfig { enabled: boolean; client_id: string; authority: string; }
 
 @Injectable({
   providedIn: 'root'
@@ -26,14 +33,52 @@ export class AuthService {
 
   login(username: string, password: string): Observable<any> {
     return this.http.post<any>(API_LOGIN, { username, password }).pipe(
-      tap(tokens => {
-        this.permissions.clear(); // new user -> reload role permissions
-        sessionStorage.setItem('access_token', tokens.access);
-        sessionStorage.setItem('refresh_token', tokens.refresh);
-        this.accessTokenSubject.next(tokens.access);
-       
-      })
+      tap(tokens => this.storeTokens(tokens))
     );
+  }
+
+  /** Same session start for password and Microsoft sign-in. */
+  private storeTokens(tokens: { access: string; refresh: string }): void {
+    this.permissions.clear(); // new user -> reload role permissions
+    sessionStorage.setItem('access_token', tokens.access);
+    sessionStorage.setItem('refresh_token', tokens.refresh);
+    this.accessTokenSubject.next(tokens.access);
+  }
+
+  // ---------- Sign in with Microsoft (alongside username/password) ----------
+
+  private msalApp?: Promise<IPublicClientApplication>;
+
+  /** Is Microsoft sign-in set up on the server (MS_CLIENT_ID in ex3/.env)? */
+  microsoftConfig(): Observable<MicrosoftLoginConfig> {
+    return this.http.get<MicrosoftLoginConfig>(API_MS_LOGIN);
+  }
+
+  /**
+   * Microsoft popup -> Microsoft ID token -> our server checks it and finds the user -> our usual tokens.
+   * MSAL is loaded only when used, so the normal login page stays light.
+   */
+  loginWithMicrosoft(cfg: MicrosoftLoginConfig): Observable<any> {
+    return from(this.msal(cfg).then(app => app.loginPopup({
+      scopes: ['openid', 'profile', 'email'],
+      prompt: 'select_account',
+      redirectUri: window.location.origin + MS_REDIRECT_PATH,
+    }))).pipe(
+      switchMap(result => this.http.post<any>(API_MS_LOGIN, { id_token: result.idToken })),
+      tap(tokens => this.storeTokens(tokens))
+    );
+  }
+
+  private msal(cfg: MicrosoftLoginConfig): Promise<IPublicClientApplication> {
+    if (!this.msalApp) {
+      this.msalApp = import('@azure/msal-browser').then(m => m.createStandardPublicClientApplication({
+        auth: { clientId: cfg.client_id, authority: cfg.authority, redirectUri: window.location.origin + MS_REDIRECT_PATH },
+        // sessionStorage: cleared by logout() together with our own tokens
+        cache: { cacheLocation: 'sessionStorage' },
+      }));
+      this.msalApp.catch(() => this.msalApp = undefined);   // allow a retry after a failed start
+    }
+    return this.msalApp;
   }
 
   refreshToken(): Observable<any> {

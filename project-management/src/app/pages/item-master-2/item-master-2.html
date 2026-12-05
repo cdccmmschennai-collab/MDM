@@ -12,6 +12,11 @@
       <div class="im2-title">
         <h1>{{ txtShortDesc || 'Select a material' }}</h1>
         <span class="im2-badge" [ngClass]="'tone-' + workflowStatus.tone">{{ workflowStatus.label }}</span>
+        <!-- Class image (only for classes with one), beside the heading; click opens the full image. -->
+        <a *ngIf="classImage as img" class="im2-class-image" [href]="img" target="_blank" rel="noopener"
+          [title]="classInfo?.title">
+          <img [src]="img" [alt]="classInfo?.title" (error)="classImageFailed = img">
+        </a>
       </div>
       <div class="im2-note" *ngIf="historyNote"><i class="pi pi-history"></i> {{ historyNote }}</div>
     </div>
@@ -40,47 +45,43 @@
     <i class="pi pi-times-circle"></i> {{ errorNote }}
   </div>
 
-  <!-- ===================== Field card: one row ===================== -->
-  <!-- Template Code (auto-set from the selected material), Company – UoM – Discipline and
-       Short Description (shown as the page title) are not displayed here; their logic is unchanged. -->
-  <div class="im2-card im2-fields">
-    <div class="im2-field">
-      <label>Noun</label>
-      <p-select [filter]="true" filterBy="noun_name" [options]="nounList" [(ngModel)]="formData.noun"
-        [showClear]="true" placeholder="Select Noun" optionLabel="noun_name" optionValue="id"
-        (onChange)="onNounChange()" appendTo="body"></p-select>
-    </div>
-    <div class="im2-field">
-      <label>Modifier 1</label>
-      <p-select [filter]="true" filterBy="modifier_name" [options]="modifierList1" [(ngModel)]="formData.modifier1"
-        [showClear]="true" placeholder="Select Modifier 1" optionLabel="modifier_name" optionValue="id"
-        (onChange)="onModifier1Change()" appendTo="body"></p-select>
-    </div>
-    <div class="im2-field">
-      <label>Modifier 2</label>
-      <p-select [filter]="true" filterBy="modifier_name" [options]="modifierList2" [(ngModel)]="formData.modifier2"
-        [showClear]="true" placeholder="Select Modifier 2" optionLabel="modifier_name" optionValue="id"
-        (onChange)="onModifier2Change()" appendTo="body"></p-select>
-    </div>
-    <div class="im2-field">
-      <label>Modifier 3</label>
-      <p-select [filter]="true" filterBy="modifier_name" [options]="modifierList3" [(ngModel)]="formData.modifier3"
-        [showClear]="true" placeholder="Select Modifier 3" optionLabel="modifier_name" optionValue="id"
-        (onChange)="onModifier3Change()" appendTo="body"></p-select>
-    </div>
-    <div class="im2-field">
-      <label>Material Code <span class="im2-count">{{ itemCodeCount }}</span></label>
-      <p-select [options]="itemCodeList" [(ngModel)]="formData.item_code" [showClear]="true"
-        placeholder="Select Material" optionLabel="label" optionValue="id" [filter]="true" filterBy="label"
-        [virtualScroll]="true" [virtualScrollItemSize]="32" (onChange)="onMaterialChange($event)"
-        appendTo="body"></p-select>
-    </div>
-  </div>
-
   <!-- ===================== Main two columns ===================== -->
   <div class="im2-main">
 
-    <!-- ---------- Left: Attributes ---------- -->
+    <!-- ---------- Left: Class / Material Code, then Attributes ---------- -->
+    <div class="im2-left">
+      <!-- ---------- Field card: compact, labels beside the dropdowns ---------- -->
+      <!-- Class, Material Code.
+           Noun and Modifier 1-3 are not displayed: the Class fills them (formData.noun / modifier1-3) and
+           the template, materials and save use them exactly as before.
+           Template Code (auto-set from the selected material), Company – UoM – Discipline and
+           Short Description (shown as the page title) are not displayed here; their logic is unchanged. -->
+      <div class="im2-card im2-fields">
+        <!-- Class = Noun + Modifier 1-3 in one pick; it sets them (hidden) and loads the materials. -->
+        <div class="im2-field">
+          <label>Class <span class="im2-count" *ngIf="classList.length">{{ classList.length }}</span></label>
+          <p-select [options]="classList" [ngModel]="currentClassId" (ngModelChange)="onClassChange($event)"
+            [ngModelOptions]="{standalone: true}" optionLabel="class_name" optionValue="id"
+            [filter]="true" filterBy="class_name" [showClear]="true" [loading]="classesLoading"
+            placeholder="Select Class" [virtualScroll]="true" [virtualScrollItemSize]="32"
+            appendTo="body"></p-select>
+        </div>
+        <div class="im2-field">
+          <label>Material Code <span class="im2-count">{{ itemCodeCount }}</span></label>
+          <p-select [options]="itemCodeList" [(ngModel)]="formData.item_code" [showClear]="true"
+            placeholder="Select Material" optionLabel="label" optionValue="id" [filter]="true" filterBy="label"
+            [virtualScroll]="true" [virtualScrollItemSize]="32" (onChange)="onMaterialChange($event)"
+            appendTo="body"></p-select>
+        </div>
+        <!-- Class info (only for classes with an entry): short description, shown automatically. -->
+        <div class="im2-class-info" *ngIf="classInfo as info">
+          <div class="im2-class-desc">
+            <strong>{{ info.title }}</strong>
+            <span>{{ info.description }}</span>
+          </div>
+        </div>
+      </div>
+
     <div class="im2-card im2-attributes">
       <div class="im2-card-head">
         <h2>Attributes</h2>
@@ -169,7 +170,9 @@
       </p-table>
     </div>
 
-    <!-- ---------- Right: Free text + Validation ---------- -->
+    </div><!-- /.im2-left -->
+
+    <!-- ---------- Right: Free text (fills the column height) + Validation ---------- -->
     <div class="im2-side">
       <div class="im2-card im2-tabs-card">
         <p-tabs [(value)]="rightTab">

@@ -4,7 +4,7 @@ import {
 } from '@angular/common/http';
 import { Observable, BehaviorSubject, throwError } from 'rxjs';
 import { catchError, switchMap, filter, take } from 'rxjs/operators';
-import { API_LOGOUT, AuthService } from '../services/auth.service';
+import { API_LOGOUT, API_MS_LOGIN, AuthService } from '../services/auth.service';
 import { Router } from '@angular/router';
 
 @Injectable()
@@ -15,8 +15,9 @@ export class AuthInterceptor implements HttpInterceptor {
   constructor(private authService: AuthService,private router: Router) {}
 
   intercept(req: HttpRequest<any>, next: HttpHandler): Observable<HttpEvent<any>> {
-    // Logout call: never add a token, refresh or log out again (avoids loops)
-    if (req.url === API_LOGOUT) {
+    // Logout call: never add a token, refresh or log out again (avoids loops).
+    // Microsoft sign-in: its 401/403 explain why sign-in failed; they are not an expired session.
+    if (req.url === API_LOGOUT || req.url === API_MS_LOGIN) {
       return next.handle(req);
     }
     const accessToken = this.authService.getAccessToken();

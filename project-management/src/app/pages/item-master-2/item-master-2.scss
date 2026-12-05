@@ -159,8 +159,9 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 // ---------- field card ----------
 .im2-fields {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));   // Noun, Modifier 1-3, Material Code
-  gap: 10px 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));   // Class, Material Code (Noun / Modifiers hidden)
+  gap: 8px 16px;
+  padding: 8px 12px;                                  // compact: one slim row above Attributes
 }
 
 .im2-field {
@@ -180,6 +181,41 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   }
 }
 
+// Class info strip: short description, full width under Class / Material Code
+.im2-class-info {
+  grid-column: 1 / -1;
+  padding-top: 6px;
+  border-top: 1px dashed $border;
+}
+
+// Class image beside the page heading ("Select a material" / short description), above the fields card.
+// Fixed box, slightly taller than the heading, so the image reads properly without moving the actions.
+.im2-class-image {
+  flex: 0 0 auto;
+  width: 88px;
+  height: 64px;
+  border: 1px solid $border;
+  border-radius: 6px;
+  background: #fff;
+  padding: 4px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+
+  img { width: 100%; height: 100%; object-fit: contain; }
+}
+
+.im2-class-desc {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: $muted;
+
+  strong { color: $navy; font-weight: 600; margin-right: 6px; }
+}
+
 .im2-count {
   background: $grey-soft;
   color: $muted;
@@ -189,26 +225,20 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   font-weight: 600;
 }
 
-.im2-readonly {
-  background: $grey-soft;
-  border: 1px solid $border;
-  border-radius: 6px;
-  height: 32px;
-  line-height: 30px;
-  padding: 0 10px;
-  font-size: 12.5px;
-  color: $text;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 // ---------- main grid ----------
 .im2-main {
   display: grid;
   grid-template-columns: minmax(0, 63fr) minmax(0, 37fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;   // right column as tall as the left (Class / Material Code + Attributes)
+}
+
+// left column: Class / Material Code card, then Attributes
+.im2-left {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .im2-side {
@@ -354,8 +384,6 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   label { font-size: 12px; font-weight: 700; color: $navy; }
 }
 
-.im2-sub { font-weight: 500; color: $muted; margin-left: 4px; }
-
 .im2-counter { font-size: 11px; color: $muted; }
 
 // ---------- "Copy existing to enriched" popup (existing text, read-only) ----------
@@ -473,7 +501,17 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
     .p-tablist-content { border-radius: 12px 12px 0 0; }
     .p-tablist-tab-list { padding: 0 4px; }
     .p-tabpanels { padding: 12px 14px 14px; border-radius: 0 0 12px 12px; }
+
+    // fill the right column: card -> tabs -> open panel -> text box all grow together.
+    // Only the open panel ([data-p-active=true]) is made flex, so closed panels stay hidden.
+    &, .p-tabs, .p-tabpanels, .p-tabpanel[data-p-active=true], .tx-wrap { flex: 1; display: flex; flex-direction: column; }
+    .im2-section { flex: 1; }
+    textarea.tx-ta { flex: 1; min-height: 200px; }   // 200px = previous fixed height
   }
+
+  // Class / Material Code: label beside its dropdown instead of above it (saves a line of height)
+  .im2-fields .im2-field { flex-direction: row; align-items: center; gap: 8px; }
+  .im2-fields .p-select { flex: 1; min-width: 0; }
   .p-tablist-tab-list { border-bottom: 1px solid $border; }
   .p-tab {
     font-size: 12.5px;
@@ -606,7 +644,7 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 
 // ---------- responsive ----------
 @media (max-width: 1100px) {
-  .im2-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .im2-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .im2-main { grid-template-columns: minmax(0, 1fr); }
 }
 

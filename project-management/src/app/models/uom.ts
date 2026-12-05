@@ -25,6 +25,9 @@ interface ManufacturerDetailsModel {
   id?: number;
   manufacturer_code: string;  
   manufacturer_name: string;  
+  /** optional, for part number verification: manufacturer's domain and site search URL with {mpn} */
+  website?: string;
+  product_search_url?: string;
 }
 
 interface DisciplineModel {

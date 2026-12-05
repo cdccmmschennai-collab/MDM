@@ -226,6 +226,22 @@ FILE_UPLOAD_HANDLERS = [
 # Gemini is OFF by default: part numbers are verified by a plain web search (headless browser).
 # Set MPN_USE_GEMINI=True (and GEMINI_API_KEY) to add Gemini again.
 MPN_USE_GEMINI = config('MPN_USE_GEMINI', default=False, cast=bool)
+# Microsoft sign-in (Entra ID, alongside username/password). Empty MS_CLIENT_ID = feature off.
+# MS_TENANT_ID: the organisation's tenant id (recommended), or 'organizations' for any work account.
+MS_CLIENT_ID = config('MS_CLIENT_ID', default='')
+MS_TENANT_ID = config('MS_TENANT_ID', default='organizations')
+# AI for part number verification: gemini (default) | claude (paid, own web search) | ollama (free, local) | none
+MPN_AI_ENGINE = config('MPN_AI_ENGINE', default='gemini').strip().lower()
+# Claude (Anthropic API, paid): MPN_AI_ENGINE=claude. Searches the web itself; the pages it cites are
+# still opened and checked here. CLAUDE_DAILY_LIMIT caps calls per day (cost guard).
+ANTHROPIC_API_KEY = config('ANTHROPIC_API_KEY', default='')
+CLAUDE_MODEL = config('CLAUDE_MODEL', default='claude-opus-5-5')
+CLAUDE_EFFORT = config('CLAUDE_EFFORT', default='medium')                 # low | medium | high
+CLAUDE_DAILY_LIMIT = config('CLAUDE_DAILY_LIMIT', default=300, cast=int)
+CLAUDE_MAX_SEARCHES = config('CLAUDE_MAX_SEARCHES', default=5, cast=int)  # web searches per part number
+OLLAMA_URL = config('OLLAMA_URL', default='http://localhost:11434')
+OLLAMA_MODEL = config('OLLAMA_MODEL', default='llama3')
+OLLAMA_TIMEOUT = config('OLLAMA_TIMEOUT', default=180, cast=int)      # seconds; CPU-only machines are slow
 GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
 GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-3.5-flash-lite')
 GEMINI_USE_SEARCH = config('GEMINI_USE_SEARCH', default='auto')   # auto | on | off

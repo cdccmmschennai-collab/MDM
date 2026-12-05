@@ -301,3 +301,29 @@ class LoginHistoryViewSet(viewsets.ReadOnlyModelViewSet):
 def raise_bad_request(message):
     from rest_framework.exceptions import ValidationError
     raise ValidationError({'detail': message})
+
+
+class MicrosoftLoginView(APIView):
+    """
+    Sign in with Microsoft (core/microsoft_auth.py), alongside POST /api/token/.
+    GET  /api/auth/microsoft/            -> {enabled, client_id, authority} for the login page
+    POST /api/auth/microsoft/ {id_token} -> {access, refresh}, same tokens and Login History as /api/token/
+    """
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from core import microsoft_auth
+        return Response(microsoft_auth.public_config())
+
+    def post(self, request):
+        from core import microsoft_auth
+        from core.auth import issue_tokens, record_failed_login
+        try:
+            claims = microsoft_auth.validate_id_token(request.data.get('id_token'))
+            user = microsoft_auth.find_user(claims)
+        except microsoft_auth.MicrosoftAuthError as exc:
+            if exc.status == 403:
+                record_failed_login(request, exc.username)
+            return Response({'detail': str(exc)}, status=exc.status)
+        return Response(issue_tokens(user, request))

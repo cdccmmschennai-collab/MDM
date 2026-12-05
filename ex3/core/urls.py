@@ -2,7 +2,7 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from core.views import (
-    LoginHistoryViewSet, LoginView, LogoutView, MeView, PageViewSet, RefreshView, RoleViewSet,
+    LoginHistoryViewSet, LoginView, LogoutView, MeView, MicrosoftLoginView, PageViewSet, RefreshView, RoleViewSet,
     UserMenuView, UserViewSet,
 )
 
@@ -16,6 +16,7 @@ router.register(r'api/login-history', LoginHistoryViewSet, basename='login-histo
 urlpatterns = [
     path('api/token/', LoginView.as_view(), name='token_obtain_pair'),
     path('api/token/refresh/', RefreshView.as_view(), name='token_refresh'),
+    path('api/auth/microsoft/', MicrosoftLoginView.as_view(), name='microsoft_login'),
     path('api/logout/', LogoutView.as_view(), name='logout'),
     path('api/user-menu/', UserMenuView.as_view(), name='user-menu'),
     path('api/me/', MeView.as_view(), name='me'),

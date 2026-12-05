@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { HttpParams } from '@angular/common/http';
-import { Subscription, catchError, concatMap, from, map, of, takeWhile } from 'rxjs';
+import { Subscription, catchError, concatMap, forkJoin, from, map, of, takeWhile } from 'rxjs';
 import { ProgressSpinner } from 'primeng/progressspinner';
 import { TabsModule } from 'primeng/tabs';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
@@ -31,6 +31,30 @@ interface MpnAttribute {
   source_type: string;
   datasource_id: number | null;
   status: 'VERIFIED' | 'NO_VALUE_MATCH' | 'REVIEW';
+}
+
+/** One Class (Noun + Modifier 1-3 combination) from GET class-dropdown/ (library/services/class_master.py). */
+interface ClassOption {
+  id: number;
+  class_name: string;
+  noun_id: number;
+  modifier1_id: number | null;
+  modifier2_id: number | null;
+  modifier3_id: number | null;
+  noun__noun_name: string;
+  modifier1__modifier_name: string | null;
+  modifier2__modifier_name: string | null;
+  modifier3__modifier_name: string | null;
+}
+
+/** Short description (and optional image) of a Class, matched on its Noun + Modifier 1 names. */
+interface ClassInfo {
+  noun: string;
+  modifier1: string;
+  title: string;
+  description: string;
+  /** optional image in public/images (served at /images/...), shown next to Material Code */
+  image?: string;
 }
 
 /** One file of the Attachment tab (GET/POST item-master-attachments/, library/views.py). */
@@ -106,6 +130,154 @@ export class ItemMaster2 extends ItemMaster {
   /** Collapsible right-side sections (independent; start collapsed). */
   validationOpen = false;
   mpnPanelOpen = false;
+
+  // ---------- Class (Noun + Modifier 1-3 in one dropdown) ----------
+
+  classList: ClassOption[] = [];
+  classesLoading = false;
+  /** "noun|m1|m2|m3" (empty modifier = 0) -> class id, to show the class of a manual Noun/Modifier selection */
+  private classByKey = new Map<string, number>();
+  /** class being applied: shown while its Modifier lists load */
+  private pendingClassId: number | null = null;
+  /** latest Class selection; older answers that arrive late are ignored */
+  private classSeq = 0;
+
+  /**
+   * Class info: a short description, shown automatically for the selected Class.
+   * Matched on Noun + Modifier 1 so every "BEARING BALL ..." class gets it, while e.g. "VALVE BALL" does not.
+   * Add an entry here for more classes.
+   */
+  private static readonly CLASS_INFO: ClassInfo[] = [
+    {
+      noun: 'BEARING', modifier1: 'BALL', title: 'Ball Bearing', image: 'images/ball-bearing.jpg',
+      description: 'Rolling-element bearing that uses hardened steel balls between an inner and outer race ' +
+        'to carry radial and moderate axial loads with low friction; used on shafts of pumps, motors, ' +
+        'fans and gearboxes.',
+    },
+  ];
+
+  /** Description for the Class shown in the dropdown, or null when that class has none. */
+  get classInfo(): ClassInfo | null {
+    const id = this.currentClassId;
+    if (id === null) return null;
+    const cls = this.classList.find(c => c.id === id);
+    if (!cls) return null;
+    const noun = (cls.noun__noun_name || '').trim().toUpperCase();
+    const m1 = (cls.modifier1__modifier_name || '').trim().toUpperCase();
+    return ItemMaster2.CLASS_INFO.find(i => i.noun === noun && i.modifier1 === m1) ?? null;
+  }
+
+  /** image that failed to load; its box is hidden (and the layout falls back) instead of a broken icon */
+  classImageFailed: string | null = null;
+
+  /** Image of the selected Class (shown next to Material Code), or null when it has none / failed to load. */
+  get classImage(): string | null {
+    const src = this.classInfo?.image;
+    return src && src !== this.classImageFailed ? src : null;
+  }
+
+  override ngOnInit(): void {
+    super.ngOnInit();
+    this.loadClasses();
+  }
+
+  private loadClasses(): void {
+    this.classesLoading = true;
+    this.apiService.getAll<ClassOption>('class-dropdown').subscribe({
+      next: rows => {
+        this.classList = rows || [];
+        this.classByKey = new Map(this.classList.map(c =>
+          [this.classKey(c.noun_id, c.modifier1_id, c.modifier2_id, c.modifier3_id), c.id]));
+      },
+      error: err => this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Load Failed'),
+    }).add(() => this.classesLoading = false);
+  }
+
+  private classKey(noun: any, m1: any, m2: any, m3: any): string {
+    return `${noun}|${m1 || 0}|${m2 || 0}|${m3 || 0}`;
+  }
+
+  /** Class shown in the dropdown: the one being applied, else the one matching the Noun/Modifiers on screen. */
+  get currentClassId(): number | null {
+    const f: any = this.formData;
+    if (this.pendingClassId !== null) return this.pendingClassId;
+    if (!f.noun || f.modifier1 == null || f.modifier2 == null || f.modifier3 == null) return null;
+    return this.classByKey.get(this.classKey(f.noun, f.modifier1, f.modifier2, f.modifier3)) ?? null;
+  }
+
+  /** Class picked (or cleared) by the user. */
+  onClassChange(classId: number | null): void {
+    const cls = this.classList.find(c => c.id === classId);
+    if (!cls) {
+      this.clearClassSelection();
+      return;
+    }
+    this.applyClass(cls);
+  }
+
+  /**
+   * Fill Noun and Modifier 1-3 from the Class, then continue exactly like a manual selection:
+   * the Modifier lists are loaded with the same API as the Noun/Modifier dropdowns, and
+   * resetCancadingDropdowns('m3') loads the template and the materials (short description and
+   * attributes follow when a material is selected, as today).
+   */
+  private applyClass(cls: ClassOption): void {
+    const seq = ++this.classSeq;
+    const f: any = this.formData;
+    const m1 = cls.modifier1_id ?? 0, m2 = cls.modifier2_id ?? 0, m3 = cls.modifier3_id ?? 0;
+    this.pendingClassId = cls.id;
+
+    f.noun = cls.noun_id;
+    f.modifier1 = null; f.modifier2 = null; f.modifier3 = null;
+    f.template_id = 0; f.item_code = undefined;
+    this.modifierList1 = []; this.modifierList2 = []; this.modifierList3 = [];
+    this.templateCodeList = []; this.itemCodeList = []; this.itemCodeCount = 0;
+    this.resetAttributes();
+    if (!this.nounList.some(n => n.id === cls.noun_id)) {
+      this.nounList = [...this.nounList, { id: cls.noun_id, noun_name: cls.noun__noun_name } as any];
+    }
+
+    const noun = cls.noun_id as any;
+    forkJoin({
+      l1: this.apiService.getDropdown('cv-dropdown', 'modifier1', { noun }, true),
+      l2: this.apiService.getDropdown('cv-dropdown', 'modifier2', { noun, modifier1: m1 as any }, true),
+      l3: this.apiService.getDropdown('cv-dropdown', 'modifier3', { noun, modifier1: m1 as any, modifier2: m2 as any }, true),
+    }).subscribe({
+      next: ({ l1, l2, l3 }) => {
+        if (seq !== this.classSeq) return;   // another Class was picked meanwhile
+        this.modifierList1 = this.withModifier(l1.map(i => ({ id: i.modifier1_id, modifier_name: i.modifier1__modifier_name })), m1, cls.modifier1__modifier_name);
+        this.modifierList2 = this.withModifier(l2.map(i => ({ id: i.modifier2_id, modifier_name: i.modifier2__modifier_name })), m2, cls.modifier2__modifier_name);
+        this.modifierList3 = this.withModifier(l3.map(i => ({ id: i.modifier3_id, modifier_name: i.modifier3__modifier_name })), m3, cls.modifier3__modifier_name);
+        f.modifier1 = m1; f.modifier2 = m2; f.modifier3 = m3;
+        this.pendingClassId = null;
+        this.resetCancadingDropdowns('m3');   // template + materials, same as choosing Modifier 3 by hand
+      },
+      error: err => {
+        if (seq !== this.classSeq) return;
+        this.pendingClassId = null;
+        this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Load Failed');
+      },
+    });
+  }
+
+  /** The Class's modifier must be in its list: "--" (id 0) for an empty level, else its own entry. */
+  private withModifier(list: any[], id: number, name: string | null): any[] {
+    if (list.some(m => m.id === id)) return list;
+    const entry = { id, modifier_name: id === 0 ? this.modiferNoneString : (name || '') };
+    return id === 0 ? [entry, ...list] : [...list, entry];
+  }
+
+  /** Class cleared: clear Noun, Modifiers and material, like starting over. */
+  private clearClassSelection(): void {
+    ++this.classSeq;
+    this.pendingClassId = null;
+    const f: any = this.formData;
+    f.noun = null; f.modifier1 = null; f.modifier2 = null; f.modifier3 = null;
+    f.template_id = 0; f.item_code = undefined;
+    this.modifierList1 = []; this.modifierList2 = []; this.modifierList3 = [];
+    this.templateCodeList = []; this.itemCodeList = []; this.itemCodeCount = 0;
+    this.resetAttributes();
+  }
 
   // ---------- part number verification state ----------
   /** keyed by manufacturer row uuid */

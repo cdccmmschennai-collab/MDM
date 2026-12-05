@@ -12,6 +12,17 @@
       </div>
       <button class="btn btn-primary w-100">Login</button>      
     </form>
+    <!-- Sign in with Microsoft: shown only when the server has MS_CLIENT_ID set -->
+    <ng-container *ngIf="msConfig">
+      <div class="ms-or"><span>or</span></div>
+      <button type="button" class="btn ms-btn w-100" (click)="loginWithMicrosoft()" [disabled]="msBusy">
+        <svg class="ms-logo" viewBox="0 0 21 21" aria-hidden="true">
+          <rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/>
+          <rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/>
+        </svg>
+        {{ msBusy ? 'Signing in…' : 'Sign in with Microsoft' }}
+      </button>
+    </ng-container>
       <div *ngIf="error" style="color:red;">{{ error }}</div>
   </div>
 </div>

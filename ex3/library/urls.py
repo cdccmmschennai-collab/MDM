@@ -1,7 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import MpnConfirmAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
-from .views import ItemMasterAttachmentAPIView
+from .views import ClassDropdownAPIView, ItemMasterAttachmentAPIView
 from .views import AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClearUploadFilesView, DataSourceMasterViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, MaterialGroupViewSet, ModifierMasterViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomViewSet ,AttributeValuesUnitsViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
 
 router = DefaultRouter()
@@ -41,6 +41,7 @@ urlpatterns = [
     path('mpn-verify/', MpnVerifyAPIView.as_view()),
     path('mpn-verify/history/', MpnVerifyHistoryAPIView.as_view()),
     path('mpn-verify/confirm/', MpnConfirmAPIView.as_view()),
+    path('class-dropdown/', ClassDropdownAPIView.as_view()),
     path('item-master-attachments/', ItemMasterAttachmentAPIView.as_view()),
     path('item-master-attachments/<int:pk>/', ItemMasterAttachmentAPIView.as_view()),
     path('item-master-attachments/<int:pk>/download/', ItemMasterAttachmentAPIView.as_view(), {'download': True}),

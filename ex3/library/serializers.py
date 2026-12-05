@@ -113,12 +113,26 @@ class ManufacturerDetailsSerializer(serializers.ModelSerializer):
             'id',
             'manufacturer_code',    
             'manufacturer_name',        
+            'website',
+            'product_search_url',
             'created_date',
             'modified_date',
             'created_by',
             'modified_by',
         ]
         read_only_fields = ['id', 'created_date', 'modified_date','created_by', 'modified_by']
+
+    def validate_product_search_url(self, value):
+        value = (value or '').strip()
+        if value and (not value.lower().startswith(('http://', 'https://')) or '{mpn}' not in value):
+            raise serializers.ValidationError('Use a full http(s) address with {mpn} where the part number goes.')
+        return value
+
+    def validate_website(self, value):
+        # stored as a bare domain: "https://www.skf.com/group" -> "skf.com"
+        value = (value or '').strip().lower()
+        value = re.sub(r'^https?://', '', value).split('/')[0]
+        return re.sub(r'^www\.', '', value)
 
 class ManufacturerProfileSerializer(serializers.ModelSerializer):
     class Meta:
