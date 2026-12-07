@@ -58,6 +58,32 @@ $topbar-h: 52px;
   margin-left: auto;
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+
+// full screen toggle "<>" (left of the profile icon)
+.fullscreen-toggle {
+  height: 2.25rem;
+  min-width: 2.25rem;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  color: #fff;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+
+  &:hover { background: $navy-hover; }
+  &:focus-visible { outline: 2px solid $orange; outline-offset: 1px; }
+  &.on { color: $orange; border-color: $orange; }
 }
 
 // ---------- main menus ----------
@@ -147,6 +173,75 @@ $topbar-h: 52px;
       border-left-color: $orange;
     }
   }
+}
+
+// ---------- open page tabs (under the top bar) ----------
+.page-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 6px 12px 0;
+  background: #e9edf2;
+  border-bottom: 1px solid #d5dbe3;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.page-tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 8px 0 14px;
+  background: #f6f8fa;
+  border: 1px solid #d5dbe3;
+  border-bottom: none;
+  border-top: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: #4b5563;
+  font-size: 13px;
+  font-family: Arial, Helvetica, sans-serif;
+  cursor: pointer;
+  user-select: none;
+
+  &:hover { background: #fff; color: $navy; }
+  &:focus-visible { outline: 2px solid $orange; outline-offset: -2px; }
+
+  &.active {
+    background: #fff;
+    color: $navy;
+    font-weight: 600;
+    border-top-color: $orange;
+    margin-bottom: -1px;        // joins the page below
+    height: 33px;
+  }
+}
+
+.page-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-tab-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: #9aa4b2;
+  cursor: pointer;
+
+  i { font-size: 9px; }
+  &:hover, &:focus-visible { background: #e2e6ec; color: #c62828; outline: none; }
 }
 
 // ---------- page content ----------

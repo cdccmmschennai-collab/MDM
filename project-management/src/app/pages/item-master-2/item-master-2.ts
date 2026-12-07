@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, DoCheck, OnDestroy } from '@angular/core';
 import { HttpParams } from '@angular/common/http';
 import { Subscription, catchError, concatMap, forkJoin, from, map, of, takeWhile } from 'rxjs';
 import { ProgressSpinner } from 'primeng/progressspinner';
@@ -11,6 +11,8 @@ type Tone = 'ok' | 'warn' | 'muted' | 'error';
 type TextKey = 'po_text' | 'basic_text' | 'inspection_text' | 'internal_comments';
 
 interface ValidationCheck {
+  /** set for checks whose status is shown live (re-evaluated as the user edits), e.g. 'po_text' */
+  key?: string;
   label: string;
   status: string;
   tone: Tone;
@@ -31,6 +33,18 @@ interface MpnAttribute {
   source_type: string;
   datasource_id: number | null;
   status: 'VERIFIED' | 'NO_VALUE_MATCH' | 'REVIEW';
+}
+
+/** Attributes "Verify" column: result of POST attribute-verify/ for one row (library/services/attribute_verifier.py). */
+interface AttrVerify {
+  /** valid = on the page; invalid = a page was read and the value is not on it (Mismatched);
+   *  unchecked = no readable source / check failed (Need to be verify) */
+  state: 'valid' | 'invalid' | 'unchecked';
+  reason: string;
+  source_url?: string;
+  snippet?: string;
+  /** row signature the result was produced for; an edited row never shows a stale result */
+  forKey: string;
 }
 
 /** One Class (Noun + Modifier 1-3 combination) from GET class-dropdown/ (library/services/class_master.py). */
@@ -60,7 +74,10 @@ interface ClassInfo {
 /** One file of the Attachment tab (GET/POST item-master-attachments/, library/views.py). */
 interface ItemAttachment {
   id: number;
-  ItemMaster: number;
+  /** saved enriched item, when the file was added after Save (null before) */
+  ItemMaster: number | null;
+  /** Material Code the file belongs to */
+  item_code: string | null;
   file_name: string;
   file_type: string;
   file_size: number | null;
@@ -110,7 +127,7 @@ interface MpnResult {
   templateUrl: './item-master-2.html',
   styleUrl: './item-master-2.scss',
 })
-export class ItemMaster2 extends ItemMaster {
+export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   /** Same placeholder list as the backend reports (library/report.py PLACEHOLDER_VALUES). */
   private static readonly PLACEHOLDERS = new Set(['---', 'NA', 'N/A', 'TBD', '.', '0', 'NIL', 'UNKNOWN']);
   readonly TEXT_LIMIT = 4000;
@@ -153,6 +170,12 @@ export class ItemMaster2 extends ItemMaster {
       description: 'Rolling-element bearing that uses hardened steel balls between an inner and outer race ' +
         'to carry radial and moderate axial loads with low friction; used on shafts of pumps, motors, ' +
         'fans and gearboxes.',
+    },
+    {
+      noun: 'BREAKER', modifier1: 'CIRCUIT', title: 'Circuit Breaker', image: 'images/breaker-circuit.jpg',
+      description: 'Automatically operated electrical switch that protects a circuit from overload and ' +
+        'short-circuit current by interrupting the flow; resettable after tripping. Used in distribution ' +
+        'boards, MCCs and control panels.',
     },
   ];
 
@@ -377,6 +400,66 @@ export class ItemMaster2 extends ItemMaster {
     this.resetValidation();
   }
 
+  /**
+   * Selection of the last enrichment record that was loaded (Class / Noun / Modifiers / template / material
+   * and their dropdown lists), so Reset can bring it back even after the user changed the Class or Noun.
+   */
+  private loadedSelection: {
+    noun: any; modifier1: any; modifier2: any; modifier3: any; template_id: any; item_code: any;
+    nounList: any[]; modifierList1: any[]; modifierList2: any[]; modifierList3: any[];
+    templateCodeList: any[]; itemCodeList: any[]; itemCodeCount: number;
+  } | null = null;
+
+  private rememberLoadedSelection(): void {
+    const f: any = this.formData;
+    this.loadedSelection = {
+      noun: f.noun, modifier1: f.modifier1, modifier2: f.modifier2, modifier3: f.modifier3,
+      template_id: f.template_id, item_code: f.item_code,
+      nounList: [...this.nounList], modifierList1: [...this.modifierList1], modifierList2: [...this.modifierList2],
+      modifierList3: [...this.modifierList3], templateCodeList: [...this.templateCodeList],
+      itemCodeList: [...this.itemCodeList], itemCodeCount: this.itemCodeCount,
+    };
+  }
+
+  /**
+   * Reset (always active): works like a page refresh of the current enrichment record, without leaving the
+   * page and without saving. After confirmation every unsaved change is discarded (Class / Noun / Modifier
+   * changes included) and the record is reloaded through the existing load path, so attributes, sources/URLs,
+   * texts and manufacturer rows return to their saved values (or the Item Source values when the item was never
+   * saved). With no record loaded yet, the screen returns to its empty start state.
+   * Attachments are stored on upload and are not affected.
+   */
+  resetEnrichment(): void {
+    this.confirmationService.confirm({
+      header: 'Reset',
+      message: 'Discard all unsaved changes and reload the current record?',
+      acceptLabel: 'Yes',
+      rejectLabel: 'No',
+      accept: () => {
+        const snap = this.loadedSelection;
+        ++this.classSeq;              // ignore Class loads still in flight
+        this.pendingClassId = null;
+        this.clearMpn();
+        this.resetValidation();
+        if (!snap?.item_code) {
+          this.clearClassSelection();   // nothing loaded yet: default (empty) state
+          return;
+        }
+        const f: any = this.formData;
+        f.noun = snap.noun; f.modifier1 = snap.modifier1; f.modifier2 = snap.modifier2; f.modifier3 = snap.modifier3;
+        f.template_id = snap.template_id; f.item_code = snap.item_code;
+        this.nounList = [...snap.nounList];
+        this.modifierList1 = [...snap.modifierList1];
+        this.modifierList2 = [...snap.modifierList2];
+        this.modifierList3 = [...snap.modifierList3];
+        this.templateCodeList = [...snap.templateCodeList];
+        this.itemCodeList = [...snap.itemCodeList];
+        this.itemCodeCount = snap.itemCodeCount;
+        this.onItemCodeChange({ value: snap.item_code });   // existing load path (same as Previous / Next)
+      },
+    });
+  }
+
   onMaterialChange(event: any): void {
     this.clearMpn();
     this.onItemCodeChange(event);
@@ -426,23 +509,38 @@ export class ItemMaster2 extends ItemMaster {
     const missing = attrs.filter(a => a.mandatory && !this.isFilled(a)).length;
     const placeholders = attrs.filter(a => this.isPlaceholder(a)).length;
     const unsourced = attrs.filter(a => this.isFilled(a) && !a.datasource && !(a.dataURL || '').trim()).length;
-    const mfr = this.enrished_manufacturer_reference;
-    const badMfr = mfr.filter(m => this.mfrCheck(m) !== 'Valid').length;
-    const po = (this.enrshed_item_source?.po_text || '').trim();
 
     this.validationChecks = [
-      { label: 'Material selected', ...(this.hasItem ? this.pass() : this.fail('Missing')) },
-      { label: 'Mandatory attributes filled',
-        ...(missing ? this.fail(`${missing} missing`) : this.pass(`${this.mandatoryFilled}/${this.mandatoryTotal}`)) },
+      // count over ALL attributes (mandatory + optional); a missing mandatory value still fails the check
+      { label: 'Attribute filled',
+        ...(missing ? this.fail(`${this.filledTotal}/${attrs.length} (${missing} mandatory missing)`)
+                    : this.pass(`${this.filledTotal}/${attrs.length}`)) },
       { label: 'No placeholder values', ...(placeholders ? this.fail(`${placeholders} found`) : this.pass()) },
       { label: 'Values have a source reference',
         ...(unsourced ? this.warn(`${unsourced} without source`) : this.pass()) },
-      { label: 'PO text present', ...(po ? this.pass() : this.warn('Empty')) },
-      { label: 'Manufacturer reference', ...(mfr.length ? this.pass(`${mfr.length}`) : this.warn('None')) },
-      { label: 'Manufacturer rows valid', ...(badMfr ? this.fail(`${badMfr} to review`) : this.pass()) },
+      { key: 'po_text', label: 'PO text present', ...this.poTextCheck },
     ];
     this.validated = true;
     this.validationOpen = true;   // show the results the user just asked for (Validate / Run checks / Submit to QC)
+  }
+
+  /** Enriched PO text as loaded for the material (saved enriched text, else the Item Source text). */
+  private poTextOriginal = '';
+
+  private normText(text: string | null | undefined): string {
+    return (text || '').replace(/\r\n?/g, '\n').trim();
+  }
+
+  /** PO text: Empty (warn) / Not Edited (unchanged since load) / Edited (changed by the user). Never blocks. */
+  get poTextCheck(): { status: string; tone: Tone } {
+    const po = this.normText(this.enrichedText('po_text'));
+    if (!po) return this.warn('Empty');
+    return po === this.poTextOriginal ? { status: 'Not Edited', tone: 'muted' } : { status: 'Edited', tone: 'ok' };
+  }
+
+  /** A check as displayed: live checks (PO text) follow the user's edits without re-running validation. */
+  checkView(c: ValidationCheck): { status: string; tone: Tone } {
+    return c.key === 'po_text' ? this.poTextCheck : c;
   }
 
   private pass(status = 'Passed') { return { status, tone: 'ok' as Tone }; }
@@ -547,7 +645,7 @@ export class ItemMaster2 extends ItemMaster {
     }
   }
 
-  // ---------- attachments (Attachment tab: one list per item; stored on the saved enriched item) ----------
+  // ---------- attachments (Attachment tab: one list per material; linked to the Material Code, no Save needed) ----------
 
   /** Same rules as the backend (ItemMasterAttachmentAPIView in library/views.py). */
   readonly ATTACH_EXTENSIONS = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.csv',
@@ -556,29 +654,35 @@ export class ItemMaster2 extends ItemMaster {
   readonly ATTACH_MAX_BYTES = 25 * 1024 * 1024;
 
   attachments: ItemAttachment[] = [];
-  /** enriched item id the list belongs to; a list for another item is never shown */
-  private attachmentsFor = 0;
+  /** Material Code the list belongs to; a list for another material is never shown */
+  private attachmentsFor = '';
   attachmentsLoading = false;
   /** files still uploading */
   uploading = 0;
 
-  /** Files can be attached only to a saved enriched item, and only with Edit permission. */
-  get canAttach(): boolean {
-    return this.hasItem && this.enrished_id > 0 && this.perm.edit;
+  /** Material Code of the selected item ('' when none). */
+  private get attachItemCode(): string {
+    return this.hasItem ? String(this.formData.item_code ?? '').trim() : '';
   }
 
-  /** Files of the current item (empty while another item's list would still be showing). */
+  /** Files can be attached as soon as a material is selected (no Save needed), with Edit permission. */
+  get canAttach(): boolean {
+    return !!this.attachItemCode && this.perm.edit;
+  }
+
+  /** Files of the current material (empty while another material's list would still be showing). */
   get itemAttachments(): ItemAttachment[] {
-    return !this.enrished_id || this.attachmentsFor !== this.enrished_id ? [] : this.attachments;
+    const code = this.attachItemCode;
+    return !code || this.attachmentsFor !== code ? [] : this.attachments;
   }
 
   private loadAttachments(): void {
-    const id = this.enrished_id;
+    const id = this.attachItemCode;
     this.attachments = [];
     this.attachmentsFor = id;
     if (!id) return;
     this.attachmentsLoading = true;
-    this.apiService.findSingle<ItemAttachment[]>('item-master-attachments', new HttpParams().set('item_master', id))
+    this.apiService.findSingle<ItemAttachment[]>('item-master-attachments', new HttpParams().set('item_code', id))
       .subscribe({
         next: rows => { if (this.attachmentsFor === id) this.attachments = rows || []; },
         error: err => this.notify.error('Attachments', this.attachError(err, 'Could not load attachments.')),
@@ -611,7 +715,8 @@ export class ItemMaster2 extends ItemMaster {
   /** Check each file, then upload them one by one. */
   private onAttachFiles(files: File[]): void {
     if (!files.length || !this.canAttach) return;
-    const id = this.enrished_id;
+    const id = this.attachItemCode;
+    const enrichedId = this.enrished_id || 0;
 
     const valid = files.filter(f => {
       const ext = f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')).toLowerCase() : '';
@@ -631,7 +736,8 @@ export class ItemMaster2 extends ItemMaster {
     from(valid).pipe(
       concatMap(file => {
         const fd = new FormData();
-        fd.append('item_master', String(id));
+        fd.append('item_code', id);
+        if (enrichedId > 0) fd.append('item_master', String(enrichedId));   // also link the saved enriched item
         fd.append('file', file, file.name);
         return this.apiService.uploadForm<ItemAttachment>('item-master-attachments', fd).pipe(
           map(row => ({ file, row, err: null as any })),
@@ -692,7 +798,168 @@ export class ItemMaster2 extends ItemMaster {
     return err?.error?.error || err?.error?.detail || fallback;
   }
 
+  // ---------- attribute data source ----------
+
+  /** Data sources (Data Source master, matched on name, case ignored) whose rows show the URL input. */
+  private static readonly URL_SOURCES = new Set(['WEB SOURCE', 'THIRD PARTY WEBSITE']);
+
+  /**
+   * URL input of an attribute row: shown only for Web Source / Third Party Website. Hiding it never clears
+   * row.dataURL, so the URL is kept (and saved) and reappears when one of those sources is picked again.
+   */
+  showSourceUrl(row: any): boolean {
+    if (!row?.datasource) return false;
+    const src = this.dataSourceList.find((d: any) => d.id === row.datasource) as any;
+    return !!src && ItemMaster2.URL_SOURCES.has(String(src.dataSource_value || '').trim().toUpperCase());
+  }
+
+  /** attribute rows whose URL section is expanded (> / ⌄ toggle); collapsed by default */
+  private sourceUrlOpen = new WeakSet<object>();
+
+  isSourceUrlOpen(row: any): boolean {
+    return !!row && this.sourceUrlOpen.has(row);
+  }
+
+  toggleSourceUrl(row: any): void {
+    if (!row) return;
+    if (this.sourceUrlOpen.has(row)) this.sourceUrlOpen.delete(row);
+    else this.sourceUrlOpen.add(row);
+  }
+
+  // ---------- attribute Verify column (value checked against the actual source page content) ----------
+
+  /** results by attribute id */
+  attrVerify: Record<number, AttrVerify> = {};
+  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
+  private verifySubs = new Set<Subscription>();
+  /** rows being checked now (attribute id -> signature), never sent twice */
+  private verifyInFlight = new Map<number, string>();
+  /** combined signature of all rows at the last scheduling, to notice any change */
+  private verifyAllSig = '';
+  private static readonly VERIFY_DEBOUNCE_MS = 800;
+
+  /** URL the row is checked against: only the visible one (Web Source / Third Party Website). */
+  private verifyUrl(row: any): string {
+    return this.showSourceUrl(row) ? String(row?.dataURL || '').trim() : '';
+  }
+
+  /** Manufacturer references, including whether their part number is verified (its sources are then used). */
+  private get verifyMfrSig(): string {
+    return this.enrished_manufacturer_reference.map(r => {
+      const st = this.mpnResult(r)?.status;
+      return `${this.mpnKey(r)}:${st === 'VERIFIED' || st === 'PARTIAL' ? st : '-'}`;
+    }).join(';');
+  }
+
+  /** Everything the row's check depends on: material, value, its source URL, the manufacturer references. */
+  private verifySig(row: any, mfrSig: string): string {
+    return [this.formData.item_code, this.valueText(row), row?.value_details?.item_value_abbreviation || '',
+      this.verifyUrl(row), mfrSig].join('\u0001');
+  }
+
+  /** Result for the row's current value / source, or null while it is being (re)checked. */
+  verifyResult(row: any): AttrVerify | null {
+    const r = this.attrVerify[this.attrId(row)];
+    return r && r.forKey === this.verifySig(row, this.verifyMfrSig) ? r : null;
+  }
+
+  verifyTitle(r: AttrVerify): string {
+    return [r.reason, r.source_url, r.snippet ? `“${r.snippet}”` : ''].filter(Boolean).join('\n');
+  }
+
+  /** Any change to a value, a source URL or the manufacturer references schedules a (debounced) re-check. */
+  ngDoCheck(): void {
+    if (!this.hasItem || !this.enrished_attributeForm?.length) return;
+    const mfrSig = this.verifyMfrSig;
+    const sig = this.enrished_attributeForm
+      .map((row: any) => this.isFilled(row) ? `${this.attrId(row)}=${this.verifySig(row, mfrSig)}` : '')
+      .join('\u0002');
+    if (sig === this.verifyAllSig) return;
+    this.verifyAllSig = sig;
+    if (this.verifyTimer) clearTimeout(this.verifyTimer);
+    this.verifyTimer = setTimeout(() => { this.verifyTimer = null; this.runAttrVerify(); },
+      ItemMaster2.VERIFY_DEBOUNCE_MS);
+  }
+
+  ngOnDestroy(): void {
+    this.resetAttrVerify();
+  }
+
+  private resetAttrVerify(): void {
+    if (this.verifyTimer) clearTimeout(this.verifyTimer);
+    this.verifyTimer = null;
+    this.verifySubs.forEach(s => s.unsubscribe());
+    this.verifySubs.clear();
+    this.verifyInFlight.clear();
+    this.attrVerify = {};
+    this.verifyAllSig = '';
+  }
+
+  /** Check the filled rows whose result is missing or out of date. */
+  private runAttrVerify(): void {
+    if (!this.hasItem) return;
+    const mfrSig = this.verifyMfrSig;
+    const sent = this.enrished_attributeForm
+      .filter((row: any) => this.isFilled(row) && !this.verifyResult(row))
+      .map((row: any) => ({ row, id: this.attrId(row), sig: this.verifySig(row, mfrSig) }))
+      .filter(s => this.verifyInFlight.get(s.id) !== s.sig);
+    if (!sent.length) return;
+    sent.forEach(s => this.verifyInFlight.set(s.id, s.sig));
+    const done = () => sent.forEach(s => {
+      if (this.verifyInFlight.get(s.id) === s.sig) this.verifyInFlight.delete(s.id);
+    });
+
+    const payload = {
+      rows: sent.map(s => ({
+        key: s.id,
+        attribute_name: s.row.attribute_details?.attribute_value || '',
+        value: this.valueText(s.row),
+        abbreviation: s.row.value_details?.item_value_abbreviation || '',
+        url: this.verifyUrl(s.row),
+      })),
+      manufacturers: this.enrished_manufacturer_reference
+        .filter(r => this.canVerify(r))
+        .map(r => ({ manufacturer_id: r.manufacturer, mpn: (r.manufacturer_part_number || '').trim() })),
+    };
+    const sub: Subscription = this.apiService.create<any>('attribute-verify', payload).subscribe({
+      next: (res: any) => {
+        done();
+        const byKey = new Map<number, any>((res?.results || []).map((r: any) => [r.key, r]));
+        for (const s of sent) {
+          const r = byKey.get(s.id);
+          this.attrVerify[s.id] = r
+            ? { state: r.valid ? 'valid' : (r.checked ? 'invalid' : 'unchecked'), reason: r.reason || '',
+                source_url: r.source_url || '', snippet: r.snippet || '', forKey: s.sig }
+            : { state: 'unchecked', reason: 'Not checked.', forKey: s.sig };
+        }
+      },
+      error: () => {
+        done();
+        for (const s of sent) {
+          this.attrVerify[s.id] = { state: 'unchecked', reason: 'Verification could not be run. Change the value or source to retry.', forKey: s.sig };
+        }
+      },
+    });
+    this.verifySubs.add(sub);
+    sub.add(() => this.verifySubs.delete(sub));
+  }
+
   // ---------- manufacturer ----------
+
+  /**
+   * The Material Code column is not shown on this page, so a row's material number is always the selected
+   * Material Code (the base class requires them to match before a row or the item can be saved).
+   */
+  override addManufacturerReference(): void {
+    super.addManufacturerReference();
+    const added = this.enrished_manufacturer_reference[this.enrished_manufacturer_reference.length - 1];
+    if (added) added.material_number = this.formData.item_code ?? null;
+  }
+
+  override onRowSaveManufacture(record: any): void {
+    if (!record.material_number) record.material_number = this.formData.item_code ?? null;
+    super.onRowSaveManufacture(record);
+  }
 
   mfrCheck(record: any): 'Valid' | 'Review' {
     const ok = record.material_number == this.formData.item_code
@@ -706,6 +973,9 @@ export class ItemMaster2 extends ItemMaster {
   /** Base-class hook: enrichment data (attributes + manufacturer rows) has loaded. */
   protected override afterEnrichmentLoaded(): void {
     this.loadAttachments();
+    this.rememberLoadedSelection();   // what Reset reloads
+    this.poTextOriginal = this.normText(this.enrichedText('po_text'));   // baseline for "Edited"
+    this.resetAttrVerify();
     this.clearMpn();
     this.verifyAll(false);
   }

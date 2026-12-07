@@ -1309,7 +1309,7 @@ class ItemMasterAttachmentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ItemMasterAttachments
-        fields = ['id', 'ItemMaster', 'file_name', 'file_type', 'file_size',
+        fields = ['id', 'ItemMaster', 'item_code', 'file_name', 'file_type', 'file_size',
                   'created_date', 'created_by_username']
         read_only_fields = fields
 

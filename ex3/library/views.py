@@ -2486,6 +2486,32 @@ class MpnVerifyAPIView(APIView):
         return Response(data)
 
 
+class AttributeVerifyAPIView(APIView):
+    """
+    POST {rows: [{key, attribute_name, value, abbreviation, url}], manufacturers: [{manufacturer_id, mpn}]}
+    Material Enrichment Update, Attributes "Verify" column: is each value really on its source page
+    (the row's URL, else the item's verified manufacturer part number sources)? Saves nothing.
+    See library/services/attribute_verifier.py.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-master-2', 'item-master']
+    required_action = 'view'
+
+    def post(self, request):
+        from library.services import attribute_verifier
+
+        rows = request.data.get('rows')
+        manufacturers = request.data.get('manufacturers') or []
+        if not isinstance(rows, list) or not isinstance(manufacturers, list):
+            return Response({'error': 'rows and manufacturers must be lists'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            results = attribute_verifier.verify_rows(rows, manufacturers)
+        except Exception:  # noqa: BLE001 - never break the page
+            logger.exception('Attribute verification failed')
+            return Response({'error': 'Verification failed on the server.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'results': results})
+
+
 class MpnVerifyHistoryAPIView(APIView):
     """GET ?manufacturer_id=&mpn= : last verification runs for one manufacturer part number."""
     permission_classes = [PagePermission]
@@ -2567,15 +2593,17 @@ ATTACHMENT_EXTENSIONS = {
 
 class ItemMasterAttachmentAPIView(APIView):
     """
-    Files attached to an enriched item (ItemMaster), shown in the Material Enrichment Update Attachment tab.
+    Files attached to a material (Material Code), shown in the Material Enrichment Update Attachment tab.
+    Linked to the Material Code, so files can be added before (or without) saving the enriched item.
 
-    GET    item-master-attachments/?item_master=<id>     list
-    POST   item-master-attachments/                      multipart: item_master, file
+    GET    item-master-attachments/?item_code=<code>     list (or ?item_master=<id>: its material's files)
+    POST   item-master-attachments/                      multipart: item_code (or item_master), file;
+                                                         item_master is optional and also stored when given
     GET    item-master-attachments/<pk>/download/        the file (always as a download)
     DELETE item-master-attachments/<pk>/                 remove the row and its stored file
 
-    Viewing needs View on the Material Enrichment screens; uploading or deleting needs Edit (the files are
-    part of the enriched item, which is saved with Edit). Nothing else on the item is changed.
+    Viewing needs View on the Material Enrichment screens; uploading or deleting needs Edit.
+    Nothing else on the item is changed.
     """
     permission_classes = [PagePermission]
     page_route = ['item-master-2', 'item-master']
@@ -2589,23 +2617,39 @@ class ItemMasterAttachmentAPIView(APIView):
             if not download:
                 return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
             return self._download(pk)
+        item_code = str(request.GET.get('item_code') or '').strip()
         item_master_id = request.GET.get('item_master')
-        if not str(item_master_id or '').isdigit():
-            return Response({'error': 'item_master is required'}, status=status.HTTP_400_BAD_REQUEST)
-        rows = ItemMasterAttachments.objects.filter(ItemMaster_id=int(item_master_id)).order_by('created_date')
+        if not item_code and str(item_master_id or '').isdigit():
+            item_master = ItemMaster.objects.filter(pk=int(item_master_id)).first()
+            item_code = item_master.item_code_id if item_master else ''
+            if not item_master:
+                return Response([])
+        if not item_code:
+            return Response({'error': 'item_code is required'}, status=status.HTTP_400_BAD_REQUEST)
+        rows = ItemMasterAttachments.objects.filter(item_code_id=item_code).order_by('created_date')
         return Response(ItemMasterAttachmentSerializer(rows, many=True).data)
 
     def post(self, request, pk=None, download=False):
         if pk is not None or download:
             return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+        item_code = str(request.data.get('item_code') or '').strip()
         item_master_id = request.data.get('item_master')
         upload = request.FILES.get('file')
 
-        if not str(item_master_id or '').isdigit():
-            return Response({'error': 'Save the item first, then add attachments.'}, status=status.HTTP_400_BAD_REQUEST)
-        item_master = ItemMaster.objects.filter(pk=int(item_master_id)).first()
-        if not item_master:
-            return Response({'error': 'Enriched item not found. Save the item first.'}, status=status.HTTP_400_BAD_REQUEST)
+        # optional: the saved enriched item, also linked when given
+        item_master = None
+        if str(item_master_id or '').isdigit() and int(item_master_id) > 0:
+            item_master = ItemMaster.objects.filter(pk=int(item_master_id)).first()
+            if not item_master:
+                return Response({'error': 'Enriched item not found.'}, status=status.HTTP_400_BAD_REQUEST)
+            if item_code and item_code != item_master.item_code_id:
+                return Response({'error': 'The enriched item belongs to another material.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            item_code = item_master.item_code_id
+        if not item_code:
+            return Response({'error': 'Select a material first, then add attachments.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not ItemSource.objects.filter(material_code=item_code).exists():
+            return Response({'error': 'Material not found.'}, status=status.HTTP_400_BAD_REQUEST)
         if not upload:
             return Response({'error': 'No file received.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2619,12 +2663,12 @@ class ItemMasterAttachmentAPIView(APIView):
             return Response({'error': 'The file is empty.'}, status=status.HTTP_400_BAD_REQUEST)
         if upload.size > ATTACHMENT_MAX_BYTES:
             return Response({'error': 'File is larger than 25 MB.'}, status=status.HTTP_400_BAD_REQUEST)
-        if ItemMasterAttachments.objects.filter(ItemMaster=item_master).count() >= ATTACHMENT_MAX_PER_ITEM:
+        if ItemMasterAttachments.objects.filter(item_code_id=item_code).count() >= ATTACHMENT_MAX_PER_ITEM:
             return Response({'error': f'An item can have at most {ATTACHMENT_MAX_PER_ITEM} attachments.'},
                             status=status.HTTP_400_BAD_REQUEST)
 
         row = ItemMasterAttachments.objects.create(
-            ItemMaster=item_master, file=upload, file_name=file_name,
+            item_code_id=item_code, ItemMaster=item_master, file=upload, file_name=file_name,
             file_type=ext.lstrip('.'), file_size=upload.size,
             created_by=request.user.id, modified_by=request.user.id,
         )

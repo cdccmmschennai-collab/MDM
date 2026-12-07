@@ -56,6 +56,13 @@ export class KeepAliveRouteStrategy extends BaseRouteReuseStrategy {
 
   // shouldReuseRoute: inherited default (reuse only when the route config is the same).
 
+  /** Destroys one kept page (its header tab was closed), so opening it again starts fresh. */
+  forget(path: string): void {
+    const key = (path || '').replace(/^\/+|\/+$/g, '');
+    this.destroyHandle(this.stored.get(key));
+    this.stored.delete(key);
+  }
+
   /** Destroys every kept page. Call when the session ends. */
   clear(): void {
     this.stored.forEach(handle => this.destroyHandle(handle));

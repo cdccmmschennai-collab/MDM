@@ -145,6 +145,8 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 }
 
 .im2-muted { color: $muted; font-size: 12px; }
+// Attributes header: "X of Y filled" count in orange (same size / position as before)
+.im2-muted.im2-fill-count { color: $orange; }
 .im2-pad { margin: 4px 0; }
 
 .im2-error {
@@ -333,11 +335,12 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   padding: 0 8px;
 }
 
-// ---------- merged Data Source / URL cell: source dropdown and URL side by side ----------
+// ---------- merged Data Source / URL cell: source dropdown, URL expands below it (Web Source / Third Party Website) ----------
 .im2-source {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -345,10 +348,67 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: 1;
   min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid $border;
+  border-radius: 6px;
+  background: $bg;
+  transform-origin: top;
+  animation: im2-source-expand 0.16s ease-out;
 
   .im2-cell-input { flex: 1; min-width: 0; }
+}
+
+// Attributes "Verify" column: ✓ (value found in the source content) / ✕ (not found)
+.im2-verify-col { text-align: center; }
+.im2-center-col { text-align: center; }
+
+// Web Validation labels reuse the Enrichment Status badge (.im2-badge tone-ok / tone-error); hover shows the reason
+.im2-verify-badge { cursor: help; }
+
+// "checking" spinner
+.im2-verify {
+  display: inline-block;
+  line-height: 1;
+  cursor: help;
+
+  &.muted { color: $muted; font-size: 13px; font-weight: 400; }
+}
+
+// source dropdown with the > / ⌄ URL toggle beside it
+.im2-source-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.im2-source-toggle {
+  flex: none;
+  width: 24px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid $border;
+  border-radius: 6px;
+  background: $card;
+  color: $muted;
+  cursor: pointer;
+
+  i { font-size: 11px; }
+  &:hover { color: $navy; background: $grey-soft; }
+  &:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+}
+
+@keyframes im2-source-expand {
+  from { opacity: 0; transform: scaleY(0.6); }
+  to   { opacity: 1; transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .im2-source-url { animation: none; }
 }
 
 
@@ -453,12 +513,19 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 
   .im2-cell-select.p-select { height: 28px; }
   // fixed share of the cell so the dropdown and URL line up on every row
-  .im2-source .im2-source-select.p-select { flex: 0 0 45%; width: 45%; min-width: 0; }
+  .im2-source .im2-source-select.p-select { flex: 1 1 auto; width: auto; min-width: 0; }
   .im2-source .im2-source-select .p-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .im2-cell-select .p-select-label { line-height: 26px; padding: 0 8px; }
 
   .p-autocomplete { width: 100%; }
   .p-autocomplete-input { height: 28px; font-size: 12.5px; padding: 0 8px; width: 100%; }
+
+  // Attributes table: every header on one line (widths in the template leave room; ellipsis only as a fallback)
+  .im2-attr-table .p-datatable-thead > tr > th {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   .im2-table .p-datatable-thead > tr > th {
     background: #f8f9fb;

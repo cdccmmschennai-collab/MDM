@@ -28,12 +28,13 @@
       <button type="button" class="im2-btn" (click)="nextItem()" [disabled]="!canNext">
         Next <i class="pi pi-chevron-right"></i>
       </button>
+      <!-- Reset: always active; reloads the current enrichment record (nothing is saved) -->
+      <button type="button" class="im2-btn" (click)="resetEnrichment()"
+        title="Discard unsaved changes and reload the current record">
+        <i class="pi pi-refresh"></i> Reset
+      </button>
       <button appCan="create,edit" type="button" class="im2-btn" (click)="saveDraft()" [disabled]="!hasItem">
         <i class="pi pi-save"></i> Save Draft
-      </button>
-      
-      <button type="button" class="im2-btn im2-btn-outline" (click)="validate()" [disabled]="!hasItem">
-        <i class="pi pi-check-circle"></i> Validate
       </button>
       <button appCan="create,edit" type="button" class="im2-btn im2-btn-primary" (click)="submitToQC()" [disabled]="!hasItem">
         <i class="pi pi-send"></i> Submit to QC
@@ -73,39 +74,28 @@
             [virtualScroll]="true" [virtualScrollItemSize]="32" (onChange)="onMaterialChange($event)"
             appendTo="body"></p-select>
         </div>
-        <!-- Class info (only for classes with an entry): short description, shown automatically. -->
-        <div class="im2-class-info" *ngIf="classInfo as info">
-          <div class="im2-class-desc">
-            <strong>{{ info.title }}</strong>
-            <span>{{ info.description }}</span>
-          </div>
-        </div>
       </div>
 
     <div class="im2-card im2-attributes">
       <div class="im2-card-head">
         <h2>Attributes</h2>
-        <span class="im2-muted">{{ filledTotal }} of {{ enrished_attributeForm.length }} filled</span>
-      </div>
-
-      <div class="im2-progress">
-        <div class="im2-progress-label">
-          <span>Mandatory completion <b>{{ mandatoryFilled }}/{{ mandatoryTotal }}</b></span>
-          <span>{{ progressPct }}% · {{ enrished_attributeForm.length }} attributes</span>
-        </div>
-        <div class="im2-progress-track"><div class="im2-progress-bar" [style.width.%]="progressPct"></div></div>
+        <span class="im2-muted im2-fill-count">{{ mandatoryFilled }} of {{ mandatoryTotal }} filled</span>
       </div>
 
       <p-table #enrichedAttributeTable [value]="enrished_attributeForm" dataKey="sequence_number"
-        [scrollable]="true" styleClass="im2-table"
-        [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '640px' }">
+        [scrollable]="true" styleClass="im2-table im2-attr-table"
+        [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '960px' }">
+        <!-- widths: fixed px for the short columns, the rest shared 20 / 20 / 26 so every header fits on one line
+             (min-width = fixed px / remaining share: 324 / 0.34 ≈ 960; narrower screens scroll sideways) -->
         <ng-template pTemplate="header">
           <tr>
-            <th style="width:48px">Seq</th>
-            <th style="width:24%">Attribute</th>
-            <th style="width:24%">Value</th>
-            <th style="width:36%">Data Source / URL</th>
-            <th style="width:96px">Status</th>
+            <th style="width:52px">Seq</th>
+            <th style="width:20%">Attribute</th>
+            <th style="width:20%">Value</th>
+            <th style="width:26%">Data Source / URL</th>
+            <th style="width:140px" class="im2-center-col">Enrichment Status</th>
+            <th style="width:132px" class="im2-verify-col"
+              title="Is the value on its source page? (the row's URL, else the verified manufacturer part number sources)">Web Validation</th>
           </tr>
         </ng-template>
 
@@ -139,15 +129,22 @@
                 </ng-template>
               </p-cellEditor>
             </td>
-            <!-- Data Source / URL: source (row.datasource) and URL (row.dataURL) side by side in one column,
-                 on every row. Both stay separate properties, so the save payload, reports and validation
-                 are unchanged. -->
+            <!-- Data Source / URL: source (row.datasource); for Web Source / Third Party Website (showSourceUrl)
+                 a > toggle next to it expands the URL (row.dataURL) below. Hiding it keeps row.dataURL,
+                 so the save payload, reports and validation are unchanged. -->
             <td>
               <div class="im2-source">
-                <p-select [options]="dataSourceList" [ngModelOptions]="{standalone: true}" [(ngModel)]="row.datasource"
-                  optionLabel="dataSource_value" optionValue="id" placeholder="Select source" [showClear]="true"
-                  appendTo="body" styleClass="im2-cell-select im2-source-select"></p-select>
-                <div class="im2-source-url">
+                <div class="im2-source-row">
+                  <p-select [options]="dataSourceList" [ngModelOptions]="{standalone: true}" [(ngModel)]="row.datasource"
+                    optionLabel="dataSource_value" optionValue="id" placeholder="Select source" [showClear]="true"
+                    appendTo="body" styleClass="im2-cell-select im2-source-select"></p-select>
+                  <button type="button" class="im2-source-toggle" *ngIf="showSourceUrl(row)"
+                    (click)="toggleSourceUrl(row)" [attr.aria-expanded]="isSourceUrlOpen(row)"
+                    [title]="isSourceUrlOpen(row) ? 'Hide URL' : 'Show URL'">
+                    <i class="pi" [ngClass]="isSourceUrlOpen(row) ? 'pi-chevron-down' : 'pi-chevron-right'"></i>
+                  </button>
+                </div>
+                <div class="im2-source-url" *ngIf="showSourceUrl(row) && isSourceUrlOpen(row)">
                   <input type="text" pInputText class="im2-cell-input" [(ngModel)]="row.dataURL"
                     [ngModelOptions]="{standalone: true}" maxlength="2000" placeholder="https://…"
                     [title]="row.dataURL || ''" />
@@ -158,14 +155,30 @@
                 </div>
               </div>
             </td>
-            <td>
+            <td class="im2-center-col">
               <span class="im2-badge" [ngClass]="'tone-' + attrStatus(row).tone">{{ attrStatus(row).label }}</span>
+            </td>
+            <!-- Web Validation: VERIFY (value found in the actual source content) / Mismatched (page read, value not on it) /
+                 Need to be verify (no readable source); blank when the row has no value.
+                 Re-checked automatically when the value, the source URL or the manufacturer references change. -->
+            <td class="im2-verify-col">
+              <ng-container *ngIf="isFilled(row)">
+                <ng-container *ngIf="verifyResult(row) as v; else verifying">
+                  <!-- same badge as Enrichment Status: green (tone-ok) / red (tone-error) -->
+                  <span *ngIf="v.state === 'valid'" class="im2-badge tone-ok im2-verify-badge" [title]="verifyTitle(v)">VERIFY</span>
+                  <span *ngIf="v.state === 'invalid'" class="im2-badge tone-error im2-verify-badge" [title]="verifyTitle(v)">Mismatched</span>
+                  <span *ngIf="v.state === 'unchecked'" class="im2-badge tone-warn im2-verify-badge" [title]="verifyTitle(v)">Need to be verify</span>
+                </ng-container>
+                <ng-template #verifying>
+                  <i class="pi pi-spin pi-spinner im2-verify muted" role="img" aria-label="Checking" title="Checking the source…"></i>
+                </ng-template>
+              </ng-container>
             </td>
           </tr>
         </ng-template>
 
         <ng-template pTemplate="emptymessage">
-          <tr><td colspan="5" class="im2-empty">Select a Material Code to load its attributes.</td></tr>
+          <tr><td colspan="6" class="im2-empty">Select a Material Code to load its attributes.</td></tr>
         </ng-template>
       </p-table>
     </div>
@@ -216,12 +229,16 @@
 
             </p-tabpanel>
 
-            <!-- Attachment tab: files of the enriched item (PDF, Word, Excel/CSV, images; 25 MB each).
-                 Stored on the saved enriched item, so uploads are immediate (no Save needed). -->
+            <!-- Attachment tab: files of the material (PDF, Word, Excel/CSV, images; 25 MB each).
+                 Linked to the Material Code, so uploads work as soon as a material is selected (no Save needed). -->
             <p-tabpanel value="attachments">
               <div class="at-section">
                 <div class="at-head">
                   <label>Attachment <span class="im2-muted" *ngIf="itemAttachments.length">({{ itemAttachments.length }})</span></label>
+                  <button type="button" class="im2-btn im2-btn-primary" (click)="fileInput.click()"
+                    [disabled]="!canAttach || uploading > 0" title="Add one or more files">
+                    <i class="pi pi-plus"></i> Add Attachment
+                  </button>
                 </div>
 
                 <!-- Upload area: click to browse or drag files onto it. Disabled (with the reason) until uploads are possible. -->
@@ -241,7 +258,7 @@
                   </ng-container>
                   <ng-template #dropDisabled>
                     <span class="at-drop-title">
-                      {{ !hasItem ? 'Select a material first' : !enrished_id ? 'Save the item first to add attachments' : 'Edit permission is needed to upload' }}
+                      {{ !hasItem ? 'Select a material first' : 'Edit permission is needed to upload' }}
                     </span>
                   </ng-template>
                 </div>
@@ -264,7 +281,7 @@
                   </li>
                 </ul>
                 <ng-template #noAttachments>
-                  <p class="at-empty" *ngIf="hasItem && enrished_id">{{ attachmentsLoading ? 'Loading…' : 'No attachments yet.' }}</p>
+                  <p class="at-empty" *ngIf="hasItem">{{ attachmentsLoading ? 'Loading…' : 'No attachments yet.' }}</p>
                 </ng-template>
               </div>
             </p-tabpanel>
@@ -315,11 +332,11 @@
             <ul class="im2-checks" *ngIf="validated; else notValidated">
               <li *ngFor="let c of validationChecks">
                 <span>{{ c.label }}</span>
-                <span class="im2-badge" [ngClass]="'tone-' + c.tone">{{ c.status }}</span>
+                <span class="im2-badge" [ngClass]="'tone-' + checkView(c).tone">{{ checkView(c).status }}</span>
               </li>
             </ul>
             <ng-template #notValidated>
-              <p class="im2-muted im2-pad">Click <b>Validate</b> to check this material.</p>
+              <p class="im2-muted im2-pad">Click <b>Run checks</b> to check this material.</p>
             </ng-template>
           </div>
         </div>
@@ -441,11 +458,10 @@
     </div>
 
     <p-table #enrichedManfuactureTable [value]="enrished_manufacturer_reference" dataKey="uuid" editMode="row"
-      [scrollable]="true" styleClass="im2-table im2-mfr-table" [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '1880px' }">
+      [scrollable]="true" styleClass="im2-table im2-mfr-table" [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '1680px' }">
       <ng-template pTemplate="header">
         <tr>
           <th style="width:130px">HERS Number</th>
-          <th style="width:130px">Material Code</th>
           <th style="width:130px">Manufacturer Number</th>
           <th style="width:240px">Manufacturer Part Number</th>
           <th style="width:150px">OEM Part Number</th>
@@ -455,7 +471,6 @@
           <th style="width:110px">Position Number</th>
           <th style="width:120px">Tag Number</th>
           <th style="width:120px">Assembly Number</th>
-          <th style="width:70px">Status</th>
           <th style="width:80px">Check</th>
           <th style="width:110px">Actions</th>
         </tr>
@@ -469,15 +484,6 @@
                   [ngModelOptions]="{standalone: true}" />
               </ng-template>
               <ng-template pTemplate="output">{{ record.hers_number }}</ng-template>
-            </p-cellEditor>
-          </td>
-          <td>
-            <p-cellEditor>
-              <ng-template pTemplate="input">
-                <input pInputText class="im2-cell-input" [(ngModel)]="record.material_number" maxlength="18"
-                  [ngModelOptions]="{standalone: true}" />
-              </ng-template>
-              <ng-template pTemplate="output">{{ record.material_number }}</ng-template>
             </p-cellEditor>
           </td>
           <td>
@@ -599,15 +605,6 @@
               <ng-template pTemplate="output">{{ record.assembly_number }}</ng-template>
             </p-cellEditor>
           </td>
-          <td [title]="record.material_status || ''">
-            <p-cellEditor>
-              <ng-template pTemplate="input">
-                <input pInputText class="im2-cell-input" [(ngModel)]="record.material_status" maxlength="2"
-                  [ngModelOptions]="{standalone: true}" />
-              </ng-template>
-              <ng-template pTemplate="output">{{ record.material_status }}</ng-template>
-            </p-cellEditor>
-          </td>
           <td>
             <span class="im2-badge" [ngClass]="mfrCheck(record) === 'Valid' ? 'tone-ok' : 'tone-warn'">{{ mfrCheck(record) }}</span>
           </td>
@@ -624,7 +621,7 @@
         </tr>
       </ng-template>
       <ng-template pTemplate="emptymessage">
-        <tr><td colspan="14" class="im2-empty">No manufacturer references.</td></tr>
+        <tr><td colspan="12" class="im2-empty">No manufacturer references.</td></tr>
       </ng-template>
     </p-table>
   </div>

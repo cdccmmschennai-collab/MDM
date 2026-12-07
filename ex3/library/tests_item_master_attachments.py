@@ -22,7 +22,11 @@ class AttachmentUploadValidationTests(SimpleTestCase):
         im = mock.patch('library.views.ItemMaster.objects')
         self.item_master = im.start()
         self.addCleanup(im.stop)
-        self.item_master.filter.return_value.first.return_value = SimpleNamespace(pk=7)
+        self.item_master.filter.return_value.first.return_value = SimpleNamespace(pk=7, item_code_id='M100')
+        src = mock.patch('library.views.ItemSource.objects')
+        self.item_source = src.start()
+        self.addCleanup(src.stop)
+        self.item_source.filter.return_value.exists.return_value = True
         att = mock.patch('library.views.ItemMasterAttachments.objects')
         self.attachments = att.start()
         self.addCleanup(att.stop)
@@ -34,18 +38,47 @@ class AttachmentUploadValidationTests(SimpleTestCase):
         return self.view(request)
 
     def upload(self, name='spec.pdf', content=b'%PDF-1.4 test', **extra):
-        data = {'item_master': '7', 'file': SimpleUploadedFile(name, content)}
+        data = {'item_code': 'M100', 'file': SimpleUploadedFile(name, content)}
         data.update(extra)
         return self.post(data)
 
-    def test_rejects_unsaved_item(self):
-        r = self.upload(item_master='')
+    def test_rejects_without_material(self):
+        r = self.upload(item_code='')
         self.assertEqual(r.status_code, 400)
-        self.assertIn('Save the item first', r.data['error'])
+        self.assertIn('Select a material first', r.data['error'])
+
+    def test_rejects_unknown_material(self):
+        self.item_source.filter.return_value.exists.return_value = False
+        self.assertEqual(self.upload().status_code, 400)
 
     def test_rejects_unknown_item(self):
         self.item_master.filter.return_value.first.return_value = None
-        self.assertEqual(self.upload().status_code, 400)
+        self.assertEqual(self.upload(item_master='7').status_code, 400)
+
+    def test_rejects_item_of_another_material(self):
+        r = self.upload(item_master='7', item_code='OTHER')
+        self.assertEqual(r.status_code, 400)
+
+    def _created(self):
+        self.attachments.create.return_value = SimpleNamespace(id=3)
+        ser = mock.patch('library.views.ItemMasterAttachmentSerializer')
+        ser.start().return_value.data = {'id': 3}
+        self.addCleanup(ser.stop)
+
+    def test_accepts_unsaved_item(self):
+        """No enriched item yet: the file is linked to the Material Code only."""
+        self._created()
+        self.assertEqual(self.upload().status_code, 201)
+        kwargs = self.attachments.create.call_args.kwargs
+        self.assertEqual(kwargs['item_code_id'], 'M100')
+        self.assertIsNone(kwargs['ItemMaster'])
+
+    def test_links_saved_item_too(self):
+        self._created()
+        self.assertEqual(self.upload(item_master='7').status_code, 201)
+        kwargs = self.attachments.create.call_args.kwargs
+        self.assertEqual(kwargs['item_code_id'], 'M100')
+        self.assertEqual(kwargs['ItemMaster'].pk, 7)
 
     def test_rejects_disallowed_types(self):
         for name in ['run.exe', 'page.html', 'script.js', 'noextension']:
@@ -93,7 +126,7 @@ class AttachmentRoutingTests(SimpleTestCase):
         force_authenticate(request, user=admin())
         return self.view(request, **kwargs)
 
-    def test_list_requires_item_master(self):
+    def test_list_requires_item_code(self):
         self.assertEqual(self.call('get', URL).status_code, 400)
 
     def test_detail_get_is_not_a_download(self):

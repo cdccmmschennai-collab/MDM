@@ -645,14 +645,18 @@ def _evaluate(cand, page, pattern, manufacturer_name, origin, website=''):
     }
 
 
-def _check_sources(ai, grounding, mpn, manufacturer_name, site=None):
+def _check_sources(ai, grounding, mpn, manufacturer_name, site=None, class_name=''):
     """
     Open candidate pages and record what was actually found on each:
       1. Gemini's links, plain HTTP (fast, in parallel).
       2. Headless browser, if installed: the manufacturer's own product search page (Manufacturer Details
          "product search URL"), following only result links that show the part number; then Gemini's links
-         that plain HTTP could not confirm (pages built by JavaScript); then a plain web search for the part
-         number. Stops once an official source confirms the part.
+         that plain HTTP could not confirm (pages built by JavaScript); then web search in strict priority
+         (_search_tiers): 1. Part number + Manufacturer, 2. Part number + Class, 3. Part number only.
+         A tier is searched only when the ones before it found no valid result; everything stops at the first
+         valid result (an official manufacturer page, or enough distributor sites: official_confirmed).
+    Every page is tagged with the search tier that found it ('search_tier': 1-3; the manufacturer's own site
+    and AI links are tier 1).
     site: {'website': 'skf.com', 'search_url': 'https://…?q={mpn}'} or None.
     """
     from library.services import web_reader
@@ -662,7 +666,8 @@ def _check_sources(ai, grounding, mpn, manufacturer_name, site=None):
     pattern = mpn_pattern(mpn)
     checked, texts = [], {}
 
-    def add(entry, text):
+    def add(entry, text, tier=1):
+        entry.setdefault('search_tier', tier)
         checked.append(entry)
         texts[entry['url']] = text
         texts[entry['requested_url']] = text
@@ -728,12 +733,14 @@ def _check_sources(ai, grounding, mpn, manufacturer_name, site=None):
                 if entry['passed'] or (page['text'] and not old['passed']):
                     checked.remove(old)          # the browser's reading replaces the plain HTTP one
                     add(entry, page['text'])
-            # 2. then web search, led by Gemini's identification of the part
+            # 2. then web search in strict priority: Part number + Manufacturer, + Class, alone (_search_tiers)
             if web_reader.search_enabled():
                 seen = set()
-                for query in _search_queries(ai, mpn, manufacturer_name, website):
+                tier_queries = [(t, q) for t, qs in _search_tiers(ai, mpn, manufacturer_name, website, class_name)
+                                for q in qs]
+                for tier, query in tier_queries:
                     if opened >= BROWSER_MAX_PAGES or official_confirmed():
-                        break
+                        break      # a valid result was found: lower-priority tiers are not searched
                     for result in browser.search(query, max_results=10):
                         if opened >= BROWSER_MAX_PAGES or official_confirmed():
                             break
@@ -751,36 +758,55 @@ def _check_sources(ai, grounding, mpn, manufacturer_name, site=None):
                         if any(_same_url(c['url'], page['final_url']) for c in checked):
                             continue
                         cand = {'url': page['final_url'], 'title': result.get('title', '')}
-                        add(_evaluate(cand, page, pattern, manufacturer_name, 'search', website), page['text'])
+                        add(_evaluate(cand, page, pattern, manufacturer_name, 'search', website), page['text'], tier)
     except Exception as exc:  # noqa: BLE001 - browser problems must not break verification
         logger.warning('Headless browser unavailable: %s', exc)
     return checked, texts
 
 
-def _search_queries(ai, mpn, manufacturer_name, website=''):
+SEARCH_TIERS = {1: 'Part number + Manufacturer', 2: 'Part number + Class', 3: 'Part number only'}
+
+
+def _search_tiers(ai, mpn, manufacturer_name, website='', class_name=''):
     """
-    Web search queries, best first:
-      0. the part number on the manufacturer's own website (site:skf.com "62062ZC3"), when known;
-      1. Gemini's identification of the part (e.g. "SKF 6206-2Z/C3 Deep groove ball bearing"),
-         which carries the manufacturer's own spelling of the number even when it is stored as "62062ZC3";
-      2. manufacturer name + the part number as stored;
-      3. the part number as stored, alone.
-    Gemini text is only used as search words: pages still pass only if they show the exact part number.
+    Web search in strict priority order: [(tier, [queries])]. The next tier is searched only when the
+    previous one found no valid result (see _check_sources), and searching stops at the first valid result.
+      1. Part number + Manufacturer: on the manufacturer's own website first (site:skf.com "62062ZC3"),
+         then the AI identification of the part (e.g. "SKF 6206-2Z/C3 Deep groove ball bearing", when an AI
+         is used), then manufacturer name + part number;
+      2. Part number + Class (e.g. "A9F54220" BREAKER CIRCUIT);
+      3. Part number only.
+    Search words never decide anything: a page is valid only if it shows the exact part number and the
+    manufacturer (_evaluate), so similar or approximate part numbers are never accepted.
     """
     def clean(text):
         return re.sub(r'[\s"]+', ' ', str(text or '')).strip()[:120]
 
-    queries = []
+    part = clean(mpn)
+    tier1 = []
     if website:
-        queries.append(f'site:{clean(website)} "{clean(mpn)}"')
+        tier1.append(f'site:{clean(website)} "{part}"')
     product = clean((ai or {}).get('product_name')) if isinstance(ai, dict) else ''
     if product and (ai or {}).get('exists') is not False:
-        queries.append(product)
+        tier1.append(product)
     mfr = clean(manufacturer_name)
     if mfr:
-        queries.append(f'{mfr} "{clean(mpn)}"')
-    queries.append(f'"{clean(mpn)}"')
-    return list(dict.fromkeys(q for q in queries if q.strip('" ')))
+        tier1.append(f'{mfr} "{part}"')
+    tier2 = [f'"{part}" {clean(class_name)}'] if clean(class_name) else []
+    tier3 = [f'"{part}"']
+
+    tiers, seen = [], set()
+    for tier, queries in ((1, tier1), (2, tier2), (3, tier3)):
+        queries = [q for q in dict.fromkeys(queries) if q.strip('" ') and q not in seen]
+        seen.update(queries)
+        if queries:
+            tiers.append((tier, queries))
+    return tiers
+
+
+def _search_queries(ai, mpn, manufacturer_name, website='', class_name=''):
+    """All search queries in priority order (flat list of _search_tiers)."""
+    return [q for _, queries in _search_tiers(ai, mpn, manufacturer_name, website, class_name) for q in queries]
 
 
 def _find_checked(checked, url):
@@ -867,15 +893,24 @@ def _context(manufacturer, mpn, item_code, template):
             template.attributes.filter(mandatory=True).select_related('attribute')
             .order_by('sequence_number').values_list('attribute__attribute_value', flat=True)
         )
+    from library.services.class_master import build_class_name
+
+    noun = template.noun.noun_name if template and template.noun_id else ''
+    mods = [template.modifier1.modifier_name if template and template.modifier1_id else '',
+            template.modifier2.modifier_name if template and template.modifier2_id else '',
+            template.modifier3.modifier_name if template and template.modifier3_id else '']
     return {
         'manufacturer_name': manufacturer.manufacturer_name,
         'manufacturer_code': manufacturer.manufacturer_code,
+        'website': getattr(manufacturer, 'website', '') or '',
         'mpn': mpn,
         'short_desc': item.short_desc if item else '',
-        'noun': template.noun.noun_name if template and template.noun_id else '',
-        'modifier1': template.modifier1.modifier_name if template and template.modifier1_id else '',
-        'modifier2': template.modifier2.modifier_name if template and template.modifier2_id else '',
-        'modifier3': template.modifier3.modifier_name if template and template.modifier3_id else '',
+        'noun': noun,
+        'modifier1': mods[0],
+        'modifier2': mods[1],
+        'modifier3': mods[2],
+        # Class = Noun + Modifier 1-3 (same name as the Class dropdown), used by search priority 2
+        'class_name': build_class_name(noun, *mods) if noun else '',
         'mandatory_attributes': mandatory,
     }
 
@@ -960,7 +995,8 @@ def verify(manufacturer, mpn, item_code=None, template=None, force=False, user_i
         checked, texts = _claude_evidence(mpn, manufacturer.manufacturer_name, site['website'],
                                           claude_pages, grounding)
     else:
-        checked, texts = _check_sources(ai, grounding, mpn, manufacturer.manufacturer_name, site)
+        checked, texts = _check_sources(ai, grounding, mpn, manufacturer.manufacturer_name, site,
+                                        class_name=ctx.get('class_name', ''))
     if ollama_enabled():
         ai = _ollama_read(ctx, checked, texts, history, record)
     specs = _verify_attributes(ai, checked, texts)
@@ -1003,6 +1039,24 @@ def _claude_model():
     return model_name()
 
 
+def _claude_search_order(ctx):
+    """Search priority for Claude (same three tiers as _search_tiers for the server's own web search)."""
+    mpn, mfr = ctx.get('mpn', ''), ctx.get('manufacturer_name', '')
+    website = (ctx.get('website') or '').strip()
+    class_name = (ctx.get('class_name') or '').strip()
+    step1 = (f'on the manufacturer\'s own website first (site:{website} "{mpn}"), then "{mfr} {mpn}"'
+             if website else f'"{mfr} {mpn}", preferring the manufacturer\'s own website')
+    step2 = (f'"{mpn}" {class_name}' if class_name else f'"{mpn}" with the noun / modifiers given above')
+    return (
+        '\nSEARCH ORDER (follow strictly; go to the next step ONLY if the previous step found no page that shows '
+        'this exact MPN for this manufacturer, and STOP searching as soon as one does):'
+        f'\n  Step 1 - Part number + Manufacturer: {step1}.'
+        f'\n  Step 2 - Part number + Class: {step2}.'
+        f'\n  Step 3 - Part number only: "{mpn}".'
+        '\nA page counts only if it shows exactly this MPN (not a similar number with extra or missing characters) '
+        'and this manufacturer. Never use approximate matches.')
+
+
 def _claude_ask(ctx, history):
     """
     Claude with its own web search (MPN_AI_ENGINE=claude): same prompt and JSON answer as Gemini.
@@ -1016,7 +1070,8 @@ def _claude_ask(ctx, history):
         '\n"mismatches" lists ONLY clear contradictions between the product and the material description / '
         'noun / modifiers given above (e.g. the product is a gate valve, the description says ball valve). '
         'Leave it empty when those fields are empty or nothing contradicts them; put other remarks in "notes".'
-        '\nOpen every page you list in "sources" with web_fetch, so its text can be checked.')
+        '\nOpen every page you list in "sources" with web_fetch, so its text can be checked.'
+        + _claude_search_order(ctx))
     from library.services.claude_client import ClaudeQuotaError
     try:
         result = call_claude(prompt)

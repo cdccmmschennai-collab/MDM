@@ -48,9 +48,17 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[] }[] = [
  * Only top-menu clicks use this; login / logout / error redirects always stay in the same tab.
  */
 const NEW_TAB_RULES: { from: string[]; to: string[] }[] = [
-  // any page -> any other menu page opens in a new tab (already logged in, see openInNewTab)
-  { from: ['*'], to: ['*'] },
+  // none: menu pages now open as tabs in the header (see PageTab), in the same browser tab
 ];
+
+/** A page open as a tab in the header bar (under the menus). */
+interface PageTab {
+  route: string;   // first URL segment, lower-case (same as activeRoute)
+  name: string;    // menu name of the page
+}
+
+/** Open header tabs for this browser tab, kept across a refresh (cleared when the session ends). */
+const TABS_STORAGE_KEY = 'app-page-tabs';
 
 @Component({
   selector: 'app-layout',
@@ -75,6 +83,27 @@ export class Layout implements OnDestroy {
   // top-right profile menu
   profile: { name: string; initial: string; role: string | null; loginAt: string | null } | null = null;
 
+  // ---------- full screen (top-right <> toggle; the whole app, so it works on every page) ----------
+
+  readonly fullscreenSupported = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  isFullscreen = typeof document !== 'undefined' && !!document.fullscreenElement;
+
+  toggleFullscreen(): void {
+    const request = document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen();
+    request.catch(err => console.warn('Full screen not available:', err));
+  }
+
+  /** Keeps the icon/tooltip right however full screen ends (button, Esc, F11 exit, browser UI). */
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    this.isFullscreen = !!document.fullscreenElement;
+  }
+
+  /** Pages open as tabs in the header, in the order they were opened. */
+  tabs: PageTab[] = [];
+
   private routerSub: Subscription;
 
   constructor(private permissionService: PermissionService, private authService: AuthService, private router: Router,
@@ -83,11 +112,16 @@ export class Layout implements OnDestroy {
     private location: Location
   ) {
     this.isLoading$ = this.loaderService.isLoading$;
+    this.tabs = this.readTabs();
     this.activeRoute = PermissionService.routeOf(this.router.url);
+    this.openTab(this.activeRoute);
     // keeps the highlight right on refresh, back/forward and deep links, not only on menu clicks
     this.routerSub = this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
-      .subscribe(e => this.activeRoute = PermissionService.routeOf(e.urlAfterRedirects));
+      .subscribe(e => {
+        this.activeRoute = PermissionService.routeOf(e.urlAfterRedirects);
+        this.openTab(this.activeRoute);   // every page the user reaches gets (or selects) its tab
+      });
   }
 
   /**
@@ -98,6 +132,76 @@ export class Layout implements OnDestroy {
   ngOnDestroy(): void {
     this.routerSub.unsubscribe();
     this.keepAlive.clear();
+    this.tabs = [];
+    sessionStorage.removeItem(TABS_STORAGE_KEY);
+  }
+
+  // ---------- header tabs (one per opened page; switching keeps each page's state, see KeepAliveRouteStrategy) ----------
+
+  /** Menu name of a route ('uoms' -> 'UOM'); falls back to the route itself until the menu has loaded. */
+  private tabName(route: string): string {
+    const item = this.menuItems.find(m => (m.url || '').trim().toLowerCase() === route);
+    if (item?.name) return item.name;
+    return route.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  /** Adds a tab for the page (if it has none) after the existing ones. */
+  private openTab(route: string): void {
+    route = (route || '').toLowerCase();
+    if (!route || route === 'login' || route === 'unauthorized') return;
+    if (!this.tabs.some(t => t.route === route)) {
+      this.tabs = [...this.tabs, { route, name: this.tabName(route) }];
+      this.saveTabs();
+    }
+  }
+
+  isTabActive(tab: PageTab): boolean {
+    return tab.route === this.activeRoute.toLowerCase();
+  }
+
+  /** Shows a tab's page as the user left it. */
+  selectTab(tab: PageTab): void {
+    if (this.isTabActive(tab)) return;
+    const item = this.menuItems.find(m => (m.url || '').trim().toLowerCase() === tab.route);
+    this.router.navigate([tab.route], item ? { state: { permissions: item.permissions } } : undefined);
+  }
+
+  /**
+   * Closes a tab and discards its page (unsaved work on it is dropped; opening it again starts fresh).
+   * Closing the page on screen shows the tab next to it first. The last tab cannot be closed.
+   */
+  closeTab(tab: PageTab, event: Event): void {
+    event.stopPropagation();
+    if (this.tabs.length <= 1) return;
+    const index = this.tabs.findIndex(t => t.route === tab.route);
+    const remove = () => {
+      this.tabs = this.tabs.filter(t => t.route !== tab.route);
+      this.saveTabs();
+      this.keepAlive.forget(tab.route);
+    };
+    if (!this.isTabActive(tab)) {
+      remove();
+      return;
+    }
+    const next = this.tabs[index + 1] ?? this.tabs[index - 1];
+    const item = this.menuItems.find(m => (m.url || '').trim().toLowerCase() === next.route);
+    // navigate first: the closing page is then detached by the router and can be destroyed
+    this.router.navigate([next.route], item ? { state: { permissions: item.permissions } } : undefined)
+      .then(ok => { if (ok) remove(); });
+  }
+
+  private readTabs(): PageTab[] {
+    try {
+      const raw = sessionStorage.getItem(TABS_STORAGE_KEY);
+      const tabs = raw ? JSON.parse(raw) : [];
+      return Array.isArray(tabs) ? tabs.filter(t => t && typeof t.route === 'string' && typeof t.name === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private saveTabs(): void {
+    try { sessionStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(this.tabs)); } catch { /* storage full / blocked */ }
   }
 
   ngOnInit(): void {
@@ -113,6 +217,9 @@ export class Layout implements OnDestroy {
         const HIDDEN_ROUTES = ['attributevalues', 'manufacturer-profile', 'item-category', 'template-master', 'long-text-search'];
         this.menuItems = data.filter(m => !HIDDEN_ROUTES.includes((m.url || '').trim().toLowerCase()));
         this.menuGroups = this.buildGroups(this.menuItems);
+        // tab names follow the menu (also renamed screens)
+        this.tabs = this.tabs.map(t => ({ ...t, name: this.tabName(t.route) }));
+        this.saveTabs();
       },
       error: (err: unknown) => console.error('Menu load failed:', err)
     };

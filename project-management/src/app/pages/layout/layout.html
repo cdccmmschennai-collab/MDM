@@ -33,6 +33,11 @@
     </nav>
 
     <div class="topbar-right">
+      <!-- Full screen toggle (whole app, every page); Esc also leaves full screen -->
+      <button *ngIf="fullscreenSupported" type="button" class="fullscreen-toggle" (click)="toggleFullscreen()"
+        [class.on]="isFullscreen" [attr.aria-pressed]="isFullscreen"
+        [title]="isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'"
+        [attr.aria-label]="isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'">&lt;&gt;</button>
       <!-- profile icon: initial in a circle; click shows name, login time, logout -->
       <button *ngIf="profile" type="button" class="profile-avatar" [title]="profile.name"
         (click)="profileMenu.toggle($event)">{{ profile.initial }}</button>
@@ -55,6 +60,19 @@
       </div>
     </p-popover>
   </header>
+
+  <!-- Open pages: one tab per page the user has opened; switching keeps each page as it was left -->
+  <div class="page-tabs" role="tablist" aria-label="Open pages" *ngIf="tabs.length">
+    <div *ngFor="let tab of tabs" class="page-tab" role="tab" tabindex="0"
+      [ngClass]="{ active: isTabActive(tab) }" [attr.aria-selected]="isTabActive(tab)" [title]="tab.name"
+      (click)="selectTab(tab)" (keydown.enter)="selectTab(tab)">
+      <span class="page-tab-name">{{ tab.name }}</span>
+      <button *ngIf="tabs.length > 1" type="button" class="page-tab-close" [attr.aria-label]="'Close ' + tab.name"
+        title="Close" (click)="closeTab(tab, $event)" (keydown.enter)="$event.stopPropagation()">
+        <i class="pi pi-times"></i>
+      </button>
+    </div>
+  </div>
 
   <main class="layout-right">
     <router-outlet></router-outlet>

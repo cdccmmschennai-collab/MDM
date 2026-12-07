@@ -816,8 +816,12 @@ class ClassMaster(TimeStampedUserModel):
 
 
 class ItemMasterAttachments(TimeStampedUserModel):
-    # Files attached to an enriched item (Item Master 2: Attachment tab)
-    ItemMaster=models.ForeignKey('ItemMaster',on_delete=models.CASCADE,related_name='attachments')
+    # Files attached to a material (Item Master 2: Attachment tab). Linked to the Material Code, so files
+    # can be added before the enriched item is saved; ItemMaster is also set when an enriched item exists.
+    item_code = models.ForeignKey('ItemSource', to_field='material_code', db_column='item_code',
+                                  on_delete=models.CASCADE, null=True, blank=True,
+                                  related_name='material_code_attachments')
+    ItemMaster=models.ForeignKey('ItemMaster',on_delete=models.SET_NULL,null=True,blank=True,related_name='attachments')
     file = models.FileField(upload_to='item_master_attachments/%Y/%m/')
     file_name = models.CharField(max_length=255, blank=True)
     file_type = models.CharField(max_length=50, blank=True)

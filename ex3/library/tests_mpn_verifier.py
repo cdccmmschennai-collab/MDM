@@ -563,3 +563,75 @@ class ClaudeOnlyTests(SimpleTestCase):
                 mock.patch('library.services.claude_client.read_page', return_value=page):
             entry = m._read_for_confirmation(self.NTN, '6212CM', 'NTN BEARING CORPORATION')
         self.assertTrue(entry['passed'])
+
+
+# ---------------------------------------------------------------------------
+# search priority: 1. Part number + Manufacturer, 2. Part number + Class, 3. Part number only
+# ---------------------------------------------------------------------------
+
+class SearchPriorityTests(SimpleTestCase):
+    def test_tiers_in_order(self):
+        tiers = m._search_tiers(None, 'A9F54220', 'SCHNEIDER ELECTRIC', 'se.com', 'BREAKER CIRCUIT')
+        self.assertEqual(tiers, [
+            (1, ['site:se.com "A9F54220"', 'SCHNEIDER ELECTRIC "A9F54220"']),
+            (2, ['"A9F54220" BREAKER CIRCUIT']),
+            (3, ['"A9F54220"']),
+        ])
+
+    def test_no_class_skips_tier_two(self):
+        self.assertEqual([t for t, _ in m._search_tiers(None, 'X1', 'ACME')], [1, 3])
+
+    def run_search(self, pages_by_query):
+        """pages_by_query: query -> [(url, page text)]; returns (checked, queries searched in order)."""
+        searched = []
+
+        class FakeBrowser:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def links(self, url): return []
+            def read(self, url):
+                for results in pages_by_query.values():
+                    for u, text in results:
+                        if u == url:
+                            return {**page(url, text), 'via': 'browser'}
+                return {**page(url, '', status=404), 'via': 'browser'}
+            def search(self, query, max_results=6):
+                searched.append(query)
+                return [{'url': u, 'title': text[:60], 'card': text} for u, text in pages_by_query.get(query, [])]
+
+        with mock.patch('library.services.web_reader.available', return_value=True), \
+                mock.patch('library.services.web_reader.search_enabled', return_value=True), \
+                mock.patch('library.services.web_reader.BrowserSession', FakeBrowser):
+            checked, _ = m._check_sources(None, [], 'A9F54220', 'SCHNEIDER ELECTRIC',
+                                          {'website': 'se.com', 'search_url': ''}, class_name='BREAKER CIRCUIT')
+        return checked, searched
+
+    def test_stops_at_first_tier_with_a_valid_result(self):
+        checked, searched = self.run_search({
+            'site:se.com "A9F54220"': [('https://www.se.com/p/A9F54220', 'Schneider Electric A9F54220 MCB')],
+        })
+        self.assertEqual(searched, ['site:se.com "A9F54220"'])   # tiers 2 and 3 never searched
+        self.assertEqual([(c['search_tier'], c['passed']) for c in checked], [(1, True)])
+
+    def test_class_tier_only_after_manufacturer_tier_fails(self):
+        checked, searched = self.run_search({
+            '"A9F54220" BREAKER CIRCUIT': [('https://www.se.com/x/A9F54220', 'Schneider Electric A9F54220 breaker')],
+        })
+        self.assertEqual(searched, ['site:se.com "A9F54220"', 'SCHNEIDER ELECTRIC "A9F54220"',
+                                    '"A9F54220" BREAKER CIRCUIT'])
+        self.assertEqual([(c['search_tier'], c['passed']) for c in checked], [(2, True)])
+
+    def test_part_number_only_last_and_similar_numbers_rejected(self):
+        checked, searched = self.run_search({
+            # tier 2 only shows a longer, different part number: never accepted
+            '"A9F54220" BREAKER CIRCUIT': [('https://shop.example/A9F542201', 'Schneider Electric A9F542201')],
+            '"A9F54220"': [('https://www.se.com/y/A9F54220', 'Schneider Electric A9F54220')],
+        })
+        self.assertEqual(searched[-1], '"A9F54220"')
+        self.assertEqual([(c['search_tier'], c['passed']) for c in checked], [(3, True)])
+
+    def test_claude_prompt_has_search_order(self):
+        text = m._claude_search_order({'mpn': 'A9F54220', 'manufacturer_name': 'SCHNEIDER ELECTRIC',
+                                       'website': 'se.com', 'class_name': 'BREAKER CIRCUIT'})
+        self.assertLess(text.index('site:se.com "A9F54220"'), text.index('"A9F54220" BREAKER CIRCUIT'))
+        self.assertLess(text.index('Step 2'), text.index('Step 3 - Part number only: "A9F54220"'))
