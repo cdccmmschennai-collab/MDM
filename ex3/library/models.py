@@ -934,3 +934,15 @@ class MpnVerificationHistory(TimeStampedUserModel):
     class Meta:
         db_table = 'mdm_mpn_verification_history'
         ordering = ['-created_date']
+
+
+class MaterialEditLock(models.Model):
+    """Which open copy of Material Enrichment Update is editing a material code (library/edit_lock.py)."""
+    item_code = models.CharField(max_length=18, primary_key=True)
+    token = models.CharField(max_length=64)     # of the open copy that is editing
+    user = models.ForeignKey('core.User', on_delete=models.CASCADE, related_name='+')
+    started_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'mdm_material_edit_lock'

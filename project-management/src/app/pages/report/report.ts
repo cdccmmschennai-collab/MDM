@@ -3,6 +3,18 @@ import { saveAs } from 'file-saver';
 import { TabsModule } from 'primeng/tabs';
 import { SharedModule } from '../../shared/shared-module';
 import { ApiService } from '../../services/apiservice';
+import { KpiCard } from './kpi-card/kpi-card';
+import { ReportCharts } from './report-charts/report-charts';
+
+/** Dashboard metadata per report tab: which API fields mean complete / incomplete, and their labels. */
+interface ReportTabMeta {
+  value: string;
+  label: string;
+  completeKey: string;
+  totalLabel: string;
+  completeLabel: string;
+  incompleteLabel: string;
+}
 
 /**
  * Report screen, two independent reports (tabs), each with its own Excel download:
@@ -12,12 +24,16 @@ import { ApiService } from '../../services/apiservice';
  *  2. Class Attribute Completion: per classification, ALL attributes of the attribute matrix
  *     (mandatory, non-mandatory, Additional Information) required vs filled vs remaining.
  *     API: report/class-completion/, report/class-completion/export/.
+ *  3-5. Placeholder Detection, Source Gap Report, Exact Duplicate (same structure).
+ *
+ * Dashboard (header, filter bar, KPI cards, charts) is presentation only: it is computed from the
+ * same API responses the tabs already load (summary rows + total row), no extra API calls.
  */
 @Component({
   selector: 'app-report',
-  imports: [SharedModule, TabsModule],
+  imports: [SharedModule, TabsModule, KpiCard, ReportCharts],
   templateUrl: './report.html',
-  styleUrl: '../advanced-search/advanced-search.scss',
+  styleUrl: './report.scss',
 })
 export class Report {
 
@@ -57,6 +73,7 @@ export class Report {
         this.totalRecords = res.count;
         this.expandedRows = {};
         this.loading = false;
+        this.dataLoaded('mandatory');
       },
       error: (err) => {
         this.loading = false;
@@ -87,6 +104,7 @@ export class Report {
 
   onTabChange(value: string | number | undefined) {
     this.activeTab = value;
+    this.rebuildDashboard();
   }
 
   // Lazy table: first load (when the tab's table is first shown) and every page change
@@ -112,6 +130,7 @@ export class Report {
         this.classTotalRecords = res.count;
         this.classExpandedRows = {};
         this.classLoading = false;
+        this.dataLoaded('class');
       },
       error: (err) => {
         this.classLoading = false;
@@ -161,6 +180,7 @@ export class Report {
         this.phTotalRecords = res.count;
         this.phExpandedRows = {};
         this.phLoading = false;
+        this.dataLoaded('placeholder');
       },
       error: (err) => {
         this.phLoading = false;
@@ -210,6 +230,7 @@ export class Report {
         this.sgTotalRecords = res.count;
         this.sgExpandedRows = {};
         this.sgLoading = false;
+        this.dataLoaded('source-gap');
       },
       error: (err) => {
         this.sgLoading = false;
@@ -259,6 +280,7 @@ export class Report {
         this.dupTotalRecords = res.count;
         this.dupExpandedRows = {};
         this.dupLoading = false;
+        this.dataLoaded('exact-duplicate');
       },
       error: (err) => {
         this.dupLoading = false;
@@ -273,5 +295,117 @@ export class Report {
       next: (blob: Blob) => { this.dupDownloading = false; saveAs(blob, 'Exact_Duplicate_Report.xlsx'); },
       error: () => { this.dupDownloading = false; this.apiErrorMessage = 'Failed to download Excel file.'; }
     });
+  }
+
+  // ---------- Dashboard (KPI cards, charts, filter bar) ----------
+  readonly tabs: ReportTabMeta[] = [
+    { value: 'mandatory', label: 'Mandatory Field Completion', completeKey: 'complete_items',
+      totalLabel: 'Total Items', completeLabel: 'Complete Items', incompleteLabel: 'Incomplete Items' },
+    { value: 'class', label: 'Attribute Value Population', completeKey: 'complete_items',
+      totalLabel: 'Total Items', completeLabel: 'Complete Items', incompleteLabel: 'Incomplete Items' },
+    { value: 'placeholder', label: 'Placeholder Detection', completeKey: 'clean_items',
+      totalLabel: 'Total Items', completeLabel: 'Clean Items', incompleteLabel: 'Items with Placeholders' },
+    { value: 'source-gap', label: 'Source Gap Report', completeKey: 'sourced_items',
+      totalLabel: 'Enriched Items', completeLabel: 'Items with Source', incompleteLabel: 'Items with Source Gap' },
+    { value: 'exact-duplicate', label: 'Exact Duplicate', completeKey: 'unique_items',
+      totalLabel: 'Total Items', completeLabel: 'Unique Items', incompleteLabel: 'Items in Duplicate Groups' },
+  ];
+
+  selectedDiscipline: string | null = null;
+  disciplineOptions: { label: string; value: string }[] = [];
+  /** Summary rows shown in each tab's summary table (Discipline filter applied). */
+  shownSummary: { [tab: string]: any[] } = {};
+  /** Browser time each report's data was last received. */
+  loadedAt: { [tab: string]: Date } = {};
+  kpi = { total: null as number | null, complete: null as number | null, incomplete: null as number | null, rate: null as number | null };
+  chartRows: any[] = [];
+  chartTotal: any = null;
+
+  get activeMeta(): ReportTabMeta {
+    return this.tabs.find(t => t.value === (this.activeTab ?? 'mandatory')) || this.tabs[0];
+  }
+
+  /** Existing per-tab state, looked up by tab value (no data is copied). */
+  private tabState(tab: string) {
+    switch (tab) {
+      case 'class': return { summary: this.classSummary, total: this.classTotal, loading: this.classLoading,
+        downloading: this.classDownloading, totalRecords: this.classTotalRecords };
+      case 'placeholder': return { summary: this.phSummary, total: this.phTotal, loading: this.phLoading,
+        downloading: this.phDownloading, totalRecords: this.phTotalRecords };
+      case 'source-gap': return { summary: this.sgSummary, total: this.sgTotal, loading: this.sgLoading,
+        downloading: this.sgDownloading, totalRecords: this.sgTotalRecords };
+      case 'exact-duplicate': return { summary: this.dupSummary, total: this.dupTotal, loading: this.dupLoading,
+        downloading: this.dupDownloading, totalRecords: this.dupTotalRecords };
+      default: return { summary: this.summary, total: this.total, loading: this.loading,
+        downloading: this.downloading, totalRecords: this.totalRecords };
+    }
+  }
+
+  get activeState() { return this.tabState(this.activeMeta.value); }
+
+  private dataLoaded(tab: string) {
+    this.loadedAt[tab] = new Date();
+    this.rebuildDashboard();
+  }
+
+  /** Recompute KPI cards, charts and filtered summary tables; runs only when data, tab or filter changes. */
+  rebuildDashboard() {
+    const meta = this.activeMeta;
+    const state = this.tabState(meta.value);
+    const summary: any[] = state.summary || [];
+
+    this.disciplineOptions = summary.map(s => ({ label: s.discipline || '-', value: s.discipline }));
+    if (this.selectedDiscipline !== null && !summary.some(s => s.discipline === this.selectedDiscipline)) {
+      this.selectedDiscipline = null;   // discipline not present in this report
+    }
+    for (const t of this.tabs) {
+      const rows: any[] = this.tabState(t.value).summary || [];
+      this.shownSummary[t.value] = this.selectedDiscipline === null
+        ? rows : rows.filter(r => r.discipline === this.selectedDiscipline);
+    }
+
+    const row = this.selectedDiscipline === null
+      ? state.total : summary.find(s => s.discipline === this.selectedDiscipline) || null;
+    this.chartRows = this.shownSummary[meta.value];
+    this.chartTotal = row;
+    const total = row ? row.total_items ?? 0 : null;
+    const complete = row ? row[meta.completeKey] ?? 0 : null;
+    this.kpi = {
+      total,
+      complete,
+      incomplete: row ? row.items ?? 0 : null,
+      rate: row ? (total ? complete * 100 / total : 0) : null,
+    };
+  }
+
+  onDisciplineChange() {
+    this.rebuildDashboard();
+  }
+
+  resetFilters() {
+    this.selectedDiscipline = null;
+    this.onTabChange('mandatory');
+  }
+
+  /** Generate Report / Refresh: the active tab's existing refresh (rebuilds the report on the server). */
+  generateReport() {
+    switch (this.activeMeta.value) {
+      case 'class': return this.refreshClass();
+      case 'placeholder': return this.refreshPh();
+      case 'source-gap': return this.refreshSg();
+      case 'exact-duplicate': return this.refreshDup();
+      default: return this.refresh();
+    }
+  }
+
+  /** Download Excel: the active tab's existing export. */
+  downloadActiveExcel() {
+    switch (this.activeMeta.value) {
+      case 'class': return this.downloadClassExcel();
+      case 'placeholder': return this.downloadPhExcel();
+      case 'source-gap': return this.downloadSgExcel();
+      case 'exact-duplicate': return this.downloadDupExcel();
+      default: return this.downloadExcel();
+    }
   }
 }

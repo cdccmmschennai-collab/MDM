@@ -13,6 +13,13 @@ called, so the check costs nothing; page text is cached for a few hours.
 A value counts as found when its description or abbreviation appears on the page as a whole phrase
 (separator differences allowed: "Circuit-Breaker" = "CIRCUIT BREAKER"). Short or numeric values ("2", "20A")
 also need the attribute name nearby, so a number that merely occurs somewhere on the page is not enough.
+
+Each row then gets one of three statuses (field "status"):
+  - verified: the value is found AND the page's label right before it is the attribute name itself
+              ("Frequency: 60" for FREQUENCY = 60);
+  - check:    the value is found, but under a different label ("Actual Frequency: 60" for FREQUENCY = 60,
+              or no matching label in front of it);
+  - review:   the value is not found on the source, or there was no readable source to compare with.
 """
 import hashlib
 import logging
@@ -36,6 +43,20 @@ SEP = r'[\s\-/._,:]*'
 # attribute-name words too generic to prove the value belongs to this attribute
 _NAME_STOP = {'TYPE', 'THE', 'AND', 'FOR', 'WITH', 'OF', 'NO', 'NUMBER'}
 
+# heading check: what may stand between a label and its value ("Frequency: 60", "Frequency = 60", "Frequency | 60")
+LABEL_GAP = r'[\s:=\-–—|>]*'
+LABEL_WINDOW = 120            # characters before the value searched for its label
+# a word in front of the attribute name that makes the page's label a different one
+# ("Actual Frequency" is not "Frequency"); only counted when it is part of the same label (space / hyphen between)
+_LABEL_QUALIFIERS = {
+    'ACTUAL', 'NOMINAL', 'RATED', 'MAX', 'MAXIMUM', 'MIN', 'MINIMUM', 'OPERATING', 'WORKING', 'DESIGN',
+    'TYPICAL', 'NET', 'GROSS', 'OUTER', 'INNER', 'OUTSIDE', 'INSIDE', 'TOTAL', 'OVERALL', 'INPUT', 'OUTPUT',
+    'PRIMARY', 'SECONDARY', 'AVERAGE', 'AVG', 'PEAK', 'CONTINUOUS', 'AMBIENT', 'TEST', 'RECOMMENDED',
+    'ALLOWABLE', 'PERMISSIBLE', 'MEAN', 'EFFECTIVE', 'RESIDUAL', 'STARTING',
+}
+
+VERIFIED, CHECK, REVIEW = 'verified', 'check', 'review'
+
 
 def _phrase_pattern(text):
     """Whole-phrase pattern for a value: letters/digits in order, any usual separator between them."""
@@ -57,11 +78,39 @@ def _name_words(attribute_name):
     return [w for w in words if w.upper() not in _NAME_STOP]
 
 
-def find_value(text, value, abbreviation='', attribute_name=''):
-    """(found, snippet): is the value (or its abbreviation) on the page."""
+def _label_names(attribute_name):
+    """Label forms of the attribute name: as written, and without a bracketed unit ("SIZE (MM)" -> "SIZE")."""
+    full = (attribute_name or '').strip()
+    bare = re.sub(r'\([^)]*\)|\[[^\]]*\]', ' ', full).strip()
+    return [n for n in dict.fromkeys([full, bare]) if n and _phrase_pattern(n)]
+
+
+def heading_matches(text, value_start, attribute_name):
+    """
+    Is the page's label right before the value (at value_start) the attribute name itself?
+    "Frequency: 60" -> True; "Actual Frequency: 60" -> False (different label); "Voltage: 60" -> False.
+    """
+    before = text[max(0, value_start - LABEL_WINDOW):value_start]
+    for name in _label_names(attribute_name):
+        label = re.search(_phrase_pattern(name).pattern + LABEL_GAP + r'$', before, re.IGNORECASE)
+        if not label:
+            continue
+        prev = re.search(r'([A-Za-z]+)[\s\-]*$', before[:label.start()])
+        if prev and prev.group(1).upper() in _LABEL_QUALIFIERS:
+            continue
+        return True
+    return False
+
+
+def match_value(text, value, abbreviation='', attribute_name=''):
+    """
+    (found, heading_ok, snippet): is the value (or its abbreviation) on the page, and is it shown under the
+    attribute name itself. An occurrence under the right heading is preferred over the first one found.
+    """
     if not text:
-        return False, ''
+        return False, False, ''
     names = _name_words(attribute_name)
+    first_snippet = None
     for candidate in [v for v in (value, abbreviation) if (v or '').strip()]:
         pattern = _phrase_pattern(candidate)
         if not pattern:
@@ -73,8 +122,20 @@ def find_value(text, value, abbreviation='', attribute_name=''):
                 if not names or not any(re.search(r'(?<![A-Za-z])' + re.escape(w), window, re.IGNORECASE) for w in names):
                     continue
             s, e = max(0, m.start() - 80), min(len(text), m.end() + 80)
-            return True, ('…' if s else '') + text[s:e].strip() + ('…' if e < len(text) else '')
-    return False, ''
+            snippet = ('…' if s else '') + text[s:e].strip() + ('…' if e < len(text) else '')
+            if heading_matches(text, m.start(), attribute_name):
+                return True, True, snippet
+            if first_snippet is None:
+                first_snippet = snippet
+    if first_snippet is not None:
+        return True, False, first_snippet
+    return False, False, ''
+
+
+def find_value(text, value, abbreviation='', attribute_name=''):
+    """(found, snippet): is the value (or its abbreviation) on the page."""
+    found, _heading, snippet = match_value(text, value, abbreviation, attribute_name)
+    return found, snippet
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +211,9 @@ def _read_pages(urls):
 def verify_rows(rows, manufacturers):
     """
     rows: [{key, attribute_name, value, abbreviation, url}]; manufacturers: [{manufacturer_id, mpn}].
-    Returns [{key, valid, reason, source_url, snippet}] in the same order.
+    Returns [{key, status, valid, checked, heading_match, reason, source_url, snippet}] in the same order.
+    status: verified (value + heading found) / check (value found, different heading) / review (not found or
+    no readable source). valid / checked keep their meaning: value found / a source page was read.
     """
     rows = [r for r in (rows or []) if isinstance(r, dict)][:MAX_ROWS]
     mfr_urls = manufacturer_source_urls(manufacturers)
@@ -172,7 +235,9 @@ def verify_rows(rows, manufacturers):
         url = str(r.get('url') or '').strip()
         # checked: a source page was actually read (valid=False then means "not on the page" = mismatched;
         # unchecked means there was nothing readable to compare with = still needs verifying)
-        out = {'key': r.get('key'), 'valid': False, 'checked': False, 'reason': '', 'source_url': '', 'snippet': ''}
+        out = {'key': r.get('key'), 'status': REVIEW, 'valid': False, 'checked': False, 'heading_match': False,
+               'reason': '', 'source_url': '', 'snippet': ''}
+        other_heading = f'under a different heading than "{name.strip()}"' if name.strip() else 'under a different heading'
 
         if not value:
             out['reason'] = 'No value'
@@ -185,21 +250,29 @@ def verify_rows(rows, manufacturers):
             elif not page['text']:
                 out['reason'] = f"Source page could not be read ({page['error']})"
             else:
-                found, snippet = find_value(page['text'], value, abbreviation, name)
-                out.update(source_url=url, valid=found, checked=True, snippet=snippet,
-                           reason='Value found on the source page' if found else 'Value not found on the source page')
+                found, heading_ok, snippet = match_value(page['text'], value, abbreviation, name)
+                out.update(source_url=url, valid=found, checked=True, heading_match=heading_ok, snippet=snippet,
+                           status=(VERIFIED if heading_ok else CHECK) if found else REVIEW,
+                           reason=('Value and heading found on the source page' if heading_ok
+                                   else f'Value found on the source page, {other_heading}') if found
+                           else 'Value not found on the source page')
         elif not mfr_urls:
             out['reason'] = 'No source: add a source URL or a verified manufacturer part number'
         else:
             readable = [(u, label) for u, label in mfr_urls if pages.get(u, {}).get('text')]
             out['checked'] = bool(readable)
+            # a page showing the value under the right heading wins; otherwise the first page that has the value
             for u, label in readable:
-                found, snippet = find_value(pages[u]['text'], value, abbreviation, name)
-                if found:
-                    out.update(valid=True, source_url=u, snippet=snippet,
-                               reason=f'Value found on the verified source of part number {label}')
-                    break
-            else:
+                found, heading_ok, snippet = match_value(pages[u]['text'], value, abbreviation, name)
+                if found and (heading_ok or out['status'] == REVIEW):
+                    out.update(valid=True, source_url=u, snippet=snippet, heading_match=heading_ok,
+                               status=VERIFIED if heading_ok else CHECK,
+                               reason=(f'Value and heading found on the verified source of part number {label}'
+                                       if heading_ok else
+                                       f'Value found on the verified source of part number {label}, {other_heading}'))
+                    if heading_ok:
+                        break
+            if not out['valid']:
                 out['reason'] = ('Value not found on the verified manufacturer part number sources' if readable
                                  else 'The verified manufacturer sources could not be read')
         results.append(out)

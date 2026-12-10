@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, HostListener, QueryList, ViewChild, ViewChildren } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, QueryList, ViewChild, ViewChildren, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { SharedModule } from '../../shared/shared-module';
 import { ImportExcel } from '../../shared/import-excel/import-excel';
 import { ApiService } from '../../services/apiservice';
@@ -23,6 +24,32 @@ import { DataSource } from '../data-source/data-source';
 })
 export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
   endpoint = 'item-master';
+
+  // ---------- Material Code ↗: open a material in a new Material Enrichment Update header tab ----------
+  // Used by this page (Material Enrichment) and by Material Enrichment Update (ItemMaster2 extends this class).
+
+  private readonly enrichmentRouter = inject(Router);
+
+  /**
+   * Opens the material in a NEW Material Enrichment Update tab of the app (same browser tab): route
+   * item-master-2/<id>, which KeepAliveRouteStrategy keeps as its own screen, so the page on screen and its
+   * unsaved changes stay as they are under their own tab. Material Enrichment Update reads ?item=&noun=&m1-3=
+   * (ItemMaster2.readDeepLink) and loads the material's Class and the material itself.
+   */
+  openMaterialInTab(itemCode: any, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();   // the dropdown must not select it on this screen
+    const f: any = this.formData;
+    if (!itemCode || !f.noun) return;
+    const tabId = Date.now().toString(36);   // unique per opened tab
+    this.enrichmentRouter.navigate(['/item-master-2', tabId], { queryParams: {
+      item: itemCode, noun: f.noun, m1: f.modifier1 ?? 0, m2: f.modifier2 ?? 0, m3: f.modifier3 ?? 0 } });
+  }
+
+  /** Ctrl / Cmd + click on a Material Code option opens it in a new Material Enrichment Update tab instead. */
+  onMaterialOptionClick(itemCode: any, event: MouseEvent): void {
+    if (event.ctrlKey || event.metaKey) this.openMaterialInTab(itemCode, event);
+  }
   formData: TemplateMasterModel = { template_id: 0, noun: null!, modifier1: null!, modifier2: null, modifier3: null, attributes: [], };
   attributeForm: TemplateAttributeModel[] = [{ template: 0, attribute: 0, attributeName: '', value: 0, valueName: '', sequence_number: 1, mandatory: false, shortdescind: false, header: false, classid: null, abbreviation: null }];
   source_item_source: ItemSourceModel = { material_code: '', short_desc: '', uom: 0, discipline: 0, material_group: 0, classification_template: '', enriched_template: '', company_code: '', basic_text: '', internal_comments: '', inspection_text: '', po_text: '' };
@@ -591,7 +618,8 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
     const enrichedData: itemMasterFullDataModel = {
       enriched_data: this.buildItemMasterFromForm(),
       enriched_mf_data: this.enrished_manufacturer_reference,
-      isenrichedCompleted:this.isComplete
+      isenrichedCompleted:this.isComplete,
+      ...this.saveExtras()
     };
 
     this.apiService.updateItemMaster<itemMasterFullDataModel>(`im-dropdown`, this.formData.id!, enrichedData).subscribe({
@@ -606,6 +634,9 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
       error: (err) => this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Save Failed'),
     });
   }
+
+  /** Extra fields sent with a save. None here; Material Enrichment Update adds its editing lock. */
+  protected saveExtras(): object { return {}; }
 
   /** Called after a material's enrichment data has loaded. No-op here; Material Enrichment Update overrides it. */
   protected afterEnrichmentLoaded(): void {}

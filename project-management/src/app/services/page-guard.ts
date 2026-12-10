@@ -10,7 +10,8 @@ import { PermissionService } from './permission.service';
 export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot) => {
   const permissions = inject(PermissionService);
   const router = inject(Router);
-  const route = childRoute.routeConfig?.path ?? '';
+  // first segment: 'item-master-2/:tab' (an extra header tab of the same screen) checks 'item-master-2'
+  const route = (childRoute.routeConfig?.path ?? '').split('/')[0];
 
   return permissions.load().pipe(
     map(menu => {

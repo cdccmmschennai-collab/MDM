@@ -95,3 +95,25 @@
 .mandatory-highlight > td {    
     background-color: #e8f5e9; //light green background for mandatory rows
 }
+// Material Code dropdown option: code on the left, ↗ "open in Material Enrichment Update (new tab)" on the right
+.im-mat-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.im-mat-code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-mat-newtab {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: #7a8696;
+  cursor: pointer;
+  line-height: 1;
+  .pi { font-size: 11px; }
+  &:hover, &:focus-visible { color: #f57c00; background: #fff3e6; outline: none; }
+}

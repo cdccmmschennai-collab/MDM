@@ -16,17 +16,23 @@
     <nav class="topnav" [ngClass]="{ open: mobileOpen }">
       <div class="topnav-group" *ngFor="let group of menuGroups"
         [ngClass]="{ active: isGroupActive(group), open: openGroup === group.label }">
-        <button type="button" class="topnav-btn" [attr.aria-expanded]="openGroup === group.label"
-          (click)="toggleGroup(group.label, $event)">
+        <button type="button" class="topnav-btn" [attr.aria-expanded]="group.direct ? null : openGroup === group.label"
+          (click)="onGroupClick(group, $event)">
           <i [class]="group.icon"></i>
           <span>{{ group.label }}</span>
-          <i class="pi pi-chevron-down topnav-chevron"></i>
+          <i *ngIf="!group.direct" class="pi pi-chevron-down topnav-chevron"></i>
         </button>
-        <ul class="topnav-dropdown" *ngIf="openGroup === group.label" role="menu">
+        <ul class="topnav-dropdown" *ngIf="!group.direct && openGroup === group.label" role="menu">
           <li *ngFor="let item of group.items" role="menuitem" tabindex="0"
             [ngClass]="{ selected: isItemActive(item) }"
             (click)="navigateTo(item)" (keydown.enter)="navigateTo(item)">
-            {{ item.name }}
+            <span class="topnav-item-name">{{ item.name }}</span>
+            <!-- ↗ open another copy of this page in a new tab (Material Enrichment Update, while on it) -->
+            <button *ngIf="canOpenCopy(item)" type="button" class="topnav-open-copy"
+              [title]="'Open another ' + item.name + ' (new tab)'" [attr.aria-label]="'Open another ' + item.name + ' in a new tab'"
+              (click)="openCopy(item, $event)" (keydown.enter)="openCopy(item, $event)">
+              <i class="pi pi-external-link"></i>
+            </button>
           </li>
         </ul>
       </div>

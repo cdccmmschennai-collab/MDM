@@ -54,7 +54,16 @@ export class KeepAliveRouteStrategy extends BaseRouteReuseStrategy {
     return this.stored.get(this.keyOf(route)) ?? null;
   }
 
-  // shouldReuseRoute: inherited default (reuse only when the route config is the same).
+  /**
+   * Default: reuse when the route config is the same. A kept screen opened more than once
+   * (item-master-2/<tab>: one header tab per material) has the same config for every copy, so it
+   * is reused only for the same URL path; another path detaches this copy and attaches / creates its own.
+   */
+  override shouldReuseRoute(future: ActivatedRouteSnapshot, curr: ActivatedRouteSnapshot): boolean {
+    if (future.routeConfig !== curr.routeConfig) return false;
+    if (this.isKeepAlive(future) && this.keyOf(future) !== this.keyOf(curr)) return false;
+    return true;
+  }
 
   /** Destroys one kept page (its header tab was closed), so opening it again starts fresh. */
   forget(path: string): void {

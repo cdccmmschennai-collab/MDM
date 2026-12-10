@@ -999,6 +999,11 @@ class ItemMasterDropdownAPIView(APIView):
         
         if not enriched_data:
                 return Response({'error': 'enriched data and enrished manufacture reference are required'}, status=status.HTTP_400_BAD_REQUEST)
+        # another open copy of Material Enrichment Update is editing this material (edit_lock.py)
+        from .edit_lock import save_conflict
+        conflict = save_conflict(request, enriched_data.get('item_code'))
+        if conflict:
+            return conflict
         enriched_data['manufacturerReferences'] = enriched_mf_data
         master_id = enriched_data.get('id')
 

@@ -1,0 +1,51 @@
+<div class="charts-grid">
+    <!-- Left: discipline-wise complete vs incomplete -->
+    <section class="dash-panel">
+        <header class="panel-head">
+            <div>
+                <h6>Report Summary</h6>
+                <small>{{ title }} - discipline-wise</small>
+            </div>
+        </header>
+        <div class="chart-box bar-box">
+            <p-chart *ngIf="barData" type="bar" [data]="barData" [options]="barOptions" height="100%"></p-chart>
+            <div *ngIf="!barData" class="chart-empty">
+                <i [class]="loading ? 'pi pi-spin pi-spinner' : 'pi pi-chart-bar'"></i>
+                <span>{{ loading ? 'Loading...' : 'No data available' }}</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Right: status distribution of the active report -->
+    <section class="dash-panel">
+        <header class="panel-head">
+            <div>
+                <h6>Report Status</h6>
+                <small>Item distribution</small>
+            </div>
+        </header>
+        <div class="status-body" *ngIf="doughnutData; else noStatus">
+            <div class="chart-box doughnut-box">
+                <p-chart type="doughnut" [data]="doughnutData" [options]="doughnutOptions" height="100%"></p-chart>
+                <div class="doughnut-center">
+                    <strong>{{ totalItems | number }}</strong>
+                    <span>Total Items</span>
+                </div>
+            </div>
+            <ul class="status-legend">
+                <li *ngFor="let l of legend">
+                    <span class="dot" [style.background]="l.color"></span>
+                    <span class="name">{{ l.label }}</span>
+                    <span class="val">{{ l.value | number }}</span>
+                    <span class="pct">{{ l.pct }}%</span>
+                </li>
+            </ul>
+        </div>
+        <ng-template #noStatus>
+            <div class="chart-box doughnut-box chart-empty">
+                <i [class]="loading ? 'pi pi-spin pi-spinner' : 'pi pi-chart-pie'"></i>
+                <span>{{ loading ? 'Loading...' : 'No data available' }}</span>
+            </div>
+        </ng-template>
+    </section>
+</div>

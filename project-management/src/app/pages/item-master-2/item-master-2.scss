@@ -71,6 +71,42 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   flex-wrap: wrap;
 }
 
+// Material Code dropdown option: code on the left, "open in a new tab" icon on the right
+.im2-mat-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.im2-mat-code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im2-mat-newtab {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: $muted;
+  cursor: pointer;
+  line-height: 1;
+  .pi { font-size: 11px; }
+  &:hover, &:focus-visible { color: $orange; background: $orange-soft; outline: none; }
+}
+
+// "Item 12 of 240" in front of the Previous button, same height as the buttons
+.im2-item-count {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  margin-right: 4px;
+  color: $muted;
+  font-size: 12.5px;
+  white-space: nowrap;
+
+  b { color: $navy; font-weight: 600; margin: 0 3px; }
+}
+
 // ---------- buttons ----------
 .im2-btn {
   display: inline-flex;
@@ -100,6 +136,19 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 
   &:hover:not(:disabled) { background: #d96e00; }
 }
+
+// Reset confirmation popup: orange warning icon; Yes shown before No (No is first in the markup)
+.im2-reset-icon { color: $orange; font-size: 24px; }
+
+.im2-reset-actions {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 8px;
+
+  .im2-btn { min-width: 64px; justify-content: center; }
+}
+
+.im2-lock-msg { margin: 0; line-height: 1.5; color: $text; }   // "Code Already Being Edited" popup
 
 .im2-btn-outline {
   color: $orange;
@@ -145,8 +194,105 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 }
 
 .im2-muted { color: $muted; font-size: 12px; }
-// Attributes header: "X of Y filled" count in orange (same size / position as before)
-.im2-muted.im2-fill-count { color: $orange; }
+// Attributes header: "X of Y filled" count as a rounded orange badge, white text (same look as .im2-count)
+.im2-muted.im2-fill-count {
+  display: inline-block;
+  background: $orange;
+  color: #fff;
+  border-radius: 10px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+// "Required" label before the badge; the wrapper keeps both on the right (header is space-between)
+.im2-fill-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+// Attributes header: on a narrow card (zoomed in) "Required [X of Y filled]" drops below the title instead of overlapping
+.im2-attributes .im2-card-head {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.im2-fill-label {
+  color: $muted;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+// ---------- Attributes table density (Comfortable / Compact) ----------
+// The two modes differ only in these sizes; they are used in "Attributes table sizes" below.
+// Row = control + 2 x pad-y + 1px border: 45px / 33px (taller only where a long text wraps).
+// Compact: ItemMaster2.fitCompact() overrides them on the card when the rows must shrink to fit the screen.
+.im2-attributes {
+  --at-head-pad: 7px;
+  --at-source-line: 16px;
+
+  &.density-comfortable {
+    --at-pad-y: 10px;
+    --at-pad-x: 13px;
+    --at-font: 13px;
+    --at-row: 45px;
+    --at-control: 24px;       // dropdown, inputs, URL toggle
+    --at-badge-font: 11.5px;
+    --at-badge-pad: 2px 10px;
+    --at-badge-line: 16px;
+    --at-icon: 13px;
+    --at-gap: 4px;
+  }
+
+  &.density-compact {
+    --at-pad-y: 5px;
+    --at-pad-x: 8px;
+    --at-font: 12px;
+    --at-row: 33px;
+    --at-control: 22px;
+    --at-badge-font: 10.5px;
+    --at-badge-pad: 1px 6px;
+    --at-badge-line: 14px;
+    --at-icon: 11px;
+    --at-gap: 2px;
+  }
+}
+
+// narrow card (small or zoomed screen): give the width to the text, not to the spacing
+@media (max-width: 720px), (min-width: 1101px) and (max-width: 1360px) {
+  .im2-attributes.density-comfortable { --at-pad-x: 8px; }
+  .im2-attributes.density-compact { --at-pad-x: 5px; }
+}
+
+.im2-attributes .im2-fill-wrap { margin-left: auto; }   // title left; count and toggle right
+
+.im2-density {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 7px;
+  background: $grey-soft;
+
+  button {
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: none;
+    color: $text;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+
+    &:hover { color: $navy; }
+    &:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+    &.active { background: $card; border-color: $orange; color: $orange; box-shadow: $shadow; }   // app orange on white
+  }
+}
+
 .im2-pad { margin: 4px 0; }
 
 .im2-error {
@@ -366,6 +512,20 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 // Web Validation labels reuse the Enrichment Status badge (.im2-badge tone-ok / tone-error); hover shows the reason
 .im2-verify-badge { cursor: help; }
 
+// Web Validation statuses: each has its own colour and symbol (✓ / ⚠ / !); text colours meet 4.5:1 on their backgrounds
+.im2-verify-badge {
+  &.vs-verified, &.vs-check, &.vs-review {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    .pi { font-size: 10px; font-weight: 700; }
+  }
+  &.vs-verified { background: $green-soft; color: #17713a; border-color: rgba($green, 0.35); }         // green ✓
+  &.vs-check    { background: $orange-soft; color: #b54d00; border-color: rgba($orange, 0.45); }       // orange ⚠
+  &.vs-review   { background: #fff7d1; color: #8a6100; border-color: rgba(#e0a800, 0.55); }          // yellowish orange !
+}
+
 // "checking" spinner
 .im2-verify {
   display: inline-block;
@@ -446,6 +606,7 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 }
 
 .im2-counter { font-size: 11px; color: $muted; }
+.im2-title-counter { font-size: 12px; font-weight: 600; color: $text; white-space: nowrap; }   // beside the page heading
 
 // ---------- "Copy existing to enriched" popup (existing text, read-only) ----------
 .tx-dlg-head {
@@ -520,11 +681,44 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   .p-autocomplete { width: 100%; }
   .p-autocomplete-input { height: 28px; font-size: 12.5px; padding: 0 8px; width: 100%; }
 
-  // Attributes table: every header on one line (widths in the template leave room; ellipsis only as a fallback)
-  .im2-attr-table .p-datatable-thead > tr > th {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  // Attributes table: fits its card at any zoom / screen width (columns in %, no min-width), and nothing is cut off:
+  // headers, attribute names, values, the source label and the status badges wrap onto a second line instead.
+  .im2-attr-table {
+    .p-datatable-table-container { overflow-x: hidden; }   // columns are % of the card: nothing can overflow sideways
+    .p-datatable-thead > tr > th {
+      white-space: normal;
+      overflow-wrap: break-word;
+      line-height: 1.3;
+      vertical-align: middle;
+      padding: 7px 6px;
+    }
+    .p-datatable-tbody > tr > td {
+      padding: 4px 6px;
+      vertical-align: middle;
+      overflow-wrap: anywhere;   // long words / codes break inside their column
+    }
+    .im2-attr,
+    .im2-value {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      line-height: 1.35;
+    }
+    // source dropdown: the selected name wraps (the box grows) instead of ending in "…"
+    .im2-source .im2-source-select.p-select { height: auto; min-height: 28px; }
+    .im2-source .im2-source-select .p-select-label {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      line-height: 16px;
+      padding: 5px 8px;
+    }
+    // Enrichment Status / Web Validation badges: stay inside a narrow column (wrap rather than spill out)
+    .im2-badge {
+      white-space: normal;
+      max-width: 100%;
+      overflow-wrap: break-word;
+    }
   }
 
   .im2-table .p-datatable-thead > tr > th {
@@ -549,9 +743,71 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
     box-shadow: inset 3px 0 0 $orange;
   }
 
+  // Attributes table sizes: all from the density variables (.density-comfortable / .density-compact)
+  .im2-attributes .im2-attr-table {
+    .p-datatable-thead > tr > th { padding: var(--at-head-pad) var(--at-pad-x); }
+    .p-datatable-tbody > tr > td {
+      height: var(--at-row);
+      padding: var(--at-pad-y) var(--at-pad-x);
+      font-size: var(--at-font);
+      border-bottom: 1px solid $border;
+    }
+    .im2-source, .im2-source-row, .im2-source-url { gap: var(--at-gap); }
+    .im2-source-url { padding: var(--at-gap); }
+    .im2-source .im2-source-select.p-select { min-height: var(--at-control); }
+    .im2-source .im2-source-select .p-select-label {
+      line-height: var(--at-source-line);
+      padding: calc((var(--at-control) - var(--at-source-line) - 2px) / 2) 8px;   // 2px = border
+      font-size: var(--at-font);
+    }
+    .im2-source-toggle { width: var(--at-control); height: var(--at-control); }
+    .im2-source-toggle i, .im2-source-link { font-size: var(--at-icon); }
+    .p-autocomplete-input, .im2-cell-input { height: var(--at-control); font-size: var(--at-font); }
+    .im2-badge { padding: var(--at-badge-pad); font-size: var(--at-badge-font); line-height: var(--at-badge-line); }
+  }
+
+  // Compact: nothing inside a row may be taller than its controls, so that a shrunk row keeps its height
+  .im2-attributes.density-compact .im2-attr-table {
+    .p-datatable-tbody > tr > td { line-height: 1.35; }
+    .im2-badge, .im2-verify { vertical-align: middle; }
+    .mpn-ai-tag { line-height: var(--at-badge-line); }
+    .p-select .p-icon { max-width: calc(var(--at-control) - 4px); max-height: calc(var(--at-control) - 4px); }
+  }
+
   .im2-row-actions .p-button { width: 28px; height: 28px; padding: 0; }
   // manufacturer table: long references wrap inside their fixed-width column instead of overflowing
   .im2-mfr-table .p-datatable-tbody > tr > td { overflow-wrap: anywhere; }
+
+  // Manufacturer & Part Numbers table: compact, fits its card at any zoom (columns in %, no min-width);
+  // headers and values wrap instead of being cut off or pushing the table wider than the screen
+  .im2-mfr-table {
+    .p-datatable-table-container { overflow-x: hidden; }
+    .p-datatable-thead > tr > th {
+      white-space: normal;
+      overflow-wrap: break-word;
+      line-height: 1.3;
+      vertical-align: middle;
+      padding: 7px 5px;
+    }
+    .p-datatable-tbody > tr > td {
+      padding: 4px 5px;
+      vertical-align: middle;
+      line-height: 1.35;
+    }
+    // edit mode: inputs / dropdown shrink with their column
+    .im2-cell-input, .p-select, .p-inputtext { width: 100%; min-width: 0; }
+    // Check badge stays inside a narrow column
+    .im2-badge { white-space: normal; max-width: 100%; }
+    // Actions: smaller icon buttons; they stack instead of overflowing when the column is narrow
+    .im2-row-actions {
+      white-space: normal;
+      text-align: center;
+      .p-button { width: 26px; height: 26px; margin: 1px; }
+    }
+    // part number source link: ellipsis inside the column (full link on hover) instead of widening it
+    .mpn-url { min-width: 0; max-width: 100%; }
+    .mpn-confirm-actions { flex-wrap: wrap; }
+  }
 
   // tabs
   // text tabs: one rounded container; tab strip and panels are clipped inside its corners
@@ -938,7 +1194,7 @@ $blue-soft: #e8f1fd;
 
 a.mpn-reverify { text-decoration: none; }
 
-// ---------- Attachment tab: one list of files for the item ----------
+// ---------- Attachment popup: one list of files for the item ----------
 .at-count {
   display: inline-block;
   min-width: 16px;
@@ -953,6 +1209,25 @@ a.mpn-reverify { text-decoration: none; }
   line-height: 16px;
   text-align: center;
   vertical-align: middle;
+}
+
+// paperclip beside the page heading: opens the attachment popup
+.at-open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid $border;
+  border-radius: 6px;
+  background: $card;
+  color: $orange;
+  cursor: pointer;
+
+  .pi { font-size: 15px; }
+  &:hover, &:focus-visible { border-color: $orange; background: $orange-soft; outline: none; }
 }
 
 .at-section { padding: 4px 0; }
@@ -1035,7 +1310,7 @@ a.mpn-reverify { text-decoration: none; }
   .pi { font-size: 12px; margin-right: 2px; }
 }
 
-// upload area of the Attachment tab: click or drag & drop
+// upload area of the attachment popup: click or drag & drop
 .at-drop {
   display: flex;
   flex-direction: column;

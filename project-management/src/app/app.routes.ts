@@ -74,6 +74,8 @@ export const routes: Routes = [
       // Item Master 1 was removed: old links / bookmarks open Material Enrichment
       { path: 'item-master-1', redirectTo: 'item-master', pathMatch: 'full' },
       { path: 'item-master-2', component: ItemMaster2 },
+      // another material opened from Material Enrichment Update: its own header tab and its own kept screen
+      { path: 'item-master-2/:tab', component: ItemMaster2 },
       { path: 'data-source', component: DataSource },
       { path: 'advanced-search', component: AdvancedSearch },
       { path: 'item-search', component: ItemAdvancedSearch },

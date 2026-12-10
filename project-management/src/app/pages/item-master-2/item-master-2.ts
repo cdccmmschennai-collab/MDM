@@ -1,4 +1,6 @@
-import { Component, DoCheck, OnDestroy } from '@angular/core';
+import { Component, DoCheck, ElementRef, HostListener, NgZone, OnDestroy, inject } from '@angular/core';
+import { Location } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
 import { HttpParams } from '@angular/common/http';
 import { Subscription, catchError, concatMap, forkJoin, from, map, of, takeWhile } from 'rxjs';
 import { ProgressSpinner } from 'primeng/progressspinner';
@@ -6,8 +8,11 @@ import { TabsModule } from 'primeng/tabs';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { SharedModule } from '../../shared/shared-module';
 import { ItemMaster } from '../item-master/item-master';
+import { EditLock } from '../../services/edit-lock';
 
 type Tone = 'ok' | 'warn' | 'muted' | 'error';
+/** Row density of the Attributes table (sizes: density-* classes in the stylesheet). */
+type AttrDensity = 'comfortable' | 'compact';
 type TextKey = 'po_text' | 'basic_text' | 'inspection_text' | 'internal_comments';
 
 interface ValidationCheck {
@@ -37,9 +42,10 @@ interface MpnAttribute {
 
 /** Attributes "Verify" column: result of POST attribute-verify/ for one row (library/services/attribute_verifier.py). */
 interface AttrVerify {
-  /** valid = on the page; invalid = a page was read and the value is not on it (Mismatched);
-   *  unchecked = no readable source / check failed (Need to be verify) */
-  state: 'valid' | 'invalid' | 'unchecked';
+  /** verified = value and its heading found on the source (green ✓ Verified);
+   *  check = value found but under a different heading, e.g. "Actual Frequency: 60" for Frequency = 60 (orange ⚠ Check);
+   *  review = value not found on the source, no readable source, or the check failed (yellowish-orange ! Review) */
+  state: 'verified' | 'check' | 'review';
   reason: string;
   source_url?: string;
   snippet?: string;
@@ -71,7 +77,7 @@ interface ClassInfo {
   image?: string;
 }
 
-/** One file of the Attachment tab (GET/POST item-master-attachments/, library/views.py). */
+/** One file of the attachment popup (GET/POST item-master-attachments/, library/views.py). */
 interface ItemAttachment {
   id: number;
   /** saved enriched item, when the file was added after Save (null before) */
@@ -126,11 +132,14 @@ interface MpnResult {
   imports: [SharedModule, ProgressSpinner, TabsModule, ToggleSwitchModule],
   templateUrl: './item-master-2.html',
   styleUrl: './item-master-2.scss',
+  providers: [EditLock],   // one per open copy of this page
 })
 export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   /** Same placeholder list as the backend reports (library/report.py PLACEHOLDER_VALUES). */
   private static readonly PLACEHOLDERS = new Set(['---', 'NA', 'N/A', 'TBD', '.', '0', 'NIL', 'UNKNOWN']);
   readonly TEXT_LIMIT = 4000;
+  /** same as the database column (ItemSource.short_desc) */
+  readonly SHORT_DESC_LIMIT = 40;
   readonly NL = '\n';
 
   /** Right-side tabs: each shows Enriched (editable, saved) above Existing (Item Source, read-only). */
@@ -140,8 +149,91 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
     { key: 'inspection_text', label: 'Inspection Text' },
     { key: 'internal_comments', label: 'Internal Comments' },
   ];
-  /** active right-side tab: a text section, or the Attachment tab */
-  rightTab: TextKey | 'attachments' = 'po_text';
+  /** active right-side tab: a text section */
+  rightTab: TextKey = 'po_text';
+  /** Attributes table: Comfortable / Compact toggle */
+  readonly attrDensities: { key: AttrDensity; label: string }[] = [
+    { key: 'comfortable', label: 'Comfortable' },
+    { key: 'compact', label: 'Compact' },
+  ];
+  attrDensity: AttrDensity = 'comfortable';
+
+  // ---------- Compact: all attributes on one screen ----------
+
+  /** Compact row height in px: the usual one (--at-row in the stylesheet) and the smallest still readable (9px text) */
+  private static readonly ROW_MAX = 33;
+  private static readonly ROW_MIN = 14;
+  private readonly zone = inject(NgZone);
+  private fitObserver: ResizeObserver | null = null;
+  /** sizes set by fitCompact(), removed again for Comfortable */
+  private fitVars: string[] = [];
+
+  setAttrDensity(key: AttrDensity): void {
+    this.attrDensity = key;
+    this.stopFit();
+    if (key !== 'compact') return;
+    const scroller = this.host.closest('.layout-right');
+    const card = this.host.querySelector<HTMLElement>('.im2-attributes');
+    const table = card?.querySelector<HTMLElement>('.im2-attr-table');
+    if (!scroller || !card || !table) return;
+    // refit when the screen, the rows or anything above the table changes size (also runs once at the start)
+    this.zone.runOutsideAngular(() => {
+      this.fitObserver = new ResizeObserver(() => this.fitCompact(scroller, card, table));
+      [scroller, card, table, ...this.host.querySelectorAll('.im2, .im2-header, .im2-fields')]
+        .forEach(el => this.fitObserver!.observe(el));
+    });
+  }
+
+  private stopFit(): void {
+    this.fitObserver?.disconnect();
+    this.fitObserver = null;
+    const card = this.host.querySelector<HTMLElement>('.im2-attributes');
+    this.fitVars.forEach(name => card?.style.removeProperty(name));
+    this.fitVars = [];
+  }
+
+  /** Largest row height with which the Attributes card ends inside the screen (page at its top). */
+  private fitCompact(scroller: Element, card: HTMLElement, table: HTMLElement): void {
+    if (!card.offsetHeight) return;   // page is in a hidden tab
+    const scrollTop = scroller.scrollTop;
+    const limit = scroller.getBoundingClientRect().top + scroller.clientHeight
+      - parseFloat(getComputedStyle(card).paddingBottom) - 1;
+    const fits = (row: number) => {
+      this.setCompactRow(card, row);
+      return table.getBoundingClientRect().bottom + scroller.scrollTop <= limit;   // real height: wrapped text counts
+    };
+    if (!fits(ItemMaster2.ROW_MAX)) {
+      let low = ItemMaster2.ROW_MIN, high = ItemMaster2.ROW_MAX;
+      while (high - low > 0.25) {
+        const mid = (low + high) / 2;
+        if (fits(mid)) low = mid; else high = mid;
+      }
+      this.setCompactRow(card, low);
+    }
+    if (scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;   // moved while the table was shorter
+  }
+
+  /** Everything in a row scales with its height; at ROW_MAX these are the stylesheet's own sizes. */
+  private setCompactRow(card: HTMLElement, row: number): void {
+    const t = (row - ItemMaster2.ROW_MIN) / (ItemMaster2.ROW_MAX - ItemMaster2.ROW_MIN);   // 0 smallest … 1 usual
+    const padY = 5 * t;
+    const control = row - 1 - 2 * padY;   // 1px border
+    const px: Record<string, number> = {
+      '--at-row': row,
+      '--at-pad-y': padY,
+      '--at-control': control,
+      '--at-font': 9 + 3 * t,
+      '--at-source-line': Math.min(16, control - 2),
+      '--at-head-pad': 2 + 5 * t,
+      '--at-badge-font': 8 + 2.5 * t,
+      '--at-badge-line': Math.min(14, control - 4),
+      '--at-icon': 8 + 3 * t,
+      '--at-gap': 1 + t,
+    };
+    Object.entries(px).forEach(([name, value]) => card.style.setProperty(name, `${value}px`));
+    card.style.setProperty('--at-badge-pad', `${t}px ${3 + 3 * t}px`);
+    this.fitVars = [...Object.keys(px), '--at-badge-pad'];
+  }
   validationChecks: ValidationCheck[] = [];
   validated = false;
   /** Collapsible right-side sections (independent; start collapsed). */
@@ -199,9 +291,223 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
     return src && src !== this.classImageFailed ? src : null;
   }
 
+  // ---------- open another material in a new header tab of the app (this screen and its unsaved changes stay) ----------
+
+  private readonly route = inject(ActivatedRoute);
+  private readonly location = inject(Location);
+
+  /** material asked for by the URL of a tab opened with openMaterialInTab(); applied once the lists load */
+  private pendingDeepLink: { item: string; noun: number; m1: number; m2: number; m3: number } | null = null;
+
+  /** ?item=&noun=&m1=&m2=&m3= -> pendingDeepLink; the query string is then removed from the address bar */
+  private readDeepLink(): void {
+    const q = this.route.snapshot.queryParamMap;
+    const item = (q.get('item') || '').trim();
+    const noun = Number(q.get('noun'));
+    if (!item || !noun) return;
+    this.pendingDeepLink = { item, noun, m1: Number(q.get('m1')) || 0, m2: Number(q.get('m2')) || 0, m3: Number(q.get('m3')) || 0 };
+    this.location.replaceState(this.location.path().split('?')[0]);   // same tab path, without ?item=...
+  }
+
+  /** Class list loaded: select the deep-linked material's Class (loads Modifiers, template and Material Codes). */
+  private applyDeepLinkClass(): void {
+    const link = this.pendingDeepLink;
+    if (!link) return;
+    const id = this.classByKey.get(this.classKey(link.noun, link.m1, link.m2, link.m3));
+    const cls = this.classList.find(c => c.id === id);
+    if (!cls) {
+      this.pendingDeepLink = null;
+      this.notify.error('Material not found', `The class of material ${link.item} is not available.`);
+      return;
+    }
+    this.applyClass(cls);
+  }
+
+  /** Material Code list of the deep-linked Class loaded: open the material (same load path as Previous / Next). */
+  private applyDeepLinkItem(): void {
+    const link = this.pendingDeepLink;
+    if (!link || this.pendingClassId !== null || !this.itemCodeList.length) return;
+    this.pendingDeepLink = null;
+    if (!this.itemCodeList.some(i => String(i.id) === link.item)) {
+      this.notify.error('Material not found', `Material ${link.item} is not in the list of its class.`);
+      return;
+    }
+    this.goToItem(this.itemCodeList.findIndex(i => String(i.id) === link.item));
+  }
+
+  // Material Code ↗ / Ctrl+click: openMaterialInTab() and onMaterialOptionClick() come from ItemMaster
+  // (shared with the Material Enrichment page).
+
+  // ---------- browser refresh: each Material Enrichment Update tab keeps its own state ----------
+  // A browser refresh reloads the whole app. So that refreshing one tab ("Material Enrichment Update 2") does not
+  // wipe the others, every copy saves ITS OWN state in this browser tab's sessionStorage, under its own tab path,
+  // when the page unloads:
+  //  - the tab on screen (the one refreshed): only its material, which is then reloaded fresh from the server;
+  //  - every other copy: its material AND its unsaved edits, restored when that tab is opened again.
+  // Nothing is shared between copies; closing a tab (or logging out) deletes its saved state.
+
+  private static readonly STATE_PREFIX = 'im2-tab-state:';
+  /** URL path of this copy ('/item-master-2' or '/item-master-2/<id>'): the key of its saved state */
+  private tabPath = '';
+  /** unsaved edits to put back once the restored material has loaded */
+  private pendingEdits: { item: string; attributes: any[]; texts: Record<string, any>; manufacturers: any[] } | null = null;
+
+  private get stateKey(): string {
+    return ItemMaster2.STATE_PREFIX + this.tabPath;
+  }
+
+  @HostListener('window:pagehide')
+  saveTabState(): void {
+    try {
+      const f: any = this.formData;
+      if (!this.tabPath || !f?.item_code || !f.noun) {
+        sessionStorage.removeItem(this.stateKey);
+        return;
+      }
+      const onScreen = this.location.path().split('?')[0] === this.tabPath;
+      const state: any = {
+        item: String(f.item_code), noun: f.noun, m1: f.modifier1 ?? 0, m2: f.modifier2 ?? 0, m3: f.modifier3 ?? 0,
+      };
+      if (!onScreen) {   // a tab in the background keeps its unsaved edits; the refreshed one reloads fresh
+        const src: any = this.enrshed_item_source || {};
+        state.edits = {
+          attributes: this.enrished_attributeForm,
+          texts: { basic_text: src.basic_text, internal_comments: src.internal_comments,
+                   inspection_text: src.inspection_text, po_text: src.po_text },
+          manufacturers: this.enrished_manufacturer_reference,
+        };
+      }
+      sessionStorage.setItem(this.stateKey, JSON.stringify(state));
+    } catch { /* storage full / blocked: the tab simply starts empty after a refresh */ }
+  }
+
+  /** After a browser refresh: reopen this copy's material (and its unsaved edits) from its saved state. */
+  private readTabState(): void {
+    if (this.pendingDeepLink) return;   // opened for a material (↗): that material wins
+    try {
+      const raw = sessionStorage.getItem(this.stateKey);
+      if (!raw) return;
+      const st = JSON.parse(raw);
+      if (!st?.item || !st.noun) return;
+      this.pendingDeepLink = { item: String(st.item), noun: Number(st.noun),
+        m1: Number(st.m1) || 0, m2: Number(st.m2) || 0, m3: Number(st.m3) || 0 };
+      if (st.edits) {
+        this.pendingEdits = { item: String(st.item), attributes: st.edits.attributes || [],
+          texts: st.edits.texts || {}, manufacturers: st.edits.manufacturers || [] };
+      }
+    } catch { /* unreadable: start empty */ }
+  }
+
+  /** The restored material has loaded from the server: put this tab's unsaved edits back over it. */
+  private applyPendingEdits(): void {
+    const edits = this.pendingEdits;
+    if (!edits) return;
+    this.pendingEdits = null;
+    if (String(this.formData.item_code) !== edits.item) return;   // another material is on screen now
+    if (edits.attributes.length) this.enrished_attributeForm = edits.attributes;
+    const src: any = this.enrshed_item_source;
+    if (src) {
+      for (const k of ['basic_text', 'internal_comments', 'inspection_text', 'po_text']) {
+        if (edits.texts[k] !== undefined) src[k] = edits.texts[k];
+      }
+    }
+    this.enrished_manufacturer_reference = edits.manufacturers;
+    // new manufacturer rows must not reuse a restored row's uuid
+    this.manu_index = Math.max(0, ...edits.manufacturers.map((m: any) => Number(m?.uuid) || 0)) + 1;
+    this.editLock.setCode(this.attachItemCode);
+    this.editLock.begin(true);   // unsaved edits are back on screen: still editing
+  }
+
   override ngOnInit(): void {
     super.ngOnInit();
+    this.tabPath = this.location.path().split('?')[0];
+    this.readDeepLink();
+    this.readTabState();
     this.loadClasses();
+    this.watchEditing();
+  }
+
+  // ---------- editing lock: a material can be edited in one copy of this page at a time (services/edit-lock.ts) ----------
+  // Fields that edit the material are marked data-edit in the template. The first edit takes the lock; while
+  // another copy has it, those fields only show the popup below. Saving, Reset, another material, closing the
+  // tab or the browser gives it back. Leaving for another screen keeps it, because the unsaved edits are kept too.
+
+  readonly editLock = inject(EditLock);
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+  /** "Code Already Being Edited" popup */
+  lockDialogOpen = false;
+
+  get lockMessage(): string {
+    return this.editLock.byMe
+      ? 'This material code is already being edited by you in Material Enrichment Update. ' +
+        'You cannot edit the same code simultaneously in another page.'
+      : `This material code is already being edited by ${this.editLock.by} in Material Enrichment Update. ` +
+        'You cannot edit the same code at the same time.';
+  }
+
+  /** Call before anything that edits the material; false (and the popup) while another copy is editing it. */
+  private beginEdit(): boolean {
+    this.editLock.setCode(this.attachItemCode);
+    const ok = this.editLock.begin();
+    if (!ok) this.showLocked();
+    return ok;
+  }
+
+  /** The popup, unless the other copy has just finished. */
+  private showLocked(): void {
+    this.editLock.recheck(() => this.lockDialogOpen = true);
+  }
+
+  private watchEditing(): void {
+    // capture phase: before the field itself reacts. The listeners go away with the page's element.
+    for (const type of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown', 'beforeinput', 'paste', 'drop']) {
+      this.host.addEventListener(type, e => this.guardEdit(e), { capture: true, passive: false });
+    }
+    // refused just as the first edit started: drop that edit. Edits made earlier are left on screen (not savable).
+    this.editLock.refused.subscribe(({ started }) => {
+      this.lockDialogOpen = true;
+      if (!started) this.goToItem(this.itemIndex);
+    });
+    // the other copy finished: show what it saved
+    this.editLock.freed.subscribe(({ started }) => {
+      if (!started) this.goToItem(this.itemIndex);
+      else this.notify.error('Material changed', 'This material was edited in another page. Use Reset to load the latest data before saving.');
+    });
+  }
+
+  private guardEdit(event: Event): void {
+    const target = event.target as HTMLElement;
+    if (!this.hasItem || !target.closest?.('[data-edit]')) return;
+    const isText = target.tagName === 'TEXTAREA';
+    const key = event instanceof KeyboardEvent ? event : null;
+    const isEditKey = !!key && !key.ctrlKey && !key.metaKey && !key.altKey &&
+      (key.key.length === 1 || ['Enter', 'Backspace', 'Delete'].includes(key.key) ||
+       (!isText && ['ArrowUp', 'ArrowDown'].includes(key.key)));
+
+    if (!this.editLock.locked) {
+      // reading a text (click, select, scroll) is not editing it; typing is
+      const starts = key ? isEditKey : event.type === 'beforeinput' || event.type === 'paste' ||
+        event.type === 'drop' || (event.type === 'click' && !isText);
+      if (starts) this.beginEdit();
+      return;
+    }
+
+    // view-only: a text can still be selected, copied and scrolled (it is read-only)
+    const area = target as HTMLTextAreaElement;
+    if (key && !isEditKey && !(['v', 'x'].includes(key.key.toLowerCase()) && (key.ctrlKey || key.metaKey))) return;
+    if (isText && ['pointerdown', 'mousedown', 'touchstart'].includes(event.type)) return;
+    if (isText && event.type === 'click' && area.selectionStart !== area.selectionEnd) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!['pointerdown', 'mousedown', 'touchstart'].includes(event.type)) this.showLocked();
+  }
+
+  protected override saveExtras(): object {
+    return { edit_token: this.editLock.token };
+  }
+
+  override confirmDelete(row: any, index: number, isAttribute = true): void {
+    if (this.beginEdit()) super.confirmDelete(row, index, isAttribute);
   }
 
   private loadClasses(): void {
@@ -211,6 +517,7 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
         this.classList = rows || [];
         this.classByKey = new Map(this.classList.map(c =>
           [this.classKey(c.noun_id, c.modifier1_id, c.modifier2_id, c.modifier3_id), c.id]));
+        this.applyDeepLinkClass();   // tab opened for a material: select its Class
       },
       error: err => this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Load Failed'),
     }).add(() => this.classesLoading = false);
@@ -230,6 +537,7 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
 
   /** Class picked (or cleared) by the user. */
   onClassChange(classId: number | null): void {
+    this.pendingDeepLink = null;   // the user's own choice wins over a material still being opened
     const cls = this.classList.find(c => c.id === classId);
     if (!cls) {
       this.clearClassSelection();
@@ -385,6 +693,13 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
     return this.itemCodeList.findIndex(i => i.id === this.formData.item_code);
   }
 
+  /** Header count "Item 12 of 240": position of the selected Material Code in the Material Code list
+   *  (the list Previous / Next move through), or null when no material is selected. */
+  get itemPosition(): number | null {
+    const i = this.itemIndex;
+    return i >= 0 ? i + 1 : null;
+  }
+
   get canPrev(): boolean { return this.itemIndex > 0; }
   get canNext(): boolean { return this.itemCodeList.length > 0 && this.itemIndex < this.itemCodeList.length - 1; }
 
@@ -431,11 +746,11 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
    */
   resetEnrichment(): void {
     this.confirmationService.confirm({
+      key: 'im2Reset',   // own popup in the template: orange warning icon, orange Yes / No buttons
       header: 'Reset',
       message: 'Discard all unsaved changes and reload the current record?',
-      acceptLabel: 'Yes',
-      rejectLabel: 'No',
       accept: () => {
+        this.editLock.release();      // edits discarded
         const snap = this.loadedSelection;
         ++this.classSeq;              // ignore Class loads still in flight
         this.pendingClassId = null;
@@ -488,12 +803,14 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   // ---------- actions ----------
 
   saveDraft(): void {
+    if (!this.beginEdit()) return;
     this.isComplete = false;
     this.saveEnrichedData();
     this.resetValidation();
   }
 
   submitToQC(): void {
+    if (!this.beginEdit()) return;
     this.validate();
     if (this.validationChecks.some(c => c.tone === 'error')) {
       this.notify.error('Validation failed', 'Fix the failed checks before submitting to QC.');
@@ -601,7 +918,7 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   /** Copy the existing text into the enriched text (stays editable; saved by Save Draft / Submit).
    *  The popup is the confirmation: it warns when this replaces different enriched text. */
   copyExisting(key: TextKey): void {
-    if (!this.hasItem) return;
+    if (!this.hasItem || !this.beginEdit()) return;
     this.setEnrichedText(key, this.existingText(key).slice(0, this.TEXT_LIMIT));
     this.existingDialogOpen = false;
   }
@@ -645,7 +962,7 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
     }
   }
 
-  // ---------- attachments (Attachment tab: one list per material; linked to the Material Code, no Save needed) ----------
+  // ---------- attachments (popup beside the heading: one list per material; linked to the Material Code, no Save needed) ----------
 
   /** Same rules as the backend (ItemMasterAttachmentAPIView in library/views.py). */
   readonly ATTACH_EXTENSIONS = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.csv',
@@ -659,6 +976,8 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   attachmentsLoading = false;
   /** files still uploading */
   uploading = 0;
+  /** Attachment popup, opened with the paperclip beside the page heading */
+  attachDialogOpen = false;
 
   /** Material Code of the selected item ('' when none). */
   private get attachItemCode(): string {
@@ -715,6 +1034,7 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   /** Check each file, then upload them one by one. */
   private onAttachFiles(files: File[]): void {
     if (!files.length || !this.canAttach) return;
+    if (this.editLock.locked) { this.showLocked(); return; }
     const id = this.attachItemCode;
     const enrichedId = this.enrished_id || 0;
 
@@ -767,6 +1087,7 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
 
   confirmRemoveAttachment(a: ItemAttachment): void {
     if (!this.canAttach) return;
+    if (this.editLock.locked) { this.showLocked(); return; }
     this.confirmationService.confirm({
       message: `Delete attachment "${a.file_name}"?`,
       acceptLabel: 'Yes',
@@ -811,6 +1132,71 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
     if (!row?.datasource) return false;
     const src = this.dataSourceList.find((d: any) => d.id === row.datasource) as any;
     return !!src && ItemMaster2.URL_SOURCES.has(String(src.dataSource_value || '').trim().toUpperCase());
+  }
+
+  /** abbreviations kept in capitals when a Data Source label is shown in Title Case ("PV PHOTO" -> "PV Photo") */
+  private static readonly SOURCE_ACRONYMS = new Set(['PV', 'OEM', 'URL', 'PDF', 'SPIR', 'MPN', 'QC', 'ID']);
+
+  /** Data Source label for display: an ALL-CAPS name in Title Case ("WEB SOURCE" -> "Web Source");
+   *  names already in mixed case ("Third Party Website") are shown as they are. */
+  private dataSourceLabel(value: string): string {
+    const text = String(value || '').trim();
+    if (!text || text !== text.toUpperCase()) return text;
+    return text.toLowerCase().replace(/[a-z0-9]+/g, w =>
+      ItemMaster2.SOURCE_ACRONYMS.has(w.toUpperCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1));
+  }
+
+  private sourceOptionsFor: any[] | null = null;
+  private sourceOptionsCache: any[] = [];
+
+  /** Data Source dropdown options: the same records (id, dataSource_value unchanged) plus a Title Case "label"
+   *  for display only. Rebuilt only when the list itself is reloaded, so the dropdown keeps a stable array. */
+  get dataSourceOptions(): any[] {
+    if (this.sourceOptionsFor !== this.dataSourceList) {
+      this.sourceOptionsFor = this.dataSourceList;
+      this.sourceOptionsCache = (this.dataSourceList || []).map((d: any) =>
+        ({ ...d, label: this.dataSourceLabel(d?.dataSource_value) }));
+    }
+    return this.sourceOptionsCache;
+  }
+
+  /** Data Source master record "Existing Data" (migration library/0013_existing_data_source), matched on name. */
+  private static readonly EXISTING_DATA = 'EXISTING DATA';
+
+  private get existingDataSourceId(): number | null {
+    const src = (this.dataSourceList || []).find((d: any) =>
+      String(d?.dataSource_value || '').trim().toUpperCase() === ItemMaster2.EXISTING_DATA) as any;
+    return src ? src.id : null;
+  }
+
+  /**
+   * "Existing Data" as Data Source, kept in step with the Value column (runs on every change check, cheap):
+   *  - a row with a value and no source yet gets Existing Data (a source already picked by the user or the
+   *    part number verification is never replaced; AI-filled rows are left alone);
+   *  - a row without a value never shows Existing Data (it is cleared; other sources are kept).
+   * row.datasource is what Save Draft stores, so the source is saved like any other.
+   */
+  private applyExistingDataSource(): void {
+    const id = this.existingDataSourceId;
+    if (id === null) return;   // record not in the master (migration not run): nothing changes
+    for (const row of this.enrished_attributeForm as any[]) {
+      // a placeholder ("--", "---", "N/A", ...) is not a real value: no Existing Data for it
+      const hasValue = !!this.valueText(row) && !this.isPlaceholderValue(row);
+      if (hasValue && !row.datasource && !this.aiFilled.has(this.attrId(row))) {
+        row.datasource = id;
+      } else if (!hasValue && row.datasource === id) {
+        row.datasource = null;
+      }
+    }
+  }
+
+  /**
+   * Value column holds a placeholder rather than a real value: the PLACEHOLDERS list ("---", "N/A", "TBD", ...)
+   * or only dashes / dots ("--", "-", "—"). Used only for the Data Source cell (no Existing Data, "--" shown);
+   * the "No placeholder values" validation keeps using isPlaceholder() unchanged.
+   */
+  isPlaceholderValue(row: any): boolean {
+    return this.isPlaceholder(row) || /^[\s.\-–—]+$/.test(this.valueText(row));
   }
 
   /** attribute rows whose URL section is expanded (> / ⌄ toggle); collapsed by default */
@@ -863,13 +1249,22 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
     return r && r.forKey === this.verifySig(row, this.verifyMfrSig) ? r : null;
   }
 
+  /** status of one attribute-verify/ result; an older server without "status" falls back to value found = Check */
+  private verifyState(r: any): AttrVerify['state'] {
+    if (r?.status === 'verified' || r?.status === 'check' || r?.status === 'review') return r.status;
+    return r?.valid ? 'check' : 'review';
+  }
+
   verifyTitle(r: AttrVerify): string {
     return [r.reason, r.source_url, r.snippet ? `“${r.snippet}”` : ''].filter(Boolean).join('\n');
   }
 
   /** Any change to a value, a source URL or the manufacturer references schedules a (debounced) re-check. */
   ngDoCheck(): void {
+    this.applyDeepLinkItem();
+    this.editLock.setCode(this.attachItemCode);   // saved / other material: the previous one's lock is given back
     if (!this.hasItem || !this.enrished_attributeForm?.length) return;
+    this.applyExistingDataSource();
     const mfrSig = this.verifyMfrSig;
     const sig = this.enrished_attributeForm
       .map((row: any) => this.isFilled(row) ? `${this.attrId(row)}=${this.verifySig(row, mfrSig)}` : '')
@@ -882,7 +1277,10 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopFit();
     this.resetAttrVerify();
+    // tab closed / logged out: its saved state goes too (a browser refresh never destroys the page)
+    try { if (this.tabPath) sessionStorage.removeItem(this.stateKey); } catch { /* storage blocked */ }
   }
 
   private resetAttrVerify(): void {
@@ -928,15 +1326,15 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
         for (const s of sent) {
           const r = byKey.get(s.id);
           this.attrVerify[s.id] = r
-            ? { state: r.valid ? 'valid' : (r.checked ? 'invalid' : 'unchecked'), reason: r.reason || '',
+            ? { state: this.verifyState(r), reason: r.reason || '',
                 source_url: r.source_url || '', snippet: r.snippet || '', forKey: s.sig }
-            : { state: 'unchecked', reason: 'Not checked.', forKey: s.sig };
+            : { state: 'review', reason: 'Not checked.', forKey: s.sig };
         }
       },
       error: () => {
         done();
         for (const s of sent) {
-          this.attrVerify[s.id] = { state: 'unchecked', reason: 'Verification could not be run. Change the value or source to retry.', forKey: s.sig };
+          this.attrVerify[s.id] = { state: 'review', reason: 'Verification could not be run. Change the value or source to retry.', forKey: s.sig };
         }
       },
     });
@@ -975,6 +1373,7 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
     this.loadAttachments();
     this.rememberLoadedSelection();   // what Reset reloads
     this.poTextOriginal = this.normText(this.enrichedText('po_text'));   // baseline for "Edited"
+    this.applyPendingEdits();   // after a browser refresh: this tab's unsaved edits (none otherwise)
     this.resetAttrVerify();
     this.clearMpn();
     this.verifyAll(false);
@@ -983,6 +1382,12 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   private mpnKey(record: any): string {
     const mpn = (record?.manufacturer_part_number || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
     return `${record?.manufacturer || ''}|${mpn}`;
+  }
+
+  /** Web Validation column: hidden for a material without any Manufacturer + Part Number. */
+  get showWebValidation(): boolean {
+    return !this.enrished_attributeForm.length   // nothing loaded yet: usual empty table
+      || this.enrished_manufacturer_reference.some(r => this.canVerify(r));
   }
 
   private canVerify(record: any): boolean {

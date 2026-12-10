@@ -33,6 +33,34 @@ class FindValueTests(SimpleTestCase):
         self.assertEqual(av.find_value('', 'X', '', 'Y'), (False, ''))
 
 
+class HeadingTests(SimpleTestCase):
+    """Verified = value under the attribute name itself; Check = value found under a different heading."""
+
+    def test_same_heading(self):
+        found, heading, _ = av.match_value('Specifications Frequency: 60 Hz Voltage: 230 V', '60', '', 'FREQUENCY')
+        self.assertEqual((found, heading), (True, True))
+
+    def test_qualified_heading_is_different(self):
+        # the example from the requirement: our Frequency: 60, the page says Actual Frequency: 60
+        found, heading, _ = av.match_value('Specifications Actual Frequency: 60 Hz', '60', '', 'FREQUENCY')
+        self.assertEqual((found, heading), (True, False))
+
+    def test_value_without_its_heading(self):
+        found, heading, _ = av.match_value(PAGE, 'MINIATURE CIRCUIT BREAKER', '', 'TYPE')
+        self.assertEqual((found, heading), (True, False))
+
+    def test_heading_with_unit_in_brackets(self):
+        self.assertTrue(av.match_value('Rated current: 20 A', '20 A', '', 'RATED CURRENT (A)')[1])
+
+    def test_right_heading_preferred_over_first_occurrence(self):
+        page = 'Actual Frequency: 60 Hz. Frequency: 60 Hz.'
+        found, heading, snippet = av.match_value(page, '60', '', 'FREQUENCY')
+        self.assertEqual((found, heading), (True, True))
+
+    def test_value_missing(self):
+        self.assertEqual(av.match_value(PAGE, 'CONTACTOR', '', 'TYPE'), (False, False, ''))
+
+
 class VerifyRowsTests(SimpleTestCase):
     def setUp(self):
         cache.clear()
@@ -71,6 +99,23 @@ class VerifyRowsTests(SimpleTestCase):
         self.assertFalse(out[0]['valid'])
         self.assertFalse(out[0]['checked'])
         self.assertIn('No source', out[0]['reason'])
+
+    def test_status_per_row(self):
+        page = 'Rated current: 20 A. Actual Frequency: 60 Hz. Miniature Circuit-Breaker.'
+        rows = [{'key': 1, 'attribute_name': 'RATED CURRENT', 'value': '20 A', 'url': 'https://a.example/p'},
+                {'key': 2, 'attribute_name': 'FREQUENCY', 'value': '60', 'url': 'https://a.example/p'},
+                {'key': 3, 'attribute_name': 'TYPE', 'value': 'CONTACTOR', 'url': 'https://a.example/p'},
+                {'key': 4, 'attribute_name': 'TYPE', 'value': 'X', 'url': ''}]
+        out = self.run_rows(rows, {'https://a.example/p': page})
+        self.assertEqual([r['status'] for r in out], ['verified', 'check', 'review', 'review'])
+        self.assertIn('different heading', out[1]['reason'])
+
+    def test_manufacturer_page_with_right_heading_wins(self):
+        rows = [{'key': 1, 'attribute_name': 'FREQUENCY', 'value': '60', 'url': ''}]
+        pages = {'https://m.example/1': 'Actual Frequency: 60 Hz', 'https://m.example/2': 'Frequency: 60 Hz'}
+        out = self.run_rows(rows, pages, [('https://m.example/1', 'P1'), ('https://m.example/2', 'P2')])
+        self.assertEqual(out[0]['status'], 'verified')
+        self.assertEqual(out[0]['source_url'], 'https://m.example/2')
 
     def test_page_text_is_cached(self):
         rows = [{'key': 1, 'attribute_name': 'TYPE', 'value': 'MINIATURE CIRCUIT BREAKER', 'url': 'https://a.example/p'}]

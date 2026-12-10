@@ -16,6 +16,8 @@ interface MenuGroup {
   label: string;
   icon: string;
   items: MenuItem[];
+  /** one-page header (Report): clicking it opens the page directly, no dropdown */
+  direct?: boolean;
 }
 
 /**
@@ -23,7 +25,7 @@ interface MenuGroup {
  * Item labels come from the backend menu (/api/user-menu/), so only pages the user is
  * permitted to view appear, and a menu with no permitted pages is hidden.
  */
-const MENU_GROUPS: { label: string; icon: string; routes: string[] }[] = [
+const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boolean }[] = [
   {
     label: 'Master', icon: 'pi pi-database', routes: [
       'uoms', 'attributes', 'manufacturer-details', 'discipline', 'value-master',
@@ -34,10 +36,12 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[] }[] = [
   { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
   {
     label: 'Project', icon: 'pi pi-briefcase', routes: [
-      'project-configuration', 'report', 'user-management', 'role-permissions', 'login-history',
+      'project-configuration', 'user-management', 'role-permissions', 'login-history',
     ],
   },
   { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
+  // main header of its own (was under Project): opens the Report page directly
+  { label: 'Report', icon: 'pi pi-chart-bar', routes: ['report'], direct: true },
 ];
 
 /**
@@ -54,8 +58,28 @@ const NEW_TAB_RULES: { from: string[]; to: string[] }[] = [
 /** A page open as a tab in the header bar (under the menus). */
 interface PageTab {
   route: string;   // first URL segment, lower-case (same as activeRoute)
-  name: string;    // menu name of the page
+  name: string;    // menu name of the page (plus the copy number below)
+  /** URL path of the tab ('item-master-2' or 'item-master-2/<id>'); missing on tabs saved before = route */
+  path?: string;
+  /** 2, 3, ... for another copy of the same screen (Material Enrichment Update opened for another material) */
+  copy?: number;
 }
+
+/**
+ * Pages that share ONE header tab: opening any of them (menu, link, Previous / Next ...) shows it in that tab
+ * instead of adding another one. Material Enrichment (item-master) and Material Enrichment Update (item-master-2).
+ * Each page keeps its own screen (KeepAliveRouteStrategy), so switching between them in the tab loses nothing.
+ * Extra copies opened for another material (item-master-2/<id>, the ↗ in the Material Code list) stay separate tabs.
+ */
+const SHARED_TAB_ROUTES: string[][] = [
+  ['item-master', 'item-master-2'],
+];
+
+/**
+ * Menu items with a ↗ icon that opens ANOTHER copy of the page in a new header tab (route <page>/<id>), while
+ * the user is on that page; the copy on screen and its unsaved changes stay under their own tab.
+ */
+const OPEN_COPY_ROUTES = ['item-master-2'];
 
 /** Open header tabs for this browser tab, kept across a refresh (cleared when the session ends). */
 const TABS_STORAGE_KEY = 'app-page-tabs';
@@ -75,6 +99,8 @@ export class Layout implements OnDestroy {
 
   /** Route of the page on screen (first URL segment); drives the orange highlight. */
   activeRoute = '';
+  /** URL path of the page on screen (no query): tells copies of the same screen apart in the header tabs. */
+  activePath = '';
   /** Label of the open dropdown, or null when all are closed. */
   openGroup: string | null = null;
   /** Small screens: menus collapse behind the hamburger button. */
@@ -114,13 +140,15 @@ export class Layout implements OnDestroy {
     this.isLoading$ = this.loaderService.isLoading$;
     this.tabs = this.readTabs();
     this.activeRoute = PermissionService.routeOf(this.router.url);
-    this.openTab(this.activeRoute);
+    this.activePath = Layout.pathOf(this.router.url);
+    this.openTab(this.activeRoute, this.activePath);
     // keeps the highlight right on refresh, back/forward and deep links, not only on menu clicks
     this.routerSub = this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe(e => {
         this.activeRoute = PermissionService.routeOf(e.urlAfterRedirects);
-        this.openTab(this.activeRoute);   // every page the user reaches gets (or selects) its tab
+        this.activePath = Layout.pathOf(e.urlAfterRedirects);
+        this.openTab(this.activeRoute, this.activePath);   // every page the user reaches gets (or selects) its tab
       });
   }
 
@@ -145,25 +173,65 @@ export class Layout implements OnDestroy {
     return route.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
   }
 
+  /** URL path without query / fragment / leading slash: '/item-master-2/k3?item=1' -> 'item-master-2/k3'. */
+  private static pathOf(url: string): string {
+    return (url || '').split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '');
+  }
+
+  private static tabPath(tab: PageTab): string {
+    return tab.path || tab.route;
+  }
+
+  /** Tab label: menu name, plus the copy number for another copy of the same screen ("Material Enrichment Update 2"). */
+  private tabLabel(route: string, copy?: number): string {
+    return copy ? `${this.tabName(route)} ${copy}` : this.tabName(route);
+  }
+
   /** Adds a tab for the page (if it has none) after the existing ones. */
-  private openTab(route: string): void {
+  /** Pages sharing a header tab with this route (itself included). */
+  private static sharedRoutes(route: string): string[] {
+    return SHARED_TAB_ROUTES.find(g => g.includes(route)) ?? [route];
+  }
+
+  private openTab(route: string, path?: string): void {
     route = (route || '').toLowerCase();
     if (!route || route === 'login' || route === 'unauthorized') return;
-    if (!this.tabs.some(t => t.route === route)) {
-      this.tabs = [...this.tabs, { route, name: this.tabName(route) }];
-      this.saveTabs();
+    path = path || route;
+    if (this.tabs.some(t => Layout.tabPath(t) === path)) return;
+    // a page sharing its tab (Material Enrichment <-> Material Enrichment Update): show it in that tab, no new tab
+    if (path === route) {
+      const shared = Layout.sharedRoutes(route);
+      const index = this.tabs.findIndex(t => shared.includes(t.route) && Layout.tabPath(t) === t.route);
+      if (index >= 0) {
+        this.tabs = this.tabs.map((t, i) => i === index ? { route, path, name: this.tabLabel(route) } : t);
+        this.saveTabs();
+        return;
+      }
     }
+    // another copy of a screen already open (item-master-2/<id>): smallest free number from 2
+    let copy: number | undefined;
+    if (path !== route) {
+      const used = new Set(this.tabs.filter(t => t.route === route).map(t => t.copy || 1));
+      copy = 2;
+      while (used.has(copy)) copy++;
+    }
+    this.tabs = [...this.tabs, { route, path, copy, name: this.tabLabel(route, copy) }];
+    this.saveTabs();
   }
 
   isTabActive(tab: PageTab): boolean {
-    return tab.route === this.activeRoute.toLowerCase();
+    return Layout.tabPath(tab) === this.activePath;
   }
 
   /** Shows a tab's page as the user left it. */
   selectTab(tab: PageTab): void {
     if (this.isTabActive(tab)) return;
+    this.goToTab(tab);
+  }
+
+  private goToTab(tab: PageTab): Promise<boolean> {
     const item = this.menuItems.find(m => (m.url || '').trim().toLowerCase() === tab.route);
-    this.router.navigate([tab.route], item ? { state: { permissions: item.permissions } } : undefined);
+    return this.router.navigateByUrl('/' + Layout.tabPath(tab), item ? { state: { permissions: item.permissions } } : undefined);
   }
 
   /**
@@ -173,28 +241,39 @@ export class Layout implements OnDestroy {
   closeTab(tab: PageTab, event: Event): void {
     event.stopPropagation();
     if (this.tabs.length <= 1) return;
-    const index = this.tabs.findIndex(t => t.route === tab.route);
+    const path = Layout.tabPath(tab);
+    const index = this.tabs.findIndex(t => Layout.tabPath(t) === path);
     const remove = () => {
-      this.tabs = this.tabs.filter(t => t.route !== tab.route);
+      this.tabs = this.tabs.filter(t => Layout.tabPath(t) !== path);
       this.saveTabs();
-      this.keepAlive.forget(tab.route);
+      // a shared tab holds the screens of all its pages: closing it discards each of them
+      const pages = path === tab.route ? Layout.sharedRoutes(tab.route) : [path];
+      pages.forEach(p => this.keepAlive.forget(p));
     };
     if (!this.isTabActive(tab)) {
       remove();
       return;
     }
     const next = this.tabs[index + 1] ?? this.tabs[index - 1];
-    const item = this.menuItems.find(m => (m.url || '').trim().toLowerCase() === next.route);
     // navigate first: the closing page is then detached by the router and can be destroyed
-    this.router.navigate([next.route], item ? { state: { permissions: item.permissions } } : undefined)
-      .then(ok => { if (ok) remove(); });
+    this.goToTab(next).then(ok => { if (ok) remove(); });
   }
 
   private readTabs(): PageTab[] {
     try {
       const raw = sessionStorage.getItem(TABS_STORAGE_KEY);
       const tabs = raw ? JSON.parse(raw) : [];
-      return Array.isArray(tabs) ? tabs.filter(t => t && typeof t.route === 'string' && typeof t.name === 'string') : [];
+      if (!Array.isArray(tabs)) return [];
+      const valid: PageTab[] = tabs.filter(t => t && typeof t.route === 'string' && typeof t.name === 'string');
+      // tabs saved before pages shared a tab: keep only the first one of each shared group
+      const seen = new Set<string>();
+      return valid.filter(t => {
+        if ((t.path || t.route) !== t.route) return true;   // a copy (item-master-2/<id>) is always its own tab
+        const group = Layout.sharedRoutes(t.route)[0];
+        if (seen.has(group)) return false;
+        seen.add(group);
+        return true;
+      });
     } catch {
       return [];
     }
@@ -218,7 +297,7 @@ export class Layout implements OnDestroy {
         this.menuItems = data.filter(m => !HIDDEN_ROUTES.includes((m.url || '').trim().toLowerCase()));
         this.menuGroups = this.buildGroups(this.menuItems);
         // tab names follow the menu (also renamed screens)
-        this.tabs = this.tabs.map(t => ({ ...t, name: this.tabName(t.route) }));
+        this.tabs = this.tabs.map(t => ({ ...t, name: this.tabLabel(t.route, t.copy) }));
         this.saveTabs();
       },
       error: (err: unknown) => console.error('Menu load failed:', err)
@@ -238,8 +317,19 @@ export class Layout implements OnDestroy {
         label: g.label,
         icon: g.icon,
         items: g.routes.map(r => byRoute.get(r)).filter((m): m is MenuItem => !!m),
+        direct: g.direct,
       }))
       .filter(g => g.items.length > 0);
+  }
+
+  /** Header button: a one-page header (Report) opens its page; the others open / close their dropdown. */
+  onGroupClick(group: MenuGroup, event: Event): void {
+    if (group.direct && group.items.length) {
+      event.stopPropagation();
+      this.navigateTo(group.items[0]);
+      return;
+    }
+    this.toggleGroup(group.label, event);
   }
 
   isGroupActive(group: MenuGroup): boolean {
@@ -292,6 +382,21 @@ export class Layout implements OnDestroy {
       },
       error: (err) => console.error('Profile load failed:', err)
     });
+  }
+
+  /** ↗ after the menu item: shown for OPEN_COPY_ROUTES while that page (or a copy of it) is on screen. */
+  canOpenCopy(item: MenuItem): boolean {
+    const route = (item.url || '').trim().toLowerCase();
+    return OPEN_COPY_ROUTES.includes(route) && this.activeRoute.toLowerCase() === route;
+  }
+
+  /** Opens another, empty copy of the page in a new header tab ("Material Enrichment Update 2", 3, ...). */
+  openCopy(item: MenuItem, event: Event): void {
+    event.stopPropagation();   // not the menu item's own click (that keeps using the existing tab)
+    event.preventDefault();
+    const route = (item.url || '').trim().toLowerCase();
+    this.router.navigate(['/' + route, Date.now().toString(36)], { state: { permissions: item.permissions } });
+    this.closeMenus();
   }
 
   navigateTo(item: MenuItem) {

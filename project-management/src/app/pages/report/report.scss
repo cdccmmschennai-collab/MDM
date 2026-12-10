@@ -1,0 +1,199 @@
+// Existing table styles (auto-width columns, wrap-col) that the report tables already rely on
+@use '../advanced-search/advanced-search';
+
+$navy: #0b2545;
+$blue: #1e6fd9;
+$green: #1f9d55;
+$red: #c0392b;
+$text: #3d4b5c;
+$muted: #7a8899;
+$border: #e6ecf3;
+$bg: #f4f7fb;
+
+.report-dashboard {
+    background: $bg;
+    padding: 16px 20px 24px;
+    min-height: 100%;
+}
+
+/* ---------- Header ---------- */
+.dash-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.dash-title { margin: 0 0 2px; font-weight: 700; color: $navy; }
+.dash-subtitle { margin: 0; color: $muted; font-size: .9rem; }
+
+.dash-header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.last-updated {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .82rem;
+    color: $muted;
+    background: #fff;
+    border: 1px solid $border;
+    border-radius: 8px;
+    padding: 7px 12px;
+
+    strong { color: $navy; font-weight: 600; }
+}
+
+/* ---------- Buttons ---------- */
+:host ::ng-deep {
+    .btn-dash-primary, .btn-dash-success, .btn-dash-outline {
+        border-radius: 8px;
+        font-weight: 600;
+        padding: .5rem 1rem;
+        white-space: nowrap;
+    }
+    .btn-dash-primary { background: $navy; border-color: $navy; color: #fff; }
+    .btn-dash-primary:not(:disabled):hover { background: #163a63; border-color: #163a63; }
+    .btn-dash-success { background: $green; border-color: $green; color: #fff; }
+    .btn-dash-success:not(:disabled):hover { background: #1a8548; border-color: #1a8548; }
+    .btn-dash-outline { background: #fff; border: 1px solid #cfd8e3; color: $navy; }
+    .btn-dash-outline:not(:disabled):hover { background: #eef3fa; border-color: $blue; color: $blue; }
+}
+
+/* ---------- Tabs ---------- */
+:host ::ng-deep .dash-tabs {
+    .p-tablist {
+        background: #fff;
+        border: 1px solid $border;
+        border-radius: 12px;
+        padding: 0 8px;
+        box-shadow: 0 2px 8px rgba(11, 37, 69, .05);
+        margin-bottom: 14px;
+    }
+    .p-tablist-tab-list { background: transparent; border: 0; }
+    .p-tab { font-weight: 600; color: $muted; padding: .9rem 1.1rem; white-space: nowrap; }
+    .p-tab-active { color: $blue; }
+    .p-tablist-active-bar { background: $blue; height: 3px; }
+    .p-tabpanels { background: transparent; padding: 14px 0 0; }
+}
+
+/* ---------- Filter bar ---------- */
+.dash-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px;
+    background: #fff;
+    border: 1px solid $border;
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 16px;
+    box-shadow: 0 2px 8px rgba(11, 37, 69, .05);
+}
+
+.filter-field {
+    flex: 1 1 220px;
+    max-width: 320px;
+
+    label {
+        display: block;
+        font-size: .75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+        color: $muted;
+        margin-bottom: 4px;
+    }
+}
+
+.filter-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.filter-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    font-size: .82rem;
+    color: $muted;
+}
+
+/* ---------- KPI cards ---------- */
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+/* ---------- Report cards and tables ---------- */
+.dash-gap { height: 16px; }
+
+:host ::ng-deep {
+    .dash-card.p-card {
+        border-radius: 12px;
+        border: 1px solid $border;
+        box-shadow: 0 2px 8px rgba(11, 37, 69, .06);
+
+        h6 { color: $navy; font-weight: 700; }
+        .p-card-body { padding: 16px 18px; }
+    }
+
+    .dash-card .p-datatable {
+        border-radius: 8px;
+        overflow: hidden;
+        font-size: .875rem;
+
+        .p-datatable-thead > tr > th {
+            background: $navy;
+            color: #fff;
+            font-weight: 600;
+            font-size: .8rem;
+            border-color: #1b3f66;
+            padding: .7rem .75rem;
+        }
+        .p-datatable-tbody > tr > td {
+            color: $text;
+            border-color: #edf1f6;
+            padding: .6rem .75rem;
+        }
+        .p-datatable-tbody > tr:hover > td { background: #f2f7fe; }
+        .p-datatable-tfoot > tr > td { background: #eef3fa; color: $navy; border-color: #e1e8f1; }
+        .p-paginator {
+            border: 0;
+            border-top: 1px solid #edf1f6;
+            padding: .6rem .5rem;
+        }
+        .p-paginator-page.p-paginator-page-selected { background: $blue; color: #fff; }
+    }
+
+    /* Item Source Value tables inside expanded rows: lighter header so they read as nested */
+    .dash-card .p-datatable .p-datatable .p-datatable-thead > tr > th {
+        background: #e8eef6;
+        color: $navy;
+        border-color: #dbe3ee;
+    }
+    .dash-card .p-datatable .p-datatable .p-datatable-tbody > tr:hover > td { background: inherit; }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1199.98px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 767.98px) {
+    .report-dashboard { padding: 12px; }
+    .kpi-grid { grid-template-columns: minmax(0, 1fr); }
+    .filter-field { max-width: none; }
+    .filter-actions { margin-left: 0; width: 100%; }
+}

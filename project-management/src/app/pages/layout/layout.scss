@@ -166,6 +166,22 @@ $topbar-h: 52px;
 
     &:hover, &:focus-visible { background: #f3f5f8; outline: none; }
 
+    // ↗ after "Material Enrichment Update": open another copy in a new tab
+    .topnav-item-name { flex: 1; }
+    .topnav-open-copy {
+      flex: none;
+      margin-left: 10px;
+      background: none;
+      border: none;
+      padding: 3px 5px;
+      border-radius: 4px;
+      color: #7a8696;
+      cursor: pointer;
+      line-height: 1;
+      .pi { font-size: 11px; }
+      &:hover, &:focus-visible { color: $orange; background: #fff3e6; outline: none; }
+    }
+
     &.selected {
       color: $orange;
       font-weight: 600;

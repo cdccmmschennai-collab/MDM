@@ -1,22 +1,29 @@
 <app-page-layout>
 
-    <div page-header>
-        <nav class="navbar bg-white gpheader">
-            <div class="container-fluid">
-                <div class="d-flex align-items-center">
-                    <i class="fa-solid fa-box-open text-primary me-2"></i>
-                    <h5 class="mb-0 page-title">Report</h5>
+    <div page-content>
+        <div class="report-dashboard">
+
+            <!-- ===================== Dashboard header ===================== -->
+            <div class="dash-header">
+                <div>
+                    <h4 class="dash-title">Material Enrichment Report</h4>
+                    <p class="dash-subtitle">View and analyze material enrichment data across disciplines.</p>
+                </div>
+                <div class="dash-header-actions">
+                    <div class="last-updated">
+                        <i class="pi pi-clock"></i>
+                        <span>Last Updated</span>
+                        <strong>{{ loadedAt[activeMeta.value] ? (loadedAt[activeMeta.value] | date:'dd MMM yyyy, HH:mm') : '-' }}</strong>
+                    </div>
+                    <button pButton type="button" label="Refresh" icon="pi pi-refresh" class="btn-dash-outline"
+                        (click)="generateReport()" [disabled]="activeState.loading"></button>
                 </div>
             </div>
-        </nav>
-    </div>
-    <div page-content>
-        <div class="container py-2">
 
             <p-message *ngIf="apiErrorMessage" severity="error" icon="pi pi-times-circle"
                 styleClass="mb-2">{{ apiErrorMessage }}</p-message>
 
-            <p-tabs [value]="activeTab ?? 'mandatory'" (valueChange)="onTabChange($event)">
+            <p-tabs [value]="activeTab ?? 'mandatory'" (valueChange)="onTabChange($event)" [scrollable]="true" class="dash-tabs">
                 <p-tablist>
                     <p-tab value="mandatory">Mandatory Field Completion</p-tab>
                     <p-tab value="class">Attribute Value Population</p-tab>
@@ -24,11 +31,65 @@
                     <p-tab value="source-gap">Source Gap Report</p-tab>
                     <p-tab value="exact-duplicate">Exact Duplicate</p-tab>
                 </p-tablist>
+
+                <!-- ===================== Filter bar ===================== -->
+                <div class="dash-filters">
+                    <div class="filter-field">
+                        <label for="rptType">Report Type</label>
+                        <p-select inputId="rptType" [options]="tabs" optionLabel="label" optionValue="value"
+                            [ngModel]="activeMeta.value" (ngModelChange)="onTabChange($event)"
+                            styleClass="w-100"></p-select>
+                    </div>
+                    <div class="filter-field">
+                        <label for="rptDiscipline">Discipline</label>
+                        <p-select inputId="rptDiscipline" [options]="disciplineOptions" optionLabel="label"
+                            optionValue="value" [(ngModel)]="selectedDiscipline" (onChange)="onDisciplineChange()"
+                            placeholder="All Disciplines" [showClear]="true" styleClass="w-100"></p-select>
+                    </div>
+                    <div class="filter-actions">
+                        <button pButton type="button" label="Reset" icon="pi pi-filter-slash" class="btn-dash-outline"
+                            (click)="resetFilters()"></button>
+                        <button pButton type="button" label="Generate Report" icon="pi pi-sync" class="btn-dash-primary"
+                            (click)="generateReport()" [loading]="activeState.loading"
+                            [disabled]="activeState.loading"></button>
+                        <button appCan="export" pButton type="button" label="Download Excel" icon="pi pi-file-excel"
+                            class="btn-dash-success" (click)="downloadActiveExcel()"
+                            [loading]="activeState.downloading"
+                            [disabled]="activeState.downloading || !activeState.totalRecords"></button>
+                    </div>
+                </div>
+
+                <!-- ===================== KPI cards (from the active report's API totals) ===================== -->
+                <div class="kpi-grid">
+                    <app-kpi-card [label]="activeMeta.totalLabel" [value]="kpi.total" icon="pi pi-box" tone="blue"
+                        [loading]="activeState.loading"
+                        [hint]="selectedDiscipline ? 'Discipline: ' + selectedDiscipline : 'All disciplines'"></app-kpi-card>
+                    <app-kpi-card [label]="activeMeta.completeLabel" [value]="kpi.complete" icon="pi pi-check-circle"
+                        tone="green" [loading]="activeState.loading" hint="Meets the report criteria"></app-kpi-card>
+                    <app-kpi-card [label]="activeMeta.incompleteLabel" [value]="kpi.incomplete"
+                        icon="pi pi-exclamation-triangle" tone="orange" [loading]="activeState.loading"
+                        hint="Listed in the details table"></app-kpi-card>
+                    <app-kpi-card label="Completion Rate" [value]="kpi.rate" suffix="%" format="1.0-1"
+                        icon="pi pi-percentage" tone="purple" [loading]="activeState.loading"
+                        [hint]="activeMeta.completeLabel + ' / ' + activeMeta.totalLabel"></app-kpi-card>
+                </div>
+
+                <!-- ===================== Charts ===================== -->
+                <app-report-charts [rows]="chartRows" [total]="chartTotal" [completeKey]="activeMeta.completeKey"
+                    [completeLabel]="activeMeta.completeLabel" [incompleteLabel]="activeMeta.incompleteLabel"
+                    [title]="activeMeta.label" [loading]="activeState.loading"></app-report-charts>
+
+                <div *ngIf="selectedDiscipline" class="filter-note">
+                    <i class="pi pi-info-circle"></i>
+                    Discipline filter applies to the cards, charts and summary table. The item details table and
+                    Excel export list all disciplines.
+                </div>
+
                 <p-tabpanels>
 
                     <!-- ===================== 1. Mandatory Field Completion ===================== -->
                     <p-tabpanel value="mandatory">
-                        <p-card>
+                        <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
                                     <h6 class="mb-0 fw-semibold">Mandatory Field Completion - Discipline-wise</h6>
@@ -37,16 +98,9 @@
                                         values. Additional Information excluded. Enriched values first, otherwise
                                         Existing.</small>
                                 </div>
-                                <div class="d-flex gap-2">
-                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
-                                        class="btn btn-dark" (click)="refresh()" [disabled]="loading"></button>
-                                    <button appCan="export" pButton type="button" label="Download Excel"
-                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadExcel()"
-                                        [loading]="downloading" [disabled]="downloading || !totalRecords"></button>
-                                </div>
                             </div>
 
-                            <p-table [value]="summary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                            <p-table [value]="shownSummary['mandatory'] || summary" showGridlines styleClass="summary-table" [tableStyle]="{'min-width':'50rem'}">
                                 <ng-template pTemplate="header">
                                     <tr>
                                         <th>Discipline</th>
@@ -70,7 +124,7 @@
                                     </tr>
                                 </ng-template>
                                 <ng-template pTemplate="footer">
-                                    <tr *ngIf="total">
+                                    <tr *ngIf="total && !selectedDiscipline">
                                         <td class="fw-semibold">Total</td>
                                         <td class="fw-semibold">{{ total.total_items | number }}</td>
                                         <td class="fw-semibold">{{ total.complete_items | number }}</td>
@@ -88,10 +142,10 @@
                             </p-table>
                         </p-card>
 
-                        <div style="margin:5px"></div>
+                        <div class="dash-gap"></div>
 
                         <!-- Item details (expand a row for its Item Source Values) -->
-                        <p-card>
+                        <p-card styleClass="dash-card details-card">
                             <p-table #dt [value]="pageData" showGridlines [paginator]="true" [rows]="rowsize"
                                 [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="totalRecords" [lazy]="true"
                                 (onLazyLoad)="loadLazy($event)" [loading]="loading" dataKey="material_code"
@@ -175,7 +229,7 @@
 
                     <!-- ===================== 2. Class Attribute Completion ===================== -->
                     <p-tabpanel value="class">
-                        <p-card>
+                        <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
                                     <h6 class="mb-0 fw-semibold">Attribute Value Population - Discipline-wise</h6>
@@ -184,17 +238,9 @@
                                         completed. Not completed = empty, a placeholder value or no classification
                                         values. Enriched values first, otherwise Existing.</small>
                                 </div>
-                                <div class="d-flex gap-2">
-                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
-                                        class="btn btn-dark" (click)="refreshClass()" [disabled]="classLoading"></button>
-                                    <button appCan="export" pButton type="button" label="Download Excel"
-                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadClassExcel()"
-                                        [loading]="classDownloading"
-                                        [disabled]="classDownloading || !classTotalRecords"></button>
-                                </div>
                             </div>
 
-                            <p-table [value]="classSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                            <p-table [value]="shownSummary['class'] || classSummary" showGridlines styleClass="summary-table" [tableStyle]="{'min-width':'50rem'}">
                                 <ng-template pTemplate="header">
                                     <tr>
                                         <th>Discipline</th>
@@ -218,7 +264,7 @@
                                     </tr>
                                 </ng-template>
                                 <ng-template pTemplate="footer">
-                                    <tr *ngIf="classTotal">
+                                    <tr *ngIf="classTotal && !selectedDiscipline">
                                         <td class="fw-semibold">Total</td>
                                         <td class="fw-semibold">{{ classTotal.total_items | number }}</td>
                                         <td class="fw-semibold">{{ classTotal.complete_items | number }}</td>
@@ -236,10 +282,10 @@
                             </p-table>
                         </p-card>
 
-                        <div style="margin:5px"></div>
+                        <div class="dash-gap"></div>
 
                         <!-- Item details (expand a row for its Item Source Values) -->
-                        <p-card>
+                        <p-card styleClass="dash-card details-card">
                             <p-table #dtClass [value]="classPageData" showGridlines [paginator]="true"
                                 [rows]="classRowsize" [rowsPerPageOptions]="[10, 25, 50]"
                                 [totalRecords]="classTotalRecords" [lazy]="true" (onLazyLoad)="loadClassLazy($event)"
@@ -325,7 +371,7 @@
                     <!-- ===================== 3. Placeholder Detection ===================== -->
                     <!-- Same layout as tabs 1 and 2; mandatory + non-mandatory attributes, Additional Information excluded -->
                     <p-tabpanel value="placeholder">
-                        <p-card>
+                        <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
                                     <h6 class="mb-0 fw-semibold">Placeholder Detection - Discipline-wise</h6>
@@ -334,16 +380,9 @@
                                         non-mandatory attributes; Additional Information excluded. Enriched values
                                         first, otherwise Existing.</small>
                                 </div>
-                                <div class="d-flex gap-2">
-                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
-                                        class="btn btn-dark" (click)="refreshPh()" [disabled]="phLoading"></button>
-                                    <button appCan="export" pButton type="button" label="Download Excel"
-                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadPhExcel()"
-                                        [loading]="phDownloading" [disabled]="phDownloading || !phTotalRecords"></button>
-                                </div>
                             </div>
 
-                            <p-table [value]="phSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                            <p-table [value]="shownSummary['placeholder'] || phSummary" showGridlines styleClass="summary-table" [tableStyle]="{'min-width':'50rem'}">
                                 <ng-template pTemplate="header">
                                     <tr>
                                         <th>Discipline</th>
@@ -369,7 +408,7 @@
                                     </tr>
                                 </ng-template>
                                 <ng-template pTemplate="footer">
-                                    <tr *ngIf="phTotal">
+                                    <tr *ngIf="phTotal && !selectedDiscipline">
                                         <td class="fw-semibold">Total</td>
                                         <td class="fw-semibold">{{ phTotal.total_items | number }}</td>
                                         <td class="fw-semibold">{{ phTotal.clean_items | number }}</td>
@@ -388,10 +427,10 @@
                             </p-table>
                         </p-card>
 
-                        <div style="margin:5px"></div>
+                        <div class="dash-gap"></div>
 
                         <!-- Items with placeholder values (expand a row for its Item Source Values) -->
-                        <p-card>
+                        <p-card styleClass="dash-card details-card">
                             <p-table #dtPh [value]="phPageData" showGridlines [paginator]="true" [rows]="phRowsize"
                                 [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="phTotalRecords" [lazy]="true"
                                 (onLazyLoad)="loadPhLazy($event)" [loading]="phLoading" dataKey="material_code"
@@ -476,7 +515,7 @@
                     <!-- ===================== 4. Source Gap Report ===================== -->
                     <!-- Same layout as tabs 1-3; enriched records whose values have no source reference -->
                     <p-tabpanel value="source-gap">
-                        <p-card>
+                        <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
                                     <h6 class="mb-0 fw-semibold">Source Gap Report - Discipline-wise</h6>
@@ -485,16 +524,9 @@
                                         Links, Vendor, SAP, Physical verification, Web research, ...) or a URL. Records
                                         with at least one referenced value are not listed.</small>
                                 </div>
-                                <div class="d-flex gap-2">
-                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
-                                        class="btn btn-dark" (click)="refreshSg()" [disabled]="sgLoading"></button>
-                                    <button appCan="export" pButton type="button" label="Download Excel"
-                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadSgExcel()"
-                                        [loading]="sgDownloading" [disabled]="sgDownloading || !sgTotalRecords"></button>
-                                </div>
                             </div>
 
-                            <p-table [value]="sgSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                            <p-table [value]="shownSummary['source-gap'] || sgSummary" showGridlines styleClass="summary-table" [tableStyle]="{'min-width':'50rem'}">
                                 <ng-template pTemplate="header">
                                     <tr>
                                         <th>Discipline</th>
@@ -518,7 +550,7 @@
                                     </tr>
                                 </ng-template>
                                 <ng-template pTemplate="footer">
-                                    <tr *ngIf="sgTotal">
+                                    <tr *ngIf="sgTotal && !selectedDiscipline">
                                         <td class="fw-semibold">Total</td>
                                         <td class="fw-semibold">{{ sgTotal.total_items | number }}</td>
                                         <td class="fw-semibold">{{ sgTotal.sourced_items | number }}</td>
@@ -536,10 +568,10 @@
                             </p-table>
                         </p-card>
 
-                        <div style="margin:5px"></div>
+                        <div class="dash-gap"></div>
 
                         <!-- Enriched records with a source gap (expand a row for its Item Source Values) -->
-                        <p-card>
+                        <p-card styleClass="dash-card details-card">
                             <p-table #dtSg [value]="sgPageData" showGridlines [paginator]="true" [rows]="sgRowsize"
                                 [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="sgTotalRecords" [lazy]="true"
                                 (onLazyLoad)="loadSgLazy($event)" [loading]="sgLoading" dataKey="material_code"
@@ -624,7 +656,7 @@
                     <!-- ===================== 5. Exact Duplicate ===================== -->
                     <!-- Same layout as tabs 1-4; same Mfr + Part Number, description and attribute values -->
                     <p-tabpanel value="exact-duplicate">
-                        <p-card>
+                        <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
                                     <h6 class="mb-0 fw-semibold">Exact Duplicate - Discipline-wise</h6>
@@ -633,16 +665,9 @@
                                         values (Enriched values first, otherwise Existing). Records linked through
                                         several shared part numbers form one group.</small>
                                 </div>
-                                <div class="d-flex gap-2">
-                                    <button pButton type="button" label="Refresh" icon="pi pi-refresh"
-                                        class="btn btn-dark" (click)="refreshDup()" [disabled]="dupLoading"></button>
-                                    <button appCan="export" pButton type="button" label="Download Excel"
-                                        icon="pi pi-file-excel" class="btn btn-success" (click)="downloadDupExcel()"
-                                        [loading]="dupDownloading" [disabled]="dupDownloading || !dupTotalRecords"></button>
-                                </div>
                             </div>
 
-                            <p-table [value]="dupSummary" showGridlines [tableStyle]="{'min-width':'50rem'}">
+                            <p-table [value]="shownSummary['exact-duplicate'] || dupSummary" showGridlines styleClass="summary-table" [tableStyle]="{'min-width':'50rem'}">
                                 <ng-template pTemplate="header">
                                     <tr>
                                         <th>Discipline</th>
@@ -664,7 +689,7 @@
                                     </tr>
                                 </ng-template>
                                 <ng-template pTemplate="footer">
-                                    <tr *ngIf="dupTotal">
+                                    <tr *ngIf="dupTotal && !selectedDiscipline">
                                         <td class="fw-semibold">Total</td>
                                         <td class="fw-semibold">{{ dupTotal.total_items | number }}</td>
                                         <td class="fw-semibold">{{ dupTotal.unique_items | number }}</td>
@@ -681,10 +706,10 @@
                             </p-table>
                         </p-card>
 
-                        <div style="margin:5px"></div>
+                        <div class="dash-gap"></div>
 
                         <!-- Duplicate records, grouped (expand a row for its Item Source Values) -->
-                        <p-card>
+                        <p-card styleClass="dash-card details-card">
                             <p-table #dtDup [value]="dupPageData" showGridlines [paginator]="true" [rows]="dupRowsize"
                                 [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="dupTotalRecords" [lazy]="true"
                                 (onLazyLoad)="loadDupLazy($event)" [loading]="dupLoading" dataKey="material_code"

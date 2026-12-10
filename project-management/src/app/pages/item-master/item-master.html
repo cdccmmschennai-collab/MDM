@@ -169,6 +169,20 @@
                                     placeholder="Select Item Code" optionLabel="label" optionValue="id"
                                     [filter]="true" filterBy="label" [virtualScroll]="true" [virtualScrollItemSize]="38"
                                     class="full-width" (onChange)="onItemCodeChange($event)">
+                                    <!-- option: click = select here (as before); ↗ icon or Ctrl/Cmd + click = open the
+                                         material in a new Material Enrichment Update tab (this page stays as it is) -->
+                                    <ng-template let-opt #item>
+                                        <div class="im-mat-option" (click)="onMaterialOptionClick(opt.id, $event)">
+                                            <span class="im-mat-code">{{ opt.label }}</span>
+                                            <button type="button" class="im-mat-newtab"
+                                                title="Open in Material Enrichment Update (new tab)"
+                                                aria-label="Open in Material Enrichment Update (new tab)"
+                                                (mousedown)="$event.preventDefault(); $event.stopPropagation()"
+                                                (click)="openMaterialInTab(opt.id, $event)">
+                                                <i class="pi pi-external-link"></i>
+                                            </button>
+                                        </div>
+                                    </ng-template>
                                 </p-select>
                                 <label *ngIf="isItemMasterEditMode" block mb-2 class="app-lab">
                                     {{formData.item_code}}

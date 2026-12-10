@@ -6,22 +6,25 @@
   <!-- ===================== Header ===================== -->
   <div class="im2-header">
     <div class="im2-title-block">
-      <nav class="im2-breadcrumb">
-        <span>Item Master</span><i class="pi pi-angle-right"></i><span class="current">Enrichment</span>
-      </nav>
       <div class="im2-title">
         <h1>{{ txtShortDesc || 'Select a material' }}</h1>
-        <span class="im2-badge" [ngClass]="'tone-' + workflowStatus.tone">{{ workflowStatus.label }}</span>
-        <!-- Class image (only for classes with one), beside the heading; click opens the full image. -->
-        <a *ngIf="classImage as img" class="im2-class-image" [href]="img" target="_blank" rel="noopener"
-          [title]="classInfo?.title">
-          <img [src]="img" [alt]="classInfo?.title" (error)="classImageFailed = img">
-        </a>
+        <!-- length of the short description shown as the heading -->
+        <span class="im2-counter im2-title-counter" *ngIf="txtShortDesc"
+          title="Short Description: characters used / maximum">{{ textLength(txtShortDesc) }} / {{ SHORT_DESC_LIMIT }} characters</span>
+        <!-- opens the attachment popup -->
+        <button type="button" class="at-open" (click)="attachDialogOpen = true"
+          title="Attachments" aria-label="Attachments" aria-haspopup="dialog">
+          <i class="pi pi-paperclip"></i><span class="at-count" *ngIf="itemAttachments.length">{{ itemAttachments.length }}</span>
+        </button>
       </div>
       <div class="im2-note" *ngIf="historyNote"><i class="pi pi-history"></i> {{ historyNote }}</div>
     </div>
 
     <div class="im2-actions">
+      <!-- material count: position of the selected Material Code in the list Previous / Next move through -->
+      <span class="im2-item-count" *ngIf="itemCodeList.length" aria-live="polite">
+        Item <b>{{ itemPosition ?? '–' }}</b> of <b>{{ itemCodeList.length }}</b>
+      </span>
       <button type="button" class="im2-btn" (click)="prevItem()" [disabled]="!canPrev">
         <i class="pi pi-chevron-left"></i> Previous
       </button>
@@ -72,29 +75,54 @@
           <p-select [options]="itemCodeList" [(ngModel)]="formData.item_code" [showClear]="true"
             placeholder="Select Material" optionLabel="label" optionValue="id" [filter]="true" filterBy="label"
             [virtualScroll]="true" [virtualScrollItemSize]="32" (onChange)="onMaterialChange($event)"
-            appendTo="body"></p-select>
+            appendTo="body">
+            <!-- option: click = open here (as before); ↗ icon or Ctrl/Cmd + click = open in a new header tab of the app
+                 (same browser tab), so this screen and its unsaved changes stay as they are under their own tab -->
+            <ng-template let-opt #item>
+              <div class="im2-mat-option" (click)="onMaterialOptionClick(opt.id, $event)">
+                <span class="im2-mat-code">{{ opt.label }}</span>
+                <button type="button" class="im2-mat-newtab" *ngIf="opt.id !== formData.item_code"
+                  title="Open in a new tab (keeps this page's unsaved changes)" aria-label="Open in a new tab"
+                  (mousedown)="$event.preventDefault(); $event.stopPropagation()"
+                  (click)="openMaterialInTab(opt.id, $event)">
+                  <i class="pi pi-external-link"></i>
+                </button>
+              </div>
+            </ng-template>
+          </p-select>
         </div>
       </div>
 
-    <div class="im2-card im2-attributes">
+    <div class="im2-card im2-attributes" [ngClass]="'density-' + attrDensity">
       <div class="im2-card-head">
         <h2>Attributes</h2>
-        <span class="im2-muted im2-fill-count">{{ mandatoryFilled }} of {{ mandatoryTotal }} filled</span>
+        <!-- "Required" label + "X of Y filled" badge, kept together on the right of the header -->
+        <span class="im2-fill-wrap">
+          <span class="im2-fill-label">Required</span>
+          <span class="im2-muted im2-fill-count">{{ mandatoryFilled }} of {{ mandatoryTotal }} filled</span>
+        </span>
+        <!-- row density of the table below: density-* class on the card (stylesheet variables). Compact also hides
+             Enrich Status and shrinks the rows so that all attributes fit on one screen (fitCompact) -->
+        <div class="im2-density" role="group" aria-label="Table density">
+          <button type="button" *ngFor="let d of attrDensities" [class.active]="attrDensity === d.key"
+            [attr.aria-pressed]="attrDensity === d.key" (click)="setAttrDensity(d.key)">{{ d.label }}</button>
+        </div>
       </div>
 
       <p-table #enrichedAttributeTable [value]="enrished_attributeForm" dataKey="sequence_number"
         [scrollable]="true" styleClass="im2-table im2-attr-table"
-        [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '960px' }">
-        <!-- widths: fixed px for the short columns, the rest shared 20 / 20 / 26 so every header fits on one line
-             (min-width = fixed px / remaining share: 324 / 0.34 ≈ 960; narrower screens scroll sideways) -->
+        [tableStyle]="{ 'table-layout': 'fixed', 'width': '100%' }">
+        <!-- widths: all in % of the card, so the table always fits its container at any zoom / screen width
+             (no min-width, no sideways scroll); long text and headers wrap instead of being cut off.
+             Without the Web Validation column (showWebValidation) the others share its space in proportion -->
         <ng-template pTemplate="header">
           <tr>
-            <th style="width:52px">Seq</th>
-            <th style="width:20%">Attribute</th>
-            <th style="width:20%">Value</th>
-            <th style="width:26%">Data Source / URL</th>
-            <th style="width:140px" class="im2-center-col">Enrichment Status</th>
-            <th style="width:132px" class="im2-verify-col"
+            <th style="width:6%" class="im2-center-col">Seq</th>
+            <th style="width:21%">Attribute</th>
+            <th style="width:21%">Value</th>
+            <th style="width:22%">Data Source / URL</th>
+            <th style="width:15%" class="im2-center-col" *ngIf="attrDensity !== 'compact'">Enrich Status</th>
+            <th style="width:15%" class="im2-verify-col" *ngIf="showWebValidation"
               title="Is the value on its source page? (the row's URL, else the verified manufacturer part number sources)">Web Validation</th>
           </tr>
         </ng-template>
@@ -105,7 +133,7 @@
             <td class="im2-attr" [title]="row.attribute_details?.attribute_value">
               {{ row.attribute_details?.attribute_value }}<span class="im2-req" *ngIf="row.mandatory">*</span>
             </td>
-            <td [pEditableColumn]="row.value" [pEditableColumnField]="row.value_id" [pEditableColumnRowIndex]="row.id">
+            <td data-edit [pEditableColumn]="row.value" [pEditableColumnField]="row.value_id" [pEditableColumnRowIndex]="row.id">
               <p-cellEditor>
                 <ng-template pTemplate="input">
                   <p-autoComplete [(ngModel)]="row.valueText" [suggestions]="row.filteredValues"
@@ -135,8 +163,9 @@
             <td>
               <div class="im2-source">
                 <div class="im2-source-row">
-                  <p-select [options]="dataSourceList" [ngModelOptions]="{standalone: true}" [(ngModel)]="row.datasource"
-                    optionLabel="dataSource_value" optionValue="id" placeholder="Select source" [showClear]="true"
+                  <!-- shown in Title Case (label); the saved value is still the record id -->
+                  <p-select data-edit [options]="dataSourceOptions" [ngModelOptions]="{standalone: true}" [(ngModel)]="row.datasource"
+                    optionLabel="label" optionValue="id" [placeholder]="isPlaceholderValue(row) ? '--' : 'Select source'" [showClear]="true"
                     appendTo="body" styleClass="im2-cell-select im2-source-select"></p-select>
                   <button type="button" class="im2-source-toggle" *ngIf="showSourceUrl(row)"
                     (click)="toggleSourceUrl(row)" [attr.aria-expanded]="isSourceUrlOpen(row)"
@@ -145,7 +174,7 @@
                   </button>
                 </div>
                 <div class="im2-source-url" *ngIf="showSourceUrl(row) && isSourceUrlOpen(row)">
-                  <input type="text" pInputText class="im2-cell-input" [(ngModel)]="row.dataURL"
+                  <input data-edit type="text" pInputText class="im2-cell-input" [(ngModel)]="row.dataURL"
                     [ngModelOptions]="{standalone: true}" maxlength="2000" placeholder="https://…"
                     [title]="row.dataURL || ''" />
                   <a *ngIf="isLink(row.dataURL)" class="im2-source-link" [href]="row.dataURL.trim()"
@@ -155,19 +184,22 @@
                 </div>
               </div>
             </td>
-            <td class="im2-center-col">
+            <td class="im2-center-col" *ngIf="attrDensity !== 'compact'">
               <span class="im2-badge" [ngClass]="'tone-' + attrStatus(row).tone">{{ attrStatus(row).label }}</span>
             </td>
-            <!-- Web Validation: VERIFY (value found in the actual source content) / Mismatched (page read, value not on it) /
-                 Need to be verify (no readable source); blank when the row has no value.
+            <!-- Web Validation: ✓ Verified (value + heading on the source, green) / ⚠ Check (value found under a different
+                 heading, orange) / ! Review (value not found or no readable source, yellowish orange);
+                 blank when the row has no value. Hover shows the reason, source URL and page snippet.
                  Re-checked automatically when the value, the source URL or the manufacturer references change. -->
-            <td class="im2-verify-col">
+            <td class="im2-verify-col" *ngIf="showWebValidation">
               <ng-container *ngIf="isFilled(row)">
                 <ng-container *ngIf="verifyResult(row) as v; else verifying">
-                  <!-- same badge as Enrichment Status: green (tone-ok) / red (tone-error) -->
-                  <span *ngIf="v.state === 'valid'" class="im2-badge tone-ok im2-verify-badge" [title]="verifyTitle(v)">VERIFY</span>
-                  <span *ngIf="v.state === 'invalid'" class="im2-badge tone-error im2-verify-badge" [title]="verifyTitle(v)">Mismatched</span>
-                  <span *ngIf="v.state === 'unchecked'" class="im2-badge tone-warn im2-verify-badge" [title]="verifyTitle(v)">Need to be verify</span>
+                  <span *ngIf="v.state === 'verified'" class="im2-badge im2-verify-badge vs-verified" [title]="verifyTitle(v)">
+                    <i class="pi pi-check" aria-hidden="true"></i>Verified</span>
+                  <span *ngIf="v.state === 'check'" class="im2-badge im2-verify-badge vs-check" [title]="verifyTitle(v)">
+                    <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>Check</span>
+                  <span *ngIf="v.state === 'review'" class="im2-badge im2-verify-badge vs-review" [title]="verifyTitle(v)">
+                    <i class="pi pi-exclamation-circle" aria-hidden="true"></i>Review</span>
                 </ng-container>
                 <ng-template #verifying>
                   <i class="pi pi-spin pi-spinner im2-verify muted" role="img" aria-label="Checking" title="Checking the source…"></i>
@@ -178,7 +210,7 @@
         </ng-template>
 
         <ng-template pTemplate="emptymessage">
-          <tr><td colspan="6" class="im2-empty">Select a Material Code to load its attributes.</td></tr>
+          <tr><td [attr.colspan]="(showWebValidation ? 6 : 5) - (attrDensity === 'compact' ? 1 : 0)" class="im2-empty">Select a Material Code to load its attributes.</td></tr>
         </ng-template>
       </p-table>
     </div>
@@ -194,9 +226,6 @@
               <p-tab *ngFor="let t of textTabs" [value]="t.key">
                 {{ t.label }}<span class="tx-dot" *ngIf="hasText(t.key)" title="Enriched text entered"></span>
               </p-tab>
-              <p-tab value="attachments">
-                <i class="pi pi-paperclip"></i> Attachment<span class="at-count" *ngIf="itemAttachments.length">{{ itemAttachments.length }}</span>
-              </p-tab>
             </p-tablist>
           </div>
           <p-tabpanels>
@@ -210,7 +239,7 @@
                 <!-- compare on: the highlight layer sits under a transparent textarea, so the text stays editable -->
                 <div class="tx-wrap" [class.tx-compare]="compareMode[t.key]">
                   <div class="tx-backdrop" #bd aria-hidden="true"><ng-container *ngIf="compareMode[t.key]"><ng-container *ngFor="let s of diffSegments(t.key); let last = last"><mark *ngIf="s.added" class="tx-added">{{ s.text }}</mark><ng-container *ngIf="!s.added">{{ s.text }}</ng-container>{{ last ? ' ' : NL }}</ng-container></ng-container></div>
-                  <textarea pTextarea #ta class="im2-ta tx-ta" [maxlength]="TEXT_LIMIT" [readonly]="!hasItem"
+                  <textarea data-edit pTextarea #ta class="im2-ta tx-ta" [maxlength]="TEXT_LIMIT" [readonly]="!hasItem || editLock.locked"
                     [ngModel]="enrichedText(t.key)" (ngModelChange)="setEnrichedText(t.key, $event)"
                     [ngModelOptions]="{standalone: true}" (scroll)="syncScroll(ta, bd)"
                     [placeholder]="hasItem ? 'Enter enriched ' + t.label : 'Select a material first'"></textarea>
@@ -227,63 +256,6 @@
                 </div>
               </div>
 
-            </p-tabpanel>
-
-            <!-- Attachment tab: files of the material (PDF, Word, Excel/CSV, images; 25 MB each).
-                 Linked to the Material Code, so uploads work as soon as a material is selected (no Save needed). -->
-            <p-tabpanel value="attachments">
-              <div class="at-section">
-                <div class="at-head">
-                  <label>Attachment <span class="im2-muted" *ngIf="itemAttachments.length">({{ itemAttachments.length }})</span></label>
-                  <button type="button" class="im2-btn im2-btn-primary" (click)="fileInput.click()"
-                    [disabled]="!canAttach || uploading > 0" title="Add one or more files">
-                    <i class="pi pi-plus"></i> Add Attachment
-                  </button>
-                </div>
-
-                <!-- Upload area: click to browse or drag files onto it. Disabled (with the reason) until uploads are possible. -->
-                <input #fileInput type="file" class="at-file-input" multiple [accept]="ATTACH_ACCEPT"
-                  (change)="onPickFiles(fileInput)" />
-                <div class="at-drop" role="button" [attr.tabindex]="canAttach && !uploading ? 0 : -1"
-                  [attr.aria-disabled]="!canAttach || uploading > 0"
-                  [class.disabled]="!canAttach" [class.busy]="uploading > 0" [class.over]="dragOver"
-                  (click)="canAttach && !uploading && fileInput.click()"
-                  (keydown.enter)="canAttach && !uploading && fileInput.click()"
-                  (keydown.space)="$event.preventDefault(); canAttach && !uploading && fileInput.click()"
-                  (dragover)="onDragOver($event)" (dragleave)="dragOver = false" (drop)="onDropFiles($event)">
-                  <i class="pi at-drop-icon" [ngClass]="uploading ? 'pi-spin pi-spinner' : 'pi-cloud-upload'"></i>
-                  <ng-container *ngIf="canAttach; else dropDisabled">
-                    <span class="at-drop-title">{{ uploading ? 'Uploading ' + uploading + ' file(s)…' : 'Drag & drop files here or click to upload' }}</span>
-                    <span class="at-drop-sub">PDF, Word, Excel/CSV or images, up to 25 MB each</span>
-                  </ng-container>
-                  <ng-template #dropDisabled>
-                    <span class="at-drop-title">
-                      {{ !hasItem ? 'Select a material first' : 'Edit permission is needed to upload' }}
-                    </span>
-                  </ng-template>
-                </div>
-
-                <ul class="at-list" *ngIf="itemAttachments.length; else noAttachments">
-                  <li *ngFor="let a of itemAttachments" class="at-item">
-                    <i class="pi at-icon" [ngClass]="attachIcon(a)"></i>
-                    <button type="button" class="at-name" (click)="downloadAttachment(a)"
-                      [title]="'Download ' + a.file_name">{{ a.file_name }}</button>
-                    <span class="at-meta" [title]="(a.created_by_username ? 'By ' + a.created_by_username + ', ' : '') + (a.created_date | date:'medium')">
-                      {{ fileSize(a.file_size) }}
-                    </span>
-                    <button type="button" class="at-action" (click)="downloadAttachment(a)" title="Download">
-                      <i class="pi pi-download"></i>
-                    </button>
-                    <button type="button" class="at-action at-delete" *ngIf="canAttach"
-                      (click)="confirmRemoveAttachment(a)" title="Delete">
-                      <i class="pi pi-trash"></i>
-                    </button>
-                  </li>
-                </ul>
-                <ng-template #noAttachments>
-                  <p class="at-empty" *ngIf="hasItem">{{ attachmentsLoading ? 'Loading…' : 'No attachments yet.' }}</p>
-                </ng-template>
-              </div>
             </p-tabpanel>
           </p-tabpanels>
         </p-tabs>
@@ -451,28 +423,30 @@
   <div class="im2-card">
     <div class="im2-card-head">
       <h2>Manufacturer &amp; Part Numbers</h2>
-      <button type="button" class="im2-btn im2-btn-primary" (click)="addManufacturerReference()"
+      <button data-edit type="button" class="im2-btn im2-btn-primary" (click)="addManufacturerReference()"
         [disabled]="!isAddManufacturerReference">
         <i class="pi pi-plus"></i> Add Manufacturer
       </button>
     </div>
 
     <p-table #enrichedManfuactureTable [value]="enrished_manufacturer_reference" dataKey="uuid" editMode="row"
-      [scrollable]="true" styleClass="im2-table im2-mfr-table" [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '1680px' }">
+      [scrollable]="true" styleClass="im2-table im2-mfr-table" [tableStyle]="{ 'table-layout': 'fixed', 'width': '100%' }">
+      <!-- widths: all in % of the card (total 100), so the table fits the screen at any zoom without sideways
+           scrolling; long numbers and headers wrap inside their column instead of being cut off -->
       <ng-template pTemplate="header">
         <tr>
-          <th style="width:130px">HERS Number</th>
-          <th style="width:130px">Manufacturer Number</th>
-          <th style="width:240px">Manufacturer Part Number</th>
-          <th style="width:150px">OEM Part Number</th>
-          <th style="width:140px">OEM Model</th>
-          <th style="width:130px">OEM Serial</th>
-          <th style="width:130px">Drawing Number</th>
-          <th style="width:110px">Position Number</th>
-          <th style="width:120px">Tag Number</th>
-          <th style="width:120px">Assembly Number</th>
-          <th style="width:80px">Check</th>
-          <th style="width:110px">Actions</th>
+          <th style="width:7%">HERS Number</th>
+          <th style="width:8%">Manufacturer Number</th>
+          <th style="width:15%">Manufacturer Part Number</th>
+          <th style="width:9%">OEM Part Number</th>
+          <th style="width:9%">OEM Model</th>
+          <th style="width:8%">OEM Serial</th>
+          <th style="width:8%">Drawing Number</th>
+          <th style="width:7%">Position Number</th>
+          <th style="width:7%">Tag Number</th>
+          <th style="width:7%">Assembly Number</th>
+          <th style="width:7%" class="im2-center-col">Check</th>
+          <th style="width:8%" class="im2-center-col">Actions</th>
         </tr>
       </ng-template>
       <ng-template pTemplate="body" let-record let-i="rowIndex" let-editing="editing">
@@ -605,10 +579,10 @@
               <ng-template pTemplate="output">{{ record.assembly_number }}</ng-template>
             </p-cellEditor>
           </td>
-          <td>
+          <td class="im2-center-col">
             <span class="im2-badge" [ngClass]="mfrCheck(record) === 'Valid' ? 'tone-ok' : 'tone-warn'">{{ mfrCheck(record) }}</span>
           </td>
-          <td class="im2-row-actions">
+          <td data-edit class="im2-row-actions">
             <button *ngIf="!editing" pButton type="button" icon="pi pi-pencil" class="p-button-text"
               (click)="onRowEditInitManufacture(record)" pInitEditableRow></button>
             <button *ngIf="editing" pButton type="button" icon="pi pi-check" class="p-button-text p-button-success"
@@ -627,4 +601,86 @@
   </div>
 </div>
 
+<!-- Another copy of this page is editing the same material: view-only here -->
+<p-dialog [(visible)]="lockDialogOpen" [modal]="true" [closable]="true" [closeOnEscape]="true"
+  [draggable]="false" [resizable]="false" appendTo="body" header="Code Already Being Edited"
+  [style]="{ width: '440px' }" [breakpoints]="{ '640px': '94vw' }">
+  <p class="im2-lock-msg">{{ lockMessage }}</p>
+  <ng-template pTemplate="footer">
+    <button type="button" class="im2-btn im2-btn-primary" (click)="lockDialogOpen = false">OK</button>
+  </ng-template>
+</p-dialog>
+
+<!-- Attachment popup (paperclip beside the page heading): files of the material (PDF, Word, Excel/CSV, images; 25 MB each).
+     Linked to the Material Code, so uploads work as soon as a material is selected (no Save needed). -->
+<p-dialog [(visible)]="attachDialogOpen" [modal]="true" [closable]="true" [closeOnEscape]="true"
+  [dismissableMask]="true" [draggable]="false" [resizable]="false" appendTo="body" header="Attachments"
+  [style]="{ width: '560px' }" [breakpoints]="{ '640px': '94vw' }">
+  <div class="at-section">
+    <div class="at-head">
+      <label>Attachment <span class="im2-muted" *ngIf="itemAttachments.length">({{ itemAttachments.length }})</span></label>
+      <button type="button" class="im2-btn im2-btn-primary" (click)="fileInput.click()"
+        [disabled]="!canAttach || uploading > 0" title="Add one or more files">
+        <i class="pi pi-plus"></i> Add Attachment
+      </button>
+    </div>
+
+    <!-- Upload area: click to browse or drag files onto it. Disabled (with the reason) until uploads are possible. -->
+    <input #fileInput type="file" class="at-file-input" multiple [accept]="ATTACH_ACCEPT"
+      (change)="onPickFiles(fileInput)" />
+    <div class="at-drop" role="button" [attr.tabindex]="canAttach && !uploading ? 0 : -1"
+      [attr.aria-disabled]="!canAttach || uploading > 0"
+      [class.disabled]="!canAttach" [class.busy]="uploading > 0" [class.over]="dragOver"
+      (click)="canAttach && !uploading && fileInput.click()"
+      (keydown.enter)="canAttach && !uploading && fileInput.click()"
+      (keydown.space)="$event.preventDefault(); canAttach && !uploading && fileInput.click()"
+      (dragover)="onDragOver($event)" (dragleave)="dragOver = false" (drop)="onDropFiles($event)">
+      <i class="pi at-drop-icon" [ngClass]="uploading ? 'pi-spin pi-spinner' : 'pi-cloud-upload'"></i>
+      <ng-container *ngIf="canAttach; else dropDisabled">
+        <span class="at-drop-title">{{ uploading ? 'Uploading ' + uploading + ' file(s)…' : 'Drag & drop files here or click to upload' }}</span>
+        <span class="at-drop-sub">PDF, Word, Excel/CSV or images, up to 25 MB each</span>
+      </ng-container>
+      <ng-template #dropDisabled>
+        <span class="at-drop-title">
+          {{ !hasItem ? 'Select a material first' : 'Edit permission is needed to upload' }}
+        </span>
+      </ng-template>
+    </div>
+
+    <ul class="at-list" *ngIf="itemAttachments.length; else noAttachments">
+      <li *ngFor="let a of itemAttachments" class="at-item">
+        <i class="pi at-icon" [ngClass]="attachIcon(a)"></i>
+        <button type="button" class="at-name" (click)="downloadAttachment(a)"
+          [title]="'Download ' + a.file_name">{{ a.file_name }}</button>
+        <span class="at-meta" [title]="(a.created_by_username ? 'By ' + a.created_by_username + ', ' : '') + (a.created_date | date:'medium')">
+          {{ fileSize(a.file_size) }}
+        </span>
+        <button type="button" class="at-action" (click)="downloadAttachment(a)" title="Download">
+          <i class="pi pi-download"></i>
+        </button>
+        <button type="button" class="at-action at-delete" *ngIf="canAttach"
+          (click)="confirmRemoveAttachment(a)" title="Delete">
+          <i class="pi pi-trash"></i>
+        </button>
+      </li>
+    </ul>
+    <ng-template #noAttachments>
+      <p class="at-empty" *ngIf="hasItem">{{ attachmentsLoading ? 'Loading…' : 'No attachments yet.' }}</p>
+    </ng-template>
+  </div>
+</p-dialog>
+
 <p-confirmDialog header="Confirm Delete" icon="pi pi-exclamation-triangle"></p-confirmDialog>
+
+<!-- Reset confirmation only (own key, so the delete confirmations above keep their look) -->
+<p-confirmDialog #resetDlg key="im2Reset">
+  <ng-template #icon><i class="pi pi-exclamation-triangle im2-reset-icon"></i></ng-template>
+  <ng-template #footer>
+    <!-- "No" is first in the markup so it keeps the initial focus (Enter never discards by accident);
+         the row is reversed in the stylesheet, so "Yes" is shown first. -->
+    <div class="im2-reset-actions">
+      <button type="button" class="im2-btn im2-btn-primary" (click)="resetDlg.onReject()">No</button>
+      <button type="button" class="im2-btn im2-btn-primary" (click)="resetDlg.onAccept()">Yes</button>
+    </div>
+  </ng-template>
+</p-confirmDialog>
