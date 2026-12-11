@@ -52,14 +52,12 @@ $bg: #f4f7fb;
 
 /* ---------- Buttons ---------- */
 :host ::ng-deep {
-    .btn-dash-primary, .btn-dash-success, .btn-dash-outline {
+    .btn-dash-success, .btn-dash-outline {
         border-radius: 8px;
         font-weight: 600;
         padding: .5rem 1rem;
         white-space: nowrap;
     }
-    .btn-dash-primary { background: $navy; border-color: $navy; color: #fff; }
-    .btn-dash-primary:not(:disabled):hover { background: #163a63; border-color: #163a63; }
     .btn-dash-success { background: $green; border-color: $green; color: #fff; }
     .btn-dash-success:not(:disabled):hover { background: #1a8548; border-color: #1a8548; }
     .btn-dash-outline { background: #fff; border: 1px solid #cfd8e3; color: $navy; }
@@ -83,23 +81,51 @@ $bg: #f4f7fb;
     .p-tabpanels { background: transparent; padding: 14px 0 0; }
 }
 
-/* ---------- Filter bar ---------- */
-.dash-filters {
-    display: flex;
+/* ---------- Sub tabs (Exact Duplicate types) ---------- */
+.sub-tabs {
+    display: inline-flex;
     flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 14px;
+    gap: 4px;
+    margin-bottom: 14px;
+    padding: 4px;
     background: #fff;
     border: 1px solid $border;
     border-radius: 12px;
-    padding: 14px 18px;
-    margin-bottom: 16px;
     box-shadow: 0 2px 8px rgba(11, 37, 69, .05);
 }
 
+.sub-tab {
+    border: 0;
+    border-radius: 8px;
+    padding: .45rem 1rem;
+    background: transparent;
+    color: $muted;
+    font-size: .875rem;
+    font-weight: 600;
+
+    &:hover { background: #eef3fa; color: $blue; }
+    &.active { background: $blue; color: #fff; }
+}
+
+/* ---------- Filter + KPI panel ---------- */
+.dash-panel {
+    background: #fff;
+    border: 1px solid $border;
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    box-shadow: 0 2px 8px rgba(11, 37, 69, .05);
+}
+
+.dash-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
 .filter-field {
-    flex: 1 1 220px;
-    max-width: 320px;
+    flex: 0 1 200px;
 
     label {
         display: block;
@@ -131,9 +157,22 @@ $bg: #f4f7fb;
 /* ---------- KPI cards ---------- */
 .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-    margin-bottom: 16px;
+    flex: 1 1 0;
+    min-width: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+
+    &.kpi-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Compact cards so they fit on the filter row (the discipline hint is already shown by the dropdown) */
+:host ::ng-deep .dash-panel {
+    .kpi-card { gap: 10px; padding: 6px 12px; box-shadow: none; }
+    .kpi-icon { flex: 0 0 34px; height: 34px; border-radius: 8px; font-size: 1rem; }
+    .kpi-label { font-size: .7rem; line-height: 1.2; }
+    .kpi-value { font-size: 1.25rem; }
+    .kpi-skeleton { height: 20px; margin: 2px 0; }
+    .kpi-hint { display: none; }
 }
 
 /* ---------- Report cards and tables ---------- */
@@ -188,12 +227,17 @@ $bg: #f4f7fb;
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1199.98px) {
-    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi-grid.kpi-grid-4 { order: 1; flex: 1 1 100%; }
+}
+
+@media (max-width: 991.98px) {
+    .kpi-grid { order: 1; flex: 1 1 100%; }
+    .kpi-grid.kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 767.98px) {
     .report-dashboard { padding: 12px; }
-    .kpi-grid { grid-template-columns: minmax(0, 1fr); }
-    .filter-field { max-width: none; }
+    .kpi-grid, .kpi-grid.kpi-grid-4 { grid-template-columns: minmax(0, 1fr); }
+    .filter-field { flex: 1 1 100%; }
     .filter-actions { margin-left: 0; width: 100%; }
 }

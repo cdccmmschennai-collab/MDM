@@ -162,7 +162,17 @@ COUNT_KEYS = ('missing_count', 'mandatory_required', 'mandatory_completed',  # M
               'required', 'completed', 'incomplete',                      # Class Attribute report
               'checked', 'valid', 'placeholders', 'mandatory_placeholders',  # Placeholder Detection
               'values', 'with_source', 'without_source',                  # Source Gap Report
-              'group_id', 'group_size', 'manufacturer', 'part_number', 'attribute_values')  # Exact Duplicate
+              'row_key', 'group_id', 'group_size', 'manufacturer', 'part_number', 'attribute_values',  # Part Number Duplicate
+              'attribute_text')                                           # Attribute Duplicate
+
+
+def item_details(codes):
+    """{material_code: item fields shown in the report tables}."""
+    return {
+        r['material_code']: r for r in ItemSource.objects.filter(material_code__in=codes).values(
+            'material_code', 'short_desc', 'company_code', uom_code=F('uom__uom_code'),
+            discipline_name=F('discipline__discipline'), material_group_desc=F('material_group__material_desc'))
+    }
 
 
 def report_rows(items, mand, placeholders, missing_scope='mandatory'):
@@ -176,11 +186,7 @@ def report_rows(items, mand, placeholders, missing_scope='mandatory'):
     """
     excluded = _excluded_attribute_ids()
     codes = [i['material_code'] for i in items]
-    details = {
-        r['material_code']: r for r in ItemSource.objects.filter(material_code__in=codes).values(
-            'material_code', 'short_desc', 'company_code', uom_code=F('uom__uom_code'),
-            discipline_name=F('discipline__discipline'), material_group_desc=F('material_group__material_desc'))
-    }
+    details = item_details(codes)
 
     attrs = defaultdict(list)
     enriched_ids = [i['record_id'] for i in items if i['basis'] == ENRICHED]
@@ -222,7 +228,7 @@ def report_rows(items, mand, placeholders, missing_scope='mandatory'):
             elif missing_scope == 'source':
                 flagged = not unfilled and not data_source and not url.strip()
             elif missing_scope == 'duplicate':
-                flagged = False  # Exact Duplicate: values are identical across the group, nothing to flag
+                flagged = False  # Exact Duplicate: nothing to flag
             else:
                 flagged = is_mandatory and unfilled
             attributes.append({
@@ -456,37 +462,22 @@ def build_source_gap_report():
 @_cached_report
 def build_exact_duplicate_report():
     """
-    Exact Duplicate: material records that are duplicates of each other because they
-      1. share the same Manufacturer + Part Number (Manufacturer Reference Details; part number
-         compared normalized with models.normalize: case, spaces, _ / - ignored),
-      2. have the identical normalized Material (Short) Description, and
-      3. have exactly the same attribute values: same classification template and the same value
-         for every attribute (Enriched values first, otherwise Existing; Additional Information
-         excluded). Items without any attribute values compare as identical and are marked.
-    Records linked through several shared part numbers form one group. Read-only.
+    Exact Duplicate: material codes that share the same Manufacturer + Part Number (Manufacturer
+    Reference Details; part number compared normalized with models.normalize: case, spaces,
+    _ / - ignored).
+      groups: each Manufacturer + Part Number used by 2 or more material codes is one group.
+      items:  the distinct material codes in those groups. A code with several shared part numbers
+              belongs to several groups: it is listed once per group but counted once here.
+    Read-only.
     """
     from .models import ManufacturerReferenceDetails, normalize
     placeholders = _placeholder_value_ids()
-    excluded = _excluded_attribute_ids()
     mand = _mandatory_config()
     basis = _item_basis()
     src = {r['material_code']: r for r in ItemSource.objects.values(
-        'material_code', 'short_desc', 'classification_template_id', disc=F('discipline__discipline'))}
+        'material_code', 'classification_template_id', disc=F('discipline__discipline'))}
 
-    # 3. attribute-value signature per item: (template, ((attribute, value), ...))
-    values = {EXISTING: defaultdict(dict), ENRICHED: defaultdict(dict)}
-    for kind, model in ((EXISTING, ClassificationValueAttribute), (ENRICHED, ItemMasterAttribute)):
-        for rec_id, attr_id, value_id in (model.objects.exclude(attribute_id__in=excluded)
-                                          .values_list('template_id', 'attribute_id', 'value_id')
-                                          .iterator(chunk_size=20000)):
-            values[kind][rec_id][attr_id] = value_id
-
-    def signature(code):
-        kind, rec_id, template_id = basis.get(code, (NONE, None, src.get(code, {}).get('classification_template_id')))
-        vals = values[kind].get(rec_id, {}) if kind != NONE else {}
-        return (template_id, tuple(sorted(vals.items()))), sum(1 for v in vals.values() if v is not None)
-
-    # 1. items per Manufacturer + normalized Part Number
+    # material codes per Manufacturer + normalized Part Number
     pairs = defaultdict(set)
     pair_label = {}
     for code, mfr_id, mfr_name, pn in ManufacturerReferenceDetails.objects.values_list(
@@ -495,67 +486,286 @@ def build_exact_duplicate_report():
         if code and mfr_id and npn:
             pairs[(mfr_id, npn)].add(code)
             pair_label.setdefault((mfr_id, npn), (mfr_name or '', pn))
+    ordered = sorted(((sorted(codes), key) for key, codes in pairs.items() if len(codes) > 1),
+                     key=lambda g: (g[0][0], g[1]))
+    dup_codes = {code for members, _ in ordered for code in members}
 
-    # union-find over items that satisfy 1 + 2 + 3 together
-    parent = {}
+    # codes linked through shared groups (union-find): one code per linked set is kept, the rest are redundant
+    parent = {code: code for code in dup_codes}
 
     def find(x):
-        parent.setdefault(x, x)
         while parent[x] != x:
             parent[x] = parent[parent[x]]
             x = parent[x]
         return x
 
-    sig_cache, matched_pair = {}, {}
-    for key, codes in pairs.items():
-        if len(codes) < 2:
-            continue
-        buckets = defaultdict(list)
-        for code in codes:
-            if code not in sig_cache:
-                sig_cache[code] = signature(code)
-            buckets[(normalize(src.get(code, {}).get('short_desc') or ''), sig_cache[code][0])].append(code)
-        for members in buckets.values():
-            if len(members) > 1:
-                for code in members:
-                    matched_pair.setdefault(code, pair_label[key])
-                    parent[find(code)] = find(members[0])
+    for members, _ in ordered:
+        for code in members[1:]:
+            parent[find(code)] = find(members[0])
 
-    groups = defaultdict(list)
-    for code in parent:
-        groups[find(code)].append(code)
-    ordered = sorted((sorted(m) for m in groups.values() if len(m) > 1), key=lambda m: m[0])
+    def item_basis(code):
+        return basis.get(code, (NONE, None, src.get(code, {}).get('classification_template_id')))
+
+    # number of attribute values per record of the duplicate items
+    excluded = _excluded_attribute_ids()
+    value_count = {}
+    for kind, model in ((EXISTING, ClassificationValueAttribute), (ENRICHED, ItemMasterAttribute)):
+        rec_ids = [item_basis(code)[1] for code in dup_codes if item_basis(code)[0] == kind]
+        for start in range(0, len(rec_ids), 1000):
+            filled = defaultdict(set)
+            for rec_id, attr_id in (model.objects.filter(template_id__in=rec_ids[start:start + 1000], value__isnull=False)
+                                    .exclude(attribute_id__in=excluded).values_list('template_id', 'attribute_id')):
+                filled[rec_id].add(attr_id)
+            value_count.update({(kind, rec_id): len(attr_ids) for rec_id, attr_ids in filled.items()})
 
     items, disc_groups = [], defaultdict(set)
-    for n, members in enumerate(ordered, start=1):
+    for n, (members, key) in enumerate(ordered, start=1):
         group_id = f'DUP-{n:05d}'
+        mfr_name, pn = pair_label[key]
         for code in members:
-            kind, rec_id, template_id = basis.get(code, (NONE, None, src.get(code, {}).get('classification_template_id')))
+            kind, rec_id, template_id = item_basis(code)
             disc = src.get(code, {}).get('disc') or ''
             disc_groups[disc].add(group_id)
-            mfr_name, pn = matched_pair[code]
             items.append({'material_code': code, 'basis': kind, 'record_id': rec_id,
                           'template_id': template_id, 'discipline': disc,
+                          'row_key': f'{group_id}|{code}',
                           'group_id': group_id, 'group_size': len(members),
                           'manufacturer': mfr_name, 'part_number': pn,
-                          'attribute_values': sig_cache[code][1]})
+                          'attribute_values': value_count.get((kind, rec_id), 0)})
 
     total_by_disc = defaultdict(int)
     for r in src.values():
         total_by_disc[r['disc'] or ''] += 1
-    in_dup = defaultdict(int)
-    for i in items:
-        in_dup[i['discipline']] += 1
+    in_dup, linked_sets = defaultdict(int), defaultdict(set)
+    for code in dup_codes:
+        disc = src.get(code, {}).get('disc') or ''
+        in_dup[disc] += 1
+        linked_sets[disc].add(find(code))
+    summary = [{'discipline': d, 'total_items': total_by_disc[d], 'items': in_dup[d],
+                'unique_items': total_by_disc[d] - in_dup[d], 'groups': len(disc_groups[d]),
+                'redundant_items': in_dup[d] - len(linked_sets[d])}
+               for d in sorted(total_by_disc)]
+    total_items = sum(s['total_items'] for s in summary)
+    summary_total = {'discipline': 'Total',
+                     'total_items': total_items,
+                     'items': len(dup_codes),
+                     'unique_items': total_items - len(dup_codes),
+                     'groups': len(ordered),  # distinct groups (a group can span disciplines)
+                     'redundant_items': len(dup_codes) - len({find(code) for code in dup_codes})}
+    return {'summary': summary, 'summary_total': summary_total, 'items': items,
+            'mandatory': mand, 'placeholders': placeholders}
+
+
+@_cached_report
+def build_attribute_duplicate_report():
+    """
+    Attribute Duplicate: material codes with exactly the same attribute values, compared across all
+    material codes (manufacturer, part number, description and template are not considered).
+    Values: Enriched first, otherwise Existing; compared by value text (case and outer spaces ignored).
+    Additional Information, empty and placeholder values are ignored; an item without any real value is
+    never a duplicate. Each material code is in at most one group. Read-only.
+    """
+    placeholders = _placeholder_value_ids()
+    excluded = _excluded_attribute_ids()
+    mand = _mandatory_config()
+    basis = _item_basis()
+    disc_of = {code: disc or '' for code, disc in
+               ItemSource.objects.values_list('material_code', 'discipline__discipline')}
+
+    # Value Master can hold the same text under several ids: map each id to the first id with that text
+    value_text, first_id, same_value = {}, {}, {}
+    for value_id, text in (ValueMaster.objects.order_by('id').values_list('id', 'item_value_description')
+                           .iterator(chunk_size=20000)):
+        text = (text or '').strip()
+        if text and value_id not in placeholders:
+            same_value[value_id] = first_id.setdefault(text.upper(), value_id)
+            value_text.setdefault(same_value[value_id], text)
+
+    # {(attribute, value), ...} of each record
+    values = {EXISTING: defaultdict(set), ENRICHED: defaultdict(set)}
+    for kind, model in ((EXISTING, ClassificationValueAttribute), (ENRICHED, ItemMasterAttribute)):
+        for rec_id, attr_id, value_id in (model.objects.filter(value__isnull=False)
+                                          .exclude(attribute_id__in=excluded)
+                                          .values_list('template_id', 'attribute_id', 'value_id')
+                                          .iterator(chunk_size=20000)):
+            if value_id in same_value:
+                values[kind][rec_id].add((attr_id, same_value[value_id]))
+
+    by_values = defaultdict(list)
+    for code, (kind, rec_id, _template_id) in basis.items():
+        vals = values[kind].get(rec_id) if kind != NONE else None
+        if vals:
+            by_values[tuple(sorted(vals))].append(code)
+    ordered = sorted((sorted(codes), vals) for vals, codes in by_values.items() if len(codes) > 1)
+
+    attr_name = dict(AttributeMaster.objects.values_list('id', 'attribute_value'))
+    items, disc_groups, in_dup = [], defaultdict(set), defaultdict(int)
+    for n, (members, vals) in enumerate(ordered, start=1):
+        group_id = f'ATT-{n:05d}'
+        text = '; '.join(sorted(f'{attr_name.get(attr_id, "")}: {value_text[value_id]}' for attr_id, value_id in vals))
+        for code in members:
+            kind, rec_id, template_id = basis[code]
+            disc = disc_of.get(code, '')
+            disc_groups[disc].add(group_id)
+            in_dup[disc] += 1
+            items.append({'material_code': code, 'basis': kind, 'record_id': rec_id,
+                          'template_id': template_id, 'discipline': disc,
+                          'group_id': group_id, 'group_size': len(members),
+                          'attribute_values': len(vals), 'attribute_text': text})
+
+    total_by_disc = defaultdict(int)
+    for disc in disc_of.values():
+        total_by_disc[disc] += 1
     summary = [{'discipline': d, 'total_items': total_by_disc[d], 'items': in_dup[d],
                 'unique_items': total_by_disc[d] - in_dup[d], 'groups': len(disc_groups[d]),
                 'redundant_items': in_dup[d] - len(disc_groups[d])}
                for d in sorted(total_by_disc)]
     summary_total = {'discipline': 'Total',
-                     'total_items': sum(s['total_items'] for s in summary),
+                     'total_items': len(disc_of),
                      'items': len(items),
-                     'unique_items': sum(s['total_items'] for s in summary) - len(items),
+                     'unique_items': len(disc_of) - len(items),
                      'groups': len(ordered),  # distinct groups (a group can span disciplines)
                      'redundant_items': len(items) - len(ordered)}
     return {'summary': summary, 'summary_total': summary_total, 'items': items,
             'mandatory': mand, 'placeholders': placeholders}
 
+
+NEW_ATTRIBUTE, CORRECTED_VALUE = 'New Attribute', 'Corrected Existing Value'
+
+
+def _chunks(values, size=1000):
+    values = list(values)
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
+def _attribute_values(model, record_ids, placeholders):
+    """
+    {record_id: {attribute_id: {'name', 'seq', 'shown': [every value text], 'real': {TEXT: text}}}}.
+    real = not empty and not a placeholder, keyed by the trimmed upper-case text used to compare.
+    """
+    out = defaultdict(dict)
+    for ids in _chunks(record_ids):
+        for rec_id, attr_id, name, seq, value_id, text in model.objects.filter(template_id__in=ids).values_list(
+                'template_id', 'attribute_id', 'attribute__attribute_value', 'sequence_number',
+                'value_id', 'value__item_value_description'):
+            entry = out[rec_id].setdefault(attr_id, {'name': name, 'seq': seq, 'shown': [], 'real': {}})
+            text = (text or '').strip()
+            if text:
+                entry['shown'].append(text)
+                if value_id not in placeholders:
+                    entry['real'].setdefault(text.upper(), text)
+    return out
+
+
+def _enriched_attributes(original, latest):
+    """
+    Attributes whose latest real values include one the original does not have, in sequence order:
+    [{attribute, original_value, enriched_value, enrichment_type}]. One entry per attribute.
+    """
+    rows = []
+    for attr_id, new in sorted(latest.items(), key=lambda kv: kv[1]['seq']):
+        old = original.get(attr_id) or {'shown': [], 'real': {}}
+        if set(new['real']) - set(old['real']):
+            rows.append({'attribute': new['name'],
+                         'original_value': ', '.join(old['shown']),
+                         'enriched_value': ', '.join(new['real'].values()),
+                         'enrichment_type': CORRECTED_VALUE if old['real'] else NEW_ATTRIBUTE})
+    return rows
+
+
+def _manufacturer_refs(model, codes):
+    """{material_code: ('mfr; mfr', 'part; part')}: the item's references, in the same order."""
+    refs = defaultdict(list)
+    for ids in _chunks(codes):
+        for code, mfr, pn in (model.objects.filter(material_number__in=ids).order_by('id')
+                              .values_list('material_number', 'manufacturer__manufacturer_name',
+                                           'manufacturer_part_number')):
+            if (mfr or '', pn or '') not in refs[code]:
+                refs[code].append((mfr or '', pn or ''))
+    return {code: ('; '.join(m for m, _ in r), '; '.join(p for _, p in r)) for code, r in refs.items()}
+
+
+@_cached_report
+def build_value_addition_report():
+    """
+    Value Edition: what users enriched compared with the client's original data.
+      original: the client's Existing record (ClassificationValue);
+      latest:   the item's Enriched record (ItemMaster).
+    An attribute counts (once per material) when its latest real value differs from the original:
+    newly added (original empty, placeholder or absent) or corrected. Removed values do not count.
+    Enriched By / Enrichment Date: last save of the item's Enriched record (attribute rows are
+    recreated on every save and keep no user of their own). Read-only.
+    """
+    from django.contrib.auth import get_user_model
+    from .models import ItemMasterManufacturerReference, ManufacturerReferenceDetails
+    placeholders = _placeholder_value_ids()
+
+    latest_of = {}      # {material_code: its latest ItemMaster}
+    for r in ItemMaster.objects.order_by('id').values('id', 'item_code_id', 'classification_id',
+                                                      'created_by', 'modified_by', 'modified_date'):
+        latest_of[r['item_code_id']] = r
+
+    # items not linked to a client record: their latest ClassificationValue, if any
+    fallback = {}
+    for ids in _chunks(code for code, r in latest_of.items() if not r['classification_id']):
+        fallback.update(ClassificationValue.objects.filter(item_code_id__in=ids)
+                        .order_by('id').values_list('item_code_id', 'id'))
+    original_of = {code: r['classification_id'] or fallback.get(code) for code, r in latest_of.items()}
+
+    latest = _attribute_values(ItemMasterAttribute, [r['id'] for r in latest_of.values()], placeholders)
+    original = _attribute_values(ClassificationValueAttribute, {i for i in original_of.values() if i}, placeholders)
+
+    details = {}
+    for ids in _chunks(latest_of):
+        details.update(item_details(ids))
+
+    enriched, attributes_total = {}, defaultdict(int)
+    for code, r in latest_of.items():
+        values = latest.get(r['id'], {})
+        attributes_total[(details.get(code) or {}).get('discipline_name') or ''] += len(values)
+        rows = _enriched_attributes(original.get(original_of[code], {}), values)
+        if rows:
+            enriched[code] = rows
+
+    # Enriched manufacturer references first, otherwise the client's
+    mfr_refs = _manufacturer_refs(ManufacturerReferenceDetails, enriched)
+    mfr_refs.update(_manufacturer_refs(ItemMasterManufacturerReference, enriched))
+    users = dict(get_user_model().objects.values_list('id', 'username'))
+
+    materials = []
+    for code in sorted(enriched):
+        r, d, rows = latest_of[code], details.get(code) or {}, enriched[code]
+        user_id = r['modified_by'] or r['created_by']
+        new = sum(a['enrichment_type'] == NEW_ATTRIBUTE for a in rows)
+        mfr, pn = mfr_refs.get(code, ('', ''))
+        materials.append({
+            'material_code': code, 'short_desc': d.get('short_desc') or '',
+            'discipline': d.get('discipline_name') or '', 'manufacturer': mfr, 'part_number': pn,
+            'attributes_enriched': len(rows), 'new_attributes': new, 'corrected_attributes': len(rows) - new,
+            'enriched_by': users.get(user_id) or (f'User {user_id}' if user_id else ''),
+            'enriched_date': r['modified_date'], 'attributes': rows,
+        })
+
+    total_by_disc = defaultdict(int)
+    for disc in ItemSource.objects.values_list('discipline__discipline', flat=True).iterator(chunk_size=20000):
+        total_by_disc[disc or ''] += 1
+    summary = []
+    for disc in sorted(total_by_disc):
+        rows = [m for m in materials if m['discipline'] == disc]
+        summary.append({'discipline': disc, 'total_items': total_by_disc[disc],
+                        'materials_enriched': len(rows), 'attributes_total': attributes_total[disc],
+                        **{k: sum(m[k] for m in rows)
+                           for k in ('attributes_enriched', 'new_attributes', 'corrected_attributes')}})
+    total = {k: sum(x[k] for x in summary) for k in (
+        'total_items', 'materials_enriched', 'attributes_total',
+        'attributes_enriched', 'new_attributes', 'corrected_attributes')}
+    return {'summary': summary, 'summary_total': {'discipline': 'Total', **total}, 'materials': materials}
+
+
+def value_addition_rows(data, discipline=None):
+    """(materials, attribute records) of build_value_addition_report(), optionally for one discipline."""
+    materials = [m for m in data['materials'] if discipline is None or m['discipline'] == discipline]
+    records = [{**{k: v for k, v in m.items() if k != 'attributes'}, **a} for m in materials for a in m['attributes']]
+    records.sort(key=lambda r: (r['attribute'], r['material_code']))
+    return materials, records

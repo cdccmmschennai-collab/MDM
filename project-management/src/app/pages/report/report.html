@@ -29,57 +29,64 @@
                     <p-tab value="class">Attribute Value Population</p-tab>
                     <p-tab value="placeholder">Placeholder Detection</p-tab>
                     <p-tab value="source-gap">Source Gap Report</p-tab>
-                    <p-tab value="exact-duplicate">Exact Duplicate</p-tab>
+                    <!-- One heading for both duplicate reports: stands for the type last viewed -->
+                    <p-tab [value]="duplicateTab">Exact Duplicate</p-tab>
+                    <p-tab value="value-addition">Value Edition</p-tab>
                 </p-tablist>
 
-                <!-- ===================== Filter bar ===================== -->
-                <div class="dash-filters">
-                    <div class="filter-field">
-                        <label for="rptType">Report Type</label>
-                        <p-select inputId="rptType" [options]="tabs" optionLabel="label" optionValue="value"
-                            [ngModel]="activeMeta.value" (ngModelChange)="onTabChange($event)"
-                            styleClass="w-100"></p-select>
-                    </div>
-                    <div class="filter-field">
-                        <label for="rptDiscipline">Discipline</label>
-                        <p-select inputId="rptDiscipline" [options]="disciplineOptions" optionLabel="label"
-                            optionValue="value" [(ngModel)]="selectedDiscipline" (onChange)="onDisciplineChange()"
-                            placeholder="All Disciplines" [showClear]="true" styleClass="w-100"></p-select>
-                    </div>
-                    <div class="filter-actions">
-                        <button pButton type="button" label="Reset" icon="pi pi-filter-slash" class="btn-dash-outline"
-                            (click)="resetFilters()"></button>
-                        <button pButton type="button" label="Generate Report" icon="pi pi-sync" class="btn-dash-primary"
-                            (click)="generateReport()" [loading]="activeState.loading"
-                            [disabled]="activeState.loading"></button>
-                        <button appCan="export" pButton type="button" label="Download Excel" icon="pi pi-file-excel"
-                            class="btn-dash-success" (click)="downloadActiveExcel()"
-                            [loading]="activeState.downloading"
-                            [disabled]="activeState.downloading || !activeState.totalRecords"></button>
-                    </div>
+                <!-- ===================== Exact Duplicate types ===================== -->
+                <div *ngIf="activeTab === duplicateTab" class="sub-tabs" role="group" aria-label="Exact Duplicate type">
+                    <button *ngFor="let t of duplicateTabs" type="button" class="sub-tab"
+                        [class.active]="activeTab === t.value" [attr.aria-pressed]="activeTab === t.value"
+                        (click)="onTabChange(t.value)">{{ t.label }}</button>
                 </div>
 
-                <!-- ===================== KPI cards (from the active report's API totals) ===================== -->
-                <div class="kpi-grid">
-                    <app-kpi-card [label]="activeMeta.totalLabel" [value]="kpi.total" icon="pi pi-box" tone="blue"
-                        [loading]="activeState.loading"
-                        [hint]="selectedDiscipline ? 'Discipline: ' + selectedDiscipline : 'All disciplines'"></app-kpi-card>
-                    <app-kpi-card [label]="activeMeta.completeLabel" [value]="kpi.complete" icon="pi pi-check-circle"
-                        tone="green" [loading]="activeState.loading" hint="Meets the report criteria"></app-kpi-card>
-                    <app-kpi-card [label]="activeMeta.incompleteLabel" [value]="kpi.incomplete"
-                        icon="pi pi-exclamation-triangle" tone="orange" [loading]="activeState.loading"
-                        hint="Listed in the details table"></app-kpi-card>
-                    <app-kpi-card label="Completion Rate" [value]="kpi.rate" suffix="%" format="1.0-1"
-                        icon="pi pi-percentage" tone="purple" [loading]="activeState.loading"
-                        [hint]="activeMeta.completeLabel + ' / ' + activeMeta.totalLabel"></app-kpi-card>
+                <!-- ===================== Filters + KPI cards (from the active report's API totals) ===================== -->
+                <div class="dash-panel">
+                    <div class="dash-filters">
+                        <div class="filter-field">
+                            <label for="rptDiscipline">Discipline</label>
+                            <p-select inputId="rptDiscipline" [options]="disciplineOptions" optionLabel="label"
+                                optionValue="value" [(ngModel)]="selectedDiscipline" (onChange)="onDisciplineChange()"
+                                placeholder="All Disciplines" [showClear]="true" styleClass="w-100"></p-select>
+                        </div>
+                        <!-- Value Edition: its own cards -->
+                        <div *ngIf="activeTab === 'value-addition'" class="kpi-grid">
+                            <app-kpi-card label="Total Items" [value]="kpi.total" [percent]="kpi.totalPercent" icon="pi pi-box"
+                                tone="blue" [loading]="activeState.loading"></app-kpi-card>
+                            <app-kpi-card label="Attributes Enriched" [value]="vaRow?.attributes_enriched ?? null" [percent]="vaPercent.attributes"
+                                icon="pi pi-list-check" tone="green" [loading]="activeState.loading"></app-kpi-card>
+                            <app-kpi-card label="Materials Enriched" [value]="vaRow?.materials_enriched ?? null" [percent]="vaPercent.materials" percentFormat="1.0-4"
+                                icon="pi pi-check-circle" tone="orange" [loading]="activeState.loading"></app-kpi-card>
+                        </div>
+                        <div *ngIf="activeTab !== 'value-addition'" class="kpi-grid" [class.kpi-grid-4]="activeMeta.groupsLabel">
+                            <app-kpi-card [label]="activeMeta.totalLabel" [value]="kpi.total" [percent]="kpi.totalPercent" icon="pi pi-box" tone="blue"
+                                [loading]="activeState.loading"
+                                [hint]="selectedDiscipline ? 'Discipline: ' + selectedDiscipline : 'All disciplines'"></app-kpi-card>
+                            <app-kpi-card [label]="activeMeta.completeLabel" [value]="kpi.complete" [percent]="kpi.completePercent" icon="pi pi-check-circle"
+                                tone="green" [loading]="activeState.loading" hint="No of Mandatory filled"></app-kpi-card>
+                            <app-kpi-card *ngIf="activeMeta.groupsLabel as groupsLabel" [label]="groupsLabel" [value]="kpi.groups"
+                                icon="pi pi-clone" tone="purple" [loading]="activeState.loading"></app-kpi-card>
+                            <app-kpi-card [label]="activeMeta.incompleteLabel" [value]="kpi.incomplete" [percent]="kpi.incompletePercent"
+                                icon="pi pi-exclamation-triangle" tone="orange" [loading]="activeState.loading"
+                                hint="Mandatory to update"></app-kpi-card>
+                        </div>
+                        <div class="filter-actions">
+                            <button appCan="export" pButton type="button" label="Download Excel" icon="pi pi-file-excel"
+                                class="btn-dash-success" (click)="downloadActiveExcel()"
+                                [loading]="activeState.downloading"
+                                [disabled]="activeState.downloading || !activeState.totalRecords"></button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- ===================== Charts ===================== -->
                 <app-report-charts [rows]="chartRows" [total]="chartTotal" [completeKey]="activeMeta.completeKey"
                     [completeLabel]="activeMeta.completeLabel" [incompleteLabel]="activeMeta.incompleteLabel"
-                    [title]="activeMeta.label" [loading]="activeState.loading"></app-report-charts>
+                    [title]="activeMeta.label" [loading]="activeState.loading"
+                    [totalLabel]="activeTab === 'value-addition' ? 'Attributes' : 'Total Items'"></app-report-charts>
 
-                <div *ngIf="selectedDiscipline" class="filter-note">
+                <div *ngIf="selectedDiscipline && activeTab !== 'value-addition'" class="filter-note">
                     <i class="pi pi-info-circle"></i>
                     Discipline filter applies to the cards, charts and summary table. The item details table and
                     Excel export list all disciplines.
@@ -653,17 +660,16 @@
                         </p-card>
                     </p-tabpanel>
 
-                    <!-- ===================== 5. Exact Duplicate ===================== -->
+                    <!-- ===================== 5. Part Number Duplicate ===================== -->
                     <!-- Same layout as tabs 1-4; same Mfr + Part Number, description and attribute values -->
                     <p-tabpanel value="exact-duplicate">
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
-                                    <h6 class="mb-0 fw-semibold">Exact Duplicate - Discipline-wise</h6>
-                                    <small class="text-muted">Material records with the same Manufacturer + Part Number,
-                                        the identical normalized Material Description and exactly the same attribute
-                                        values (Enriched values first, otherwise Existing). Records linked through
-                                        several shared part numbers form one group.</small>
+                                    <h6 class="mb-0 fw-semibold">Part Number Duplicate - Discipline-wise</h6>
+                                    <small class="text-muted">Material codes with the same Manufacturer + Part Number.
+                                        Each combination is one group; a code with several shared part numbers is
+                                        listed in each of its groups but counted once.</small>
                                 </div>
                             </div>
 
@@ -673,8 +679,8 @@
                                         <th>Discipline</th>
                                         <th>Total Items</th>
                                         <th>Unique Items</th>
-                                        <th>Items in duplicate groups</th>
-                                        <th>Duplicate Groups</th>
+                                        <th>Items in Duplicate</th>
+                                        <th>Items in Duplicate Groups</th>
                                         <th>Redundant Items</th>
                                     </tr>
                                 </ng-template>
@@ -712,9 +718,9 @@
                         <p-card styleClass="dash-card details-card">
                             <p-table #dtDup [value]="dupPageData" showGridlines [paginator]="true" [rows]="dupRowsize"
                                 [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="dupTotalRecords" [lazy]="true"
-                                (onLazyLoad)="loadDupLazy($event)" [loading]="dupLoading" dataKey="material_code"
+                                (onLazyLoad)="loadDupLazy($event)" [loading]="dupLoading" dataKey="row_key"
                                 [expandedRowKeys]="dupExpandedRows" [tableStyle]="{'min-width':'80rem'}"
-                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} items"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} rows"
                                 [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
                                 [scrollable]="true">
 
@@ -784,7 +790,327 @@
                                 </ng-template>
                                 <ng-template #emptymessage>
                                     <tr>
-                                        <td colspan="12">{{ dupLoading ? 'Loading...' : 'No exact duplicates found.' }}</td>
+                                        <td colspan="12">{{ dupLoading ? 'Loading...' : 'No part number duplicates found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+                    </p-tabpanel>
+
+                    <!-- ===================== 6. Attribute Duplicate ===================== -->
+                    <!-- Same layout as tabs 1-4; same Mfr + Part Number, description and attribute values -->
+                    <p-tabpanel value="attribute-duplicate">
+                        <p-card styleClass="dash-card">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0 fw-semibold">Attribute Duplicate - Discipline-wise</h6>
+                                    <small class="text-muted">Material codes with exactly the same attribute values
+                                        (Enriched values first, otherwise Existing). Additional Information, empty and
+                                        placeholder values are ignored.</small>
+                                </div>
+                            </div>
+
+                            <p-table [value]="shownSummary['attribute-duplicate'] || attrDupSummary" showGridlines styleClass="summary-table" [tableStyle]="{'min-width':'50rem'}">
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Discipline</th>
+                                        <th>Total Items</th>
+                                        <th>Unique Items</th>
+                                        <th>Items in Duplicate</th>
+                                        <th>Items in Duplicate Groups</th>
+                                        <th>Redundant Items</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-s>
+                                    <tr>
+                                        <td>{{ s.discipline || '-' }}</td>
+                                        <td>{{ s.total_items | number }}</td>
+                                        <td>{{ s.unique_items | number }}</td>
+                                        <td>{{ s.items | number }}</td>
+                                        <td>{{ s.groups | number }}</td>
+                                        <td>{{ s.redundant_items | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="footer">
+                                    <tr *ngIf="attrDupTotal && !selectedDiscipline">
+                                        <td class="fw-semibold">Total</td>
+                                        <td class="fw-semibold">{{ attrDupTotal.total_items | number }}</td>
+                                        <td class="fw-semibold">{{ attrDupTotal.unique_items | number }}</td>
+                                        <td class="fw-semibold">{{ attrDupTotal.items | number }}</td>
+                                        <td class="fw-semibold">{{ attrDupTotal.groups | number }}</td>
+                                        <td class="fw-semibold">{{ attrDupTotal.redundant_items | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="6">{{ attrDupLoading ? 'Loading...' : 'No items found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div class="dash-gap"></div>
+
+                        <!-- Duplicate records, grouped (expand a row for its Item Source Values) -->
+                        <p-card styleClass="dash-card details-card">
+                            <p-table #dtAttrDup [value]="attrDupPageData" showGridlines [paginator]="true" [rows]="attrDupRowsize"
+                                [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="attrDupTotalRecords" [lazy]="true"
+                                (onLazyLoad)="loadAttrDupLazy($event)" [loading]="attrDupLoading" dataKey="material_code"
+                                [expandedRowKeys]="attrDupExpandedRows" [tableStyle]="{'min-width':'80rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} items"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th style="width:3rem"></th>
+                                        <th>Material Code</th>
+                                        <th>Short Description</th>
+                                        <th>UOM Code</th>
+                                        <th>Discipline</th>
+                                        <th>Material Group</th>
+                                        <th>Template ID</th>
+                                        <th>Company Code</th>
+                                        <th>Data</th>
+                                        <th>Duplicate Group</th>
+                                        <th>Group Size</th>
+                                        <th>Matched Values</th>
+                                        <th>Attribute Values</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-item let-expanded="expanded">
+                                    <tr>
+                                        <td>
+                                            <button type="button" pButton [pRowToggler]="item"
+                                                class="p-button-text p-button-rounded p-button-sm"
+                                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></button>
+                                        </td>
+                                        <td>{{ item.material_code }}</td>
+                                        <td>{{ item.short_desc }}</td>
+                                        <td>{{ item.uom_code }}</td>
+                                        <td>{{ item.discipline }}</td>
+                                        <td>{{ item.material_group }}</td>
+                                        <td>{{ item.template_id }}</td>
+                                        <td>{{ item.company_code }}</td>
+                                        <td>{{ item.basis }}</td>
+                                        <td><b style="color:#c0392b">{{ item.group_id }}</b></td>
+                                        <td>{{ item.group_size }}</td>
+                                        <td>{{ item.attribute_values }}</td>
+                                        <td class="wrap-col">{{ item.attribute_text }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="expandedrow" let-item>
+                                    <tr>
+                                        <td colspan="13" style="padding: 0.5rem 1rem 1rem 3rem;">
+                                            <div class="fw-semibold mb-1">Item Source Value</div>
+                                            <p-table [value]="item.attributes" showGridlines styleClass="p-datatable-sm">
+                                                <ng-template pTemplate="header">
+                                                    <tr>
+                                                        <th style="width:80px">Seq</th>
+                                                        <th>Attribute</th>
+                                                        <th>Value</th>
+                                                        <th>Data Source</th>
+                                                        <th>URL</th>
+                                                    </tr>
+                                                </ng-template>
+                                                <ng-template pTemplate="body" let-a>
+                                                    <!-- * = mandatory -->
+                                                    <tr>
+                                                        <td>{{ a.sequence_number }}</td>
+                                                        <td>{{ a.attribute }}<span *ngIf="a.mandatory" style="color:#c0392b"> *</span></td>
+                                                        <td>{{ a.value }}</td>
+                                                        <td>{{ a.data_source }}</td>
+                                                        <td class="wrap-col">{{ a.url }}</td>
+                                                    </tr>
+                                                </ng-template>
+                                            </p-table>
+                                        </td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="13">{{ attrDupLoading ? 'Loading...' : 'No attribute duplicates found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+                    </p-tabpanel>
+
+                    <!-- ===================== 7. Value Edition ===================== -->
+                    <p-tabpanel value="value-addition">
+                        <p-card styleClass="dash-card">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0 fw-semibold">Value Edition - Discipline-wise</h6>
+                                    <small class="text-muted">Attribute values users added or corrected, compared with
+                                        the client's original data. Empty and placeholder values are not counted as
+                                        enrichment.</small>
+                                </div>
+                            </div>
+
+                            <p-table [value]="shownSummary['value-addition'] || vaSummary" showGridlines styleClass="summary-table" [tableStyle]="{'min-width':'50rem'}">
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Discipline</th>
+                                        <th>Total Items</th>
+                                        <th>Materials Enriched</th>
+                                        <th>Attributes Enriched</th>
+                                        <th>New Attributes</th>
+                                        <th>Corrected Existing Values</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-s>
+                                    <tr>
+                                        <td>{{ s.discipline || '-' }}</td>
+                                        <td>{{ s.total_items | number }}</td>
+                                        <td>{{ s.materials_enriched | number }}</td>
+                                        <td>{{ s.attributes_enriched | number }}</td>
+                                        <td>{{ s.new_attributes | number }}</td>
+                                        <td>{{ s.corrected_attributes | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="footer">
+                                    <tr *ngIf="vaTotal && !selectedDiscipline">
+                                        <td class="fw-semibold">Total</td>
+                                        <td class="fw-semibold">{{ vaTotal.total_items | number }}</td>
+                                        <td class="fw-semibold">{{ vaTotal.materials_enriched | number }}</td>
+                                        <td class="fw-semibold">{{ vaTotal.attributes_enriched | number }}</td>
+                                        <td class="fw-semibold">{{ vaTotal.new_attributes | number }}</td>
+                                        <td class="fw-semibold">{{ vaTotal.corrected_attributes | number }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="6">{{ vaLoading ? 'Loading...' : 'No items found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div class="dash-gap"></div>
+
+                        <!-- Material-wise (expand a row for its enriched attributes) -->
+                        <p-card styleClass="dash-card details-card">
+                            <h6 class="mb-2 fw-semibold">Material-wise Details</h6>
+                            <p-table #dtVaMaterials [value]="vaMaterials" showGridlines [paginator]="true" [rows]="vaMaterialRows"
+                                [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="vaMaterialCount" [lazy]="true"
+                                [lazyLoadOnInit]="false" (onLazyLoad)="loadVaMaterialsLazy($event)" [loading]="vaLoading"
+                                dataKey="material_code" [expandedRowKeys]="vaExpandedRows" [tableStyle]="{'min-width':'80rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} materials"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th style="width:3rem"></th>
+                                        <th>Material Code</th>
+                                        <th>Short Description</th>
+                                        <th>Discipline</th>
+                                        <th>Manufacturer</th>
+                                        <th>Part Number</th>
+                                        <th>Attributes Enriched</th>
+                                        <th>New</th>
+                                        <th>Corrected</th>
+                                        <th>Enriched By</th>
+                                        <th>Enrichment Date</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-item let-expanded="expanded">
+                                    <tr>
+                                        <td>
+                                            <button type="button" pButton [pRowToggler]="item"
+                                                class="p-button-text p-button-rounded p-button-sm"
+                                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></button>
+                                        </td>
+                                        <td>{{ item.material_code }}</td>
+                                        <td>{{ item.short_desc }}</td>
+                                        <td>{{ item.discipline || '-' }}</td>
+                                        <td>{{ item.manufacturer || '-' }}</td>
+                                        <td>{{ item.part_number || '-' }}</td>
+                                        <td><b>{{ item.attributes_enriched }}</b></td>
+                                        <td>{{ item.new_attributes }}</td>
+                                        <td>{{ item.corrected_attributes }}</td>
+                                        <td>{{ item.enriched_by || '-' }}</td>
+                                        <td>{{ item.enriched_date | date:'dd MMM yyyy, HH:mm' }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="expandedrow" let-item>
+                                    <tr>
+                                        <td colspan="11" style="padding: 0.5rem 1rem 1rem 3rem;">
+                                            <div class="fw-semibold mb-1">Enriched Attributes</div>
+                                            <p-table [value]="item.attributes" showGridlines styleClass="p-datatable-sm">
+                                                <ng-template pTemplate="header">
+                                                    <tr>
+                                                        <th>Attribute Name</th>
+                                                        <th>Original Value</th>
+                                                        <th>Enriched Value</th>
+                                                        <th>Enrichment Type</th>
+                                                    </tr>
+                                                </ng-template>
+                                                <ng-template pTemplate="body" let-a>
+                                                    <tr>
+                                                        <td>{{ a.attribute }}</td>
+                                                        <td>{{ a.original_value || '-' }}</td>
+                                                        <td><b>{{ a.enriched_value }}</b></td>
+                                                        <td>{{ a.enrichment_type }}</td>
+                                                    </tr>
+                                                </ng-template>
+                                            </p-table>
+                                        </td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="11">{{ vaLoading ? 'Loading...' : 'No enriched materials found.' }}</td>
+                                    </tr>
+                                </ng-template>
+                            </p-table>
+                        </p-card>
+
+                        <div class="dash-gap"></div>
+
+                        <!-- Attribute-wise: one row per enriched attribute -->
+                        <p-card styleClass="dash-card details-card">
+                            <div class="mb-2">
+                                <h6 class="mb-0 fw-semibold">Attribute-wise Details</h6>
+                                <small *ngIf="vaRow" class="text-muted">Attributes enriched: {{ vaRow.attributes_enriched | number }}
+                                    (New: {{ vaRow.new_attributes | number }}, Corrected: {{ vaRow.corrected_attributes | number }})</small>
+                            </div>
+                            <p-table #dtVaAttributes [value]="vaAttributes" showGridlines [paginator]="true" [rows]="vaAttributeRows"
+                                [rowsPerPageOptions]="[10, 25, 50]" [totalRecords]="vaAttributeCount" [lazy]="true"
+                                [lazyLoadOnInit]="false" (onLazyLoad)="loadVaAttributesLazy($event)" [loading]="vaAttributesLoading"
+                                [tableStyle]="{'min-width':'70rem'}"
+                                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} attributes"
+                                [showCurrentPageReport]="true" class="primeTableAlign auto-width-table"
+                                [scrollable]="true">
+
+                                <ng-template pTemplate="header">
+                                    <tr>
+                                        <th>Attribute Name</th>
+                                        <th>Material Code</th>
+                                        <th>Discipline</th>
+                                        <th>Original Value</th>
+                                        <th>Enriched Value</th>
+                                        <th>Enrichment Type</th>
+                                        <th>Enriched By</th>
+                                        <th>Enrichment Date</th>
+                                    </tr>
+                                </ng-template>
+                                <ng-template pTemplate="body" let-r>
+                                    <tr>
+                                        <td>{{ r.attribute }}</td>
+                                        <td>{{ r.material_code }}</td>
+                                        <td>{{ r.discipline || '-' }}</td>
+                                        <td>{{ r.original_value || '-' }}</td>
+                                        <td><b>{{ r.enriched_value }}</b></td>
+                                        <td>{{ r.enrichment_type }}</td>
+                                        <td>{{ r.enriched_by || '-' }}</td>
+                                        <td>{{ r.enriched_date | date:'dd MMM yyyy, HH:mm' }}</td>
+                                    </tr>
+                                </ng-template>
+                                <ng-template #emptymessage>
+                                    <tr>
+                                        <td colspan="8">{{ vaAttributesLoading ? 'Loading...' : 'No enriched attributes found.' }}</td>
                                     </tr>
                                 </ng-template>
                             </p-table>

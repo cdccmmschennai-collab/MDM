@@ -12,7 +12,7 @@ import { CommonModule } from '@angular/common';
       <div class="kpi-body">
         <div class="kpi-label">{{ label }}</div>
         <div class="kpi-value" *ngIf="!loading || value !== null; else skeleton">
-          <ng-container *ngIf="value !== null; else dash">{{ value | number: format }}{{ suffix }}</ng-container>
+          <ng-container *ngIf="value !== null; else dash">{{ value | number: format }}{{ suffix }}<span class="kpi-percent" *ngIf="percent !== null">({{ percent | number: percentFormat }}%)</span></ng-container>
         </div>
         <div class="kpi-hint" *ngIf="hint">{{ hint }}</div>
       </div>
@@ -29,7 +29,8 @@ import { CommonModule } from '@angular/common';
       background: var(--tone-bg); color: var(--tone); font-size: 1.35rem; }
     .kpi-body { min-width: 0; }
     .kpi-label { font-size: .8rem; font-weight: 600; color: #5b6b7f; text-transform: uppercase; letter-spacing: .03em; }
-    .kpi-value { font-size: 1.75rem; font-weight: 700; color: #0b2545; line-height: 1.2; }
+    .kpi-value { font-size: 1.75rem; font-weight: 700; color: #0b2545; line-height: 1.2; white-space: nowrap; }
+    .kpi-percent { margin-left: 6px; font-size: .8em; font-weight: 500; color: #7a8899; }
     .kpi-hint { font-size: .78rem; color: #7a8899; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .kpi-dash { color: #a0aab6; }
     .kpi-skeleton { width: 90px; height: 28px; margin: 4px 0; border-radius: 6px;
@@ -45,6 +46,9 @@ import { CommonModule } from '@angular/common';
 export class KpiCard {
   @Input() label = '';
   @Input() value: number | null = null;
+  /** Optional percentage shown in brackets beside the value. */
+  @Input() percent: number | null = null;
+  @Input() percentFormat = '1.0-1';
   @Input() icon = 'pi pi-box';
   @Input() tone: 'blue' | 'green' | 'orange' | 'purple' = 'blue';
   @Input() suffix = '';

@@ -19,6 +19,7 @@ export class Uom  extends BaseCrudComponent<UomMaster>  {
 
   
   endpoint = 'uoms';
+  pageTitle = 'UOM Master';
   formData: UomMaster = { uom_code: '', uom_description: '' };
   
   

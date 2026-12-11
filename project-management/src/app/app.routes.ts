@@ -7,6 +7,7 @@ import { AuthInterceptor } from './interceptor/auth.interceptor';
 import { BookList } from './pages/book-list/book-list';
 import { Layout } from './pages/layout/layout';
 import { Uom } from './pages/uom/uom';
+import { UomMaster1 } from './pages/uom-master-1/uom-master-1';
 import { Attributes } from './pages/attributes/attributes'
 import { AttributeValues } from './pages/attribute-values/attribute-values';
 import { AuthGuard } from './services/auth-guard';
@@ -54,6 +55,7 @@ export const routes: Routes = [
       { path: 'students', component: StudentComponent },
       { path: 'books', component: BookList },
       { path: 'uoms', component: Uom },
+      { path: 'uom-master-1', component: UomMaster1 },
       { path: 'attributes', component: Attributes },
       { path: 'attributevalues', component: AttributeValues },
       { path: 'manufacturer-details', component: ManufacturerDetails },

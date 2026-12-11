@@ -26,6 +26,7 @@ export class ReportCharts implements OnChanges {
   @Input() completeLabel = 'Complete';
   @Input() incompleteLabel = 'Incomplete';
   @Input() title = '';
+  @Input() totalLabel = 'Total Items';
   @Input() loading = false;
 
   barData: any = null;

@@ -13,7 +13,7 @@ from core.permissions import IsAdminRole, PagePermission
 
 # Excel upload/download "model" key -> screen (core_page.route) it belongs to
 MODEL_TO_ROUTE = {
-    'uom': 'uoms',
+    'uom': ['uoms', 'uom-master-1'],  # both screens show the same UOM records
     'attribute': 'attributes',
     'attribute_values_units': 'attributevalues',
     'manufacturer_details': 'manufacturer-details',
@@ -105,6 +105,11 @@ class UomViewSet(UserTrackingModelViewSet):
     queryset = UomMaster.objects.all().order_by('uom_code')
     serializer_class = UomMasterSerializer
     permission_classes=[PagePermission]
+
+
+class UomMaster1ViewSet(UomViewSet):
+    """Master 1 > UOM Master 1: the same UOM records, under that screen's own permissions."""
+    page_route = 'uom-master-1'
 
 
 class AttributeMasterViewSet(UserTrackingModelViewSet):
@@ -2371,7 +2376,7 @@ class SourceGapReportExcelExport(APIView):
 
 
 class ExactDuplicateReportView(APIView):
-    """Report screen, Exact Duplicate: same Mfr + Part Number, description and attribute values."""
+    """Report screen, Exact Duplicate: material codes sharing the same Manufacturer + Part Number."""
     permission_classes = [PagePermission]
     page_route = ['report']
     required_action = 'view'
@@ -2412,8 +2417,8 @@ class ExactDuplicateReportExcelExport(APIView):
             bold = wb.add_format({'bold': True})
 
             ws = wb.add_worksheet('Summary')
-            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Unique Items', 'Items in duplicate groups',
-                                'Duplicate Groups', 'Redundant Items'], bold)
+            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Unique Items', 'Items in Duplicate',
+                                'Items in Duplicate Groups', 'Redundant Items'], bold)
             for n, s in enumerate(data['summary'] + [data['summary_total']], start=1):
                 ws.write_row(n, 0, [s['discipline'], s['total_items'], s['unique_items'], s['items'],
                                     s['groups'], s['redundant_items']])
@@ -2445,6 +2450,182 @@ class ExactDuplicateReportExcelExport(APIView):
 
         out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         out['Content-Disposition'] = 'attachment; filename="Exact_Duplicate_Report.xlsx"'
+        return out
+
+
+class AttributeDuplicateReportView(APIView):
+    """Report screen, Attribute Duplicate: material codes with exactly the same attribute values."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'view'
+
+    def get(self, request):
+        from .report import build_attribute_duplicate_report, report_rows
+        data = build_attribute_duplicate_report(refresh=request.GET.get('refresh') == '1')
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+            size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
+        except ValueError:
+            page, size = 1, 10
+        chunk = data['items'][(page - 1) * size: page * size]
+        return Response({
+            'summary': data['summary'],
+            'total': data['summary_total'],
+            'count': len(data['items']),
+            'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='duplicate'),
+        })
+
+
+class AttributeDuplicateReportExcelExport(APIView):
+    """
+    Excel of the Attribute Duplicate report: Summary + Details. Details has one row per material code
+    (its matched attribute values in one cell): one row per attribute could exceed Excel's row limit.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'export'
+
+    def get(self, request):
+        import tempfile
+        import xlsxwriter
+        from .report import build_attribute_duplicate_report, item_details
+        data = build_attribute_duplicate_report()
+
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        try:
+            wb = xlsxwriter.Workbook(path, {'constant_memory': True, 'strings_to_urls': False,
+                                            'strings_to_formulas': False})
+            bold = wb.add_format({'bold': True})
+
+            ws = wb.add_worksheet('Summary')
+            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Unique Items', 'Items in Duplicate',
+                                'Items in Duplicate Groups', 'Redundant Items'], bold)
+            for n, s in enumerate(data['summary'] + [data['summary_total']], start=1):
+                ws.write_row(n, 0, [s['discipline'], s['total_items'], s['unique_items'], s['items'],
+                                    s['groups'], s['redundant_items']])
+
+            ws = wb.add_worksheet('Details')
+            ws.write_row(0, 0, ['Duplicate Group', 'Group Size', 'Material Code', 'Short Description',
+                                'UOM Code', 'Discipline', 'Material Group', 'Template ID', 'Company Code',
+                                'Data Basis', 'Matched Values', 'Attribute Values'], bold)
+            row_no = 1
+            items = data['items']
+            for start in range(0, len(items), 2000):
+                chunk = items[start:start + 2000]
+                details = item_details([i['material_code'] for i in chunk])
+                for i in chunk:
+                    d = details.get(i['material_code'], {})
+                    ws.write_row(row_no, 0, [
+                        i['group_id'], i['group_size'], i['material_code'], d.get('short_desc') or '',
+                        d.get('uom_code') or '', d.get('discipline_name') or '',
+                        d.get('material_group_desc') or '', i['template_id'], d.get('company_code') or '',
+                        i['basis'], i['attribute_values'], i['attribute_text']])
+                    row_no += 1
+            wb.close()
+            with open(path, 'rb') as f:
+                content = f.read()
+        finally:
+            os.remove(path)
+
+        out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        out['Content-Disposition'] = 'attachment; filename="Attribute_Duplicate_Report.xlsx"'
+        return out
+
+
+class ValueAdditionReportView(APIView):
+    """
+    Report screen, Value Edition: attributes / materials users enriched vs the client's original data.
+    ?section=materials (default) | attributes, &discipline= filters the rows (summary lists all disciplines).
+    """
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'view'
+
+    def get(self, request):
+        from .report import build_value_addition_report, value_addition_rows
+        data = build_value_addition_report(refresh=request.GET.get('refresh') == '1')
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+            size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
+        except ValueError:
+            page, size = 1, 10
+        materials, records = value_addition_rows(data, request.GET.get('discipline'))
+        rows = records if request.GET.get('section') == 'attributes' else materials
+        return Response({
+            'summary': data['summary'],
+            'total': data['summary_total'],
+            'count': len(rows),
+            'results': rows[(page - 1) * size: page * size],
+        })
+
+
+class ValueAdditionReportExcelExport(APIView):
+    """Excel of the Value Edition report (?discipline= filters it): Summary + Material-wise + Attribute-wise."""
+    permission_classes = [PagePermission]
+    page_route = ['report']
+    required_action = 'export'
+
+    def get(self, request):
+        import tempfile
+        import xlsxwriter
+        from django.utils import timezone as dj_timezone
+        from .report import build_value_addition_report, value_addition_rows
+        discipline = request.GET.get('discipline')
+        data = build_value_addition_report()
+        materials, records = value_addition_rows(data, discipline)
+        if discipline is None:
+            summary = data['summary'] + [data['summary_total']]
+        else:
+            summary = [s for s in data['summary'] if s['discipline'] == discipline]
+
+        def when(value):
+            if dj_timezone.is_aware(value):
+                value = dj_timezone.localtime(value)
+            return value.strftime('%d-%b-%Y %H:%M')
+
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        try:
+            wb = xlsxwriter.Workbook(path, {'constant_memory': True, 'strings_to_urls': False,
+                                            'strings_to_formulas': False})
+            bold = wb.add_format({'bold': True})
+
+            ws = wb.add_worksheet('Summary')
+            ws.write_row(0, 0, ['Discipline', 'Total Items', 'Materials Enriched', 'Attributes Enriched',
+                                'New Attributes', 'Corrected Existing Values'], bold)
+            for n, s in enumerate(summary, start=1):
+                ws.write_row(n, 0, [s['discipline'], s['total_items'], s['materials_enriched'],
+                                    s['attributes_enriched'], s['new_attributes'], s['corrected_attributes']])
+
+            ws = wb.add_worksheet('Material-wise Details')
+            ws.write_row(0, 0, ['Material Code', 'Short Description', 'Discipline', 'Manufacturer', 'Part Number',
+                                'Attribute Name', 'Original Value', 'Enriched Value', 'Enrichment Type',
+                                'Enriched By', 'Enrichment Date'], bold)
+            row_no = 1
+            for m in materials:
+                for a in m['attributes']:
+                    ws.write_row(row_no, 0, [
+                        m['material_code'], m['short_desc'], m['discipline'], m['manufacturer'], m['part_number'],
+                        a['attribute'], a['original_value'], a['enriched_value'], a['enrichment_type'],
+                        m['enriched_by'], when(m['enriched_date'])])
+                    row_no += 1
+
+            ws = wb.add_worksheet('Attribute-wise Details')
+            ws.write_row(0, 0, ['Attribute Name', 'Material Code', 'Discipline', 'Original Value', 'Enriched Value',
+                                'Enrichment Type', 'Enriched By', 'Enrichment Date'], bold)
+            for n, r in enumerate(records, start=1):
+                ws.write_row(n, 0, [
+                    r['attribute'], r['material_code'], r['discipline'], r['original_value'], r['enriched_value'],
+                    r['enrichment_type'], r['enriched_by'], when(r['enriched_date'])])
+            wb.close()
+            with open(path, 'rb') as f:
+                content = f.read()
+        finally:
+            os.remove(path)
+
+        out = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        out['Content-Disposition'] = 'attachment; filename="Value_Edition_Report.xlsx"'
         return out
 
 

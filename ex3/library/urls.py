@@ -3,12 +3,13 @@ from rest_framework.routers import DefaultRouter
 from .views import AttributeVerifyAPIView, MpnConfirmAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
 from .edit_lock import MaterialEditLockAPIView
 from .views import ClassDropdownAPIView, ItemMasterAttachmentAPIView
-from .views import AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClearUploadFilesView, DataSourceMasterViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, MaterialGroupViewSet, ModifierMasterViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomViewSet ,AttributeValuesUnitsViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
+from .views import AttributeDuplicateReportExcelExport, AttributeDuplicateReportView, AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClearUploadFilesView, DataSourceMasterViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, MaterialGroupViewSet, ModifierMasterViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomMaster1ViewSet, UomViewSet , ValueAdditionReportExcelExport, ValueAdditionReportView,AttributeValuesUnitsViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
 
 router = DefaultRouter()
 # router.register(r'books', BookViewSet)
 # router.register(r'students', StudentViewSet)
 router.register(r'uoms', UomViewSet)
+router.register(r'uom-master-1', UomMaster1ViewSet, basename='uom-master-1')
 router.register(r'attributes', AttributeMasterViewSet)
 router.register(r'attributevalues', AttributeValuesUnitsViewSet)
 router.register(r'manufacturer-details', ManufacturerDetailsViewSet)
@@ -67,6 +68,10 @@ urlpatterns = [
     path('report/source-gap/export/', SourceGapReportExcelExport.as_view()),
     path('report/exact-duplicate/', ExactDuplicateReportView.as_view()),
     path('report/exact-duplicate/export/', ExactDuplicateReportExcelExport.as_view()),
+    path('report/attribute-duplicate/', AttributeDuplicateReportView.as_view()),
+    path('report/attribute-duplicate/export/', AttributeDuplicateReportExcelExport.as_view()),
+    path('report/value-addition/', ValueAdditionReportView.as_view()),
+    path('report/value-addition/export/', ValueAdditionReportExcelExport.as_view()),
 ]
 
 urlpatterns += router.urls

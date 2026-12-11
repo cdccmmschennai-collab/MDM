@@ -199,6 +199,34 @@ downloadExactDuplicateExcel(): Observable<Blob> {
   return this.http.get(`${this.baseUrl}report/exact-duplicate/export/`, { responseType: 'blob' });
 }
 
+// Attribute Duplicate: material codes with exactly the same attribute values
+getAttributeDuplicateReport(page: number = 1, pageSize: number = 10, refresh = false): Observable<any> {
+  let params = new HttpParams().set('page', page).set('page_size', pageSize);
+  if (refresh) params = params.set('refresh', '1');
+  return this.http.get(`${this.baseUrl}report/attribute-duplicate/`, { params });
+}
+
+// Excel export of the Attribute Duplicate report (Summary + Details sheets)
+downloadAttributeDuplicateExcel(): Observable<Blob> {
+  return this.http.get(`${this.baseUrl}report/attribute-duplicate/export/`, { responseType: 'blob' });
+}
+
+// Value Edition: attributes / materials enriched by users vs the client's original data
+getValueAdditionReport(section: 'materials' | 'attributes', discipline: string | null, page: number = 1,
+                       pageSize: number = 10, refresh = false): Observable<any> {
+  let params = new HttpParams().set('section', section).set('page', page).set('page_size', pageSize);
+  if (discipline !== null) params = params.set('discipline', discipline);
+  if (refresh) params = params.set('refresh', '1');
+  return this.http.get(`${this.baseUrl}report/value-addition/`, { params });
+}
+
+// Excel export of the Value Edition report (Summary + Material-wise + Attribute-wise sheets)
+downloadValueAdditionExcel(discipline: string | null): Observable<Blob> {
+  let params = new HttpParams();
+  if (discipline !== null) params = params.set('discipline', discipline);
+  return this.http.get(`${this.baseUrl}report/value-addition/export/`, { params, responseType: 'blob' });
+}
+
 itemAdvancedSearch(payload: any, page: number = 1, pageSize: number = 50): Observable<any> {
     let params = new HttpParams()
       .set('page', page)

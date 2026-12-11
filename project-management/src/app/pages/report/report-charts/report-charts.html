@@ -29,7 +29,7 @@
                 <p-chart type="doughnut" [data]="doughnutData" [options]="doughnutOptions" height="100%"></p-chart>
                 <div class="doughnut-center">
                     <strong>{{ totalItems | number }}</strong>
-                    <span>Total Items</span>
+                    <span>{{ totalLabel }}</span>
                 </div>
             </div>
             <ul class="status-legend">

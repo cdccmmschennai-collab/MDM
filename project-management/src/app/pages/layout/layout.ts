@@ -33,6 +33,7 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boo
       'classification-master', 'material-group', 'item-source', 'data-source',
     ],
   },
+  { label: 'Master 1', icon: 'pi pi-database', routes: ['uom-master-1'] },
   { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
   {
     label: 'Project', icon: 'pi pi-briefcase', routes: [

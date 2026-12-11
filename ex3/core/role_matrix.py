@@ -28,6 +28,7 @@ PAGES = [
     ("item-master", "Material Enrichment"),
     ("item-master-2", "Material Enrichment Update"),
     ("data-source", "Data Source"),
+    ("uom-master-1", "UOM Master 1"),
     ("advanced-search", "Search (MFR & Long Text)"),
     ("item-search", "Classification Value Search"),
     ("long-text-search", "Long Text Search"),
@@ -41,7 +42,7 @@ SETUP = ["project-configuration", "data-source", "template-master"]
 REFERENCE = [
     "uoms", "attributes", "attributevalues", "discipline", "item-category",
     "value-master", "noun-master", "modifier-master", "material-group",
-    "manufacturer-details", "manufacturer-profile",
+    "manufacturer-details", "manufacturer-profile", "uom-master-1",
 ]
 CATALOGUE = [
     "item-master", "item-master-2", "item-source", "classification-master",
