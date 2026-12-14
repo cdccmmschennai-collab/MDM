@@ -1,0 +1,433 @@
+// Item Source 1: page-scoped styles only (same design as UOM Master 1; Item Source keeps item-source.scss).
+
+$is1-border: #e5e7eb;
+$is1-muted: #6b7280;
+$is1-text: #1f2937;
+$is1-primary: var(--p-primary-color, #2563eb);
+
+/* ---------- Header ---------- */
+.is1-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem 1.25rem;
+  background: #fff;
+  border-bottom: 1px solid $is1-border;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.is1-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.is1-subtitle {
+  color: $is1-muted;
+}
+
+.is1-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  height: 1.6rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  background: #f57c00; // app orange accent (same as the header buttons)
+  border: 1px solid #f57c00;
+  color: #fff;
+  font-size: 0.9rem; // was 0.75rem: larger so the total is easy to spot
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(245, 124, 0, 0.35); // soft orange glow to make it stand out
+}
+
+.is1-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Header buttons: the app's orange accent (same #f57c00 as the side menu in layout.scss).
+   Scoped to this page's header; the trigger of <import-excel> is targeted as its direct
+   child only, so the buttons inside its upload / summary dialogs are not affected. */
+$is1-orange: #f57c00;
+$is1-orange-hover: #e06f00;
+$is1-orange-soft: #fff3e6;
+
+:host ::ng-deep .is1-actions {
+  .p-button.is1-btn-solid,
+  .p-button.is1-btn-outline,
+  import-excel.is1-btn-outline > p-button > .p-button {
+    border-radius: 6px; // slightly rounded
+    border: 1px solid $is1-orange;
+    font-weight: 500;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+
+    &:focus-visible {
+      outline: 2px solid $is1-orange;
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+  }
+
+  // Add UOM: solid orange
+  .p-button.is1-btn-solid {
+    background: $is1-orange;
+    color: #fff;
+
+    &:not(:disabled):hover {
+      background: $is1-orange-hover;
+      border-color: $is1-orange-hover;
+      color: #fff;
+    }
+  }
+
+  // Delete All: white background, red border and text (destructive action)
+  .p-button.is1-btn-danger {
+    border-radius: 6px;
+    border: 1px solid #dc2626;
+    background: #fff;
+    color: #dc2626;
+    font-weight: 500;
+
+    .p-button-icon {
+      color: #dc2626;
+    }
+
+    &:not(:disabled):hover {
+      background: #fef2f2;
+      border-color: #b91c1c;
+      color: #b91c1c;
+    }
+  }
+
+  // Mass Upload, Export All: white background, orange border and text
+  .p-button.is1-btn-outline,
+  import-excel.is1-btn-outline > p-button > .p-button {
+    background: #fff;
+    color: $is1-orange;
+
+    .p-button-icon {
+      color: $is1-orange;
+    }
+
+    &:not(:disabled):hover {
+      background: $is1-orange-soft;
+      border-color: $is1-orange-hover;
+      color: $is1-orange-hover;
+    }
+  }
+}
+
+.is1-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  > .pi-search {
+    position: absolute;
+    left: 0.75rem;
+    color: $is1-muted;
+    pointer-events: none;
+  }
+
+  input {
+    width: 260px;
+    padding-left: 2.25rem;
+    padding-right: 2rem;
+  }
+}
+
+.is1-search-clear {
+  position: absolute;
+  right: 0.4rem;
+  border: 0;
+  background: transparent;
+  color: $is1-muted;
+  padding: 0.25rem;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 50%;
+
+  &:hover {
+    background: #f3f4f6;
+    color: $is1-text;
+  }
+}
+
+/* ---------- Content ---------- */
+$is1-content-width: 1600px; // the "Existing Item Source" box: centred; wider than UOM Master 1 for its 11 columns
+
+.is1-content {
+  width: 100%;
+  max-width: $is1-content-width;
+  margin: 0 auto; // equal left / right margins
+  padding: 1.75rem 1.5rem 2rem;
+  box-sizing: border-box;
+}
+
+.is1-card {
+  background: #fff;
+  border: 1px solid $is1-border;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
+  overflow: hidden;
+}
+
+.is1-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid $is1-border;
+  background: linear-gradient(#fff, #fcfcfd);
+}
+
+.is1-card-head > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.is1-card-title {
+  font-weight: 600;
+  color: $is1-text;
+  margin-right: 0.75rem;
+}
+
+.is1-card-hint {
+  color: $is1-muted;
+}
+
+.is1-row-actions {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+.is1-empty {
+  text-align: center;
+  padding: 2.5rem 1rem !important;
+  color: $is1-muted;
+
+  .pi {
+    font-size: 1.75rem;
+    margin-bottom: 0.5rem;
+  }
+}
+
+:host ::ng-deep .is1-table {
+  .p-datatable-thead > tr > th {
+    background: #f9fafb;
+    color: $is1-muted;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid $is1-border;
+    padding: 0.7rem 1.25rem;
+  }
+
+  // narrow screens: the table scrolls sideways inside the card instead of being cut off
+  .p-datatable-table-container {
+    overflow-x: auto;
+  }
+
+  // column resize handle: a thin divider that turns into the primary colour on hover
+  .p-datatable-column-resizer {
+    &::after {
+      content: '';
+      position: absolute;
+      top: 25%;
+      bottom: 25%;
+      right: 3px;
+      width: 2px;
+      border-radius: 2px;
+      background: $is1-border;
+      transition: background 0.15s;
+    }
+
+    &:hover::after {
+      background: $is1-primary;
+    }
+  }
+
+  .p-datatable-tbody > tr {
+    > td {
+      border-bottom: 1px solid #f1f2f4;
+      padding: 0.8rem 1.25rem; // Comfortable
+      vertical-align: middle;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap; // narrow columns truncate with "…" instead of wrapping
+    }
+
+    &:nth-child(even) {
+      background: #fcfcfd;
+    }
+
+    &:hover {
+      background: #f5f7fb;
+    }
+
+  }
+
+  &.p-datatable-sm .p-datatable-tbody > tr > td {
+    padding-top: 0.45rem; // Compact
+    padding-bottom: 0.45rem;
+  }
+
+  &.p-datatable-sm .p-datatable-thead > tr > th {
+    padding-top: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+
+  .p-paginator {
+    border-top: 1px solid $is1-border;
+    padding: 0.5rem 1rem;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+}
+
+// row icon buttons: slightly smaller so they don't make rows taller than the text
+.is1-row-actions .p-button {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+/* ---------- Add / Edit dialog ---------- */
+.is1-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: 0.25rem;
+}
+
+.is1-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+
+  label {
+    font-weight: 600;
+    color: $is1-text;
+  }
+
+  input {
+    width: 100%;
+  }
+}
+
+.is1-field-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.1rem;
+  font-size: 0.8rem;
+}
+
+.is1-counter {
+  margin-left: auto;
+  color: $is1-muted;
+}
+
+.is1-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid $is1-border;
+}
+
+/* ---------- Responsive ---------- */
+// laptops / tablets: slightly tighter search and side margins
+@media (max-width: 1200px) {
+  .is1-search input {
+    width: 220px;
+  }
+}
+
+@media (max-width: 992px) {
+  .is1-content {
+    padding: 1.25rem 1rem 1.5rem;
+  }
+}
+
+// phones: actions go full width, card uses the whole width with small margins
+@media (max-width: 768px) {
+  .is1-header {
+    padding: 0.75rem 1rem;
+  }
+
+  .is1-content {
+    padding: 1rem 0.75rem 1.25rem;
+  }
+
+  .is1-card-head {
+    padding: 0.85rem 1rem;
+  }
+
+  .is1-actions {
+    width: 100%;
+  }
+
+  .is1-search {
+    flex: 1 1 100%;
+
+    input {
+      width: 100%;
+    }
+  }
+}
+
+/* ---------- Item Source specifics ---------- */
+// Row display follows the Compact / Comfortable toggle (Compact = p-table size "small" = .p-datatable-sm):
+:host ::ng-deep .is1-table {
+  // Comfortable: full text, wrapped onto as many lines as needed (nothing cut off)
+  .p-datatable-tbody > tr > td {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
+  // Compact: every row on ONE line; text that does not fit ends with "…"
+  // (hover a cell for its full text, or drag a column border to widen it)
+  &.p-datatable-sm {
+    .p-datatable-thead > tr > th,
+    .p-datatable-tbody > tr > td {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: middle;
+    }
+  }
+}
+
+// search box + its Search button side by side
+.is1-search-group {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+@media (max-width: 768px) {
+  .is1-search-group {
+    flex: 1 1 100%;
+
+    .is1-search {
+      flex: 1 1 auto;
+    }
+  }
+}

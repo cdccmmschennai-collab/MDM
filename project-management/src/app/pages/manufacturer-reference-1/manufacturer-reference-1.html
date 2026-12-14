@@ -1,0 +1,302 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="mr1-header">
+            <div class="mr1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">Manufacturer Reference 1</h5>
+                        <!-- total from the server (the table holds one page at a time); while searching: matching records -->
+                        <span class="mr1-count" [title]="searchText ? 'Records matching the search' : 'Total records'">
+                            {{ totalRecords | number }}</span>
+                    </div>
+                    <small class="mr1-subtitle">Manufacturer part numbers, OEM and drawing references per material</small>
+                </div>
+            </div>
+
+            <div class="mr1-actions">
+                <!-- Search: on the server, on Enter or the Search button (same as before) -->
+                <div class="mr1-search-group">
+                    <div class="mr1-search">
+                        <i class="pi pi-search"></i>
+                        <input #searchInput pInputText type="text" [(ngModel)]="searchText"
+                            (keyup.enter)="onSearchClick()" placeholder="Search manufacturer reference..."
+                            aria-label="Search Manufacturer Reference" />
+                        @if (searchText) {
+                        <button type="button" class="mr1-search-clear" title="Clear search" (click)="clearSearch()">
+                            <i class="pi pi-times"></i>
+                        </button>
+                        }
+                    </div>
+                    <p-button styleClass="mr1-btn-outline" label="Search" icon="pi pi-search" [disabled]="!searchText"
+                        (onClick)="onSearchClick()"></p-button>
+                </div>
+
+                <p-button appCan="create" styleClass="mr1-btn-solid" label="Add Reference" icon="pi pi-plus"
+                    (onClick)="openAddDialog(pageForm)"></p-button>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="mr1-btn-outline" [dialogHeader]="'Import Manufacturer Reference Excel'"
+                    [fileFormatColumns]="'hers_number,material_number,manufacturer_number,manufacturer_part_number,oem_part_number,oem_model_number,oem_serial_number,drawing_number,position_number,tag_number,assembly_number,material_status'"
+                    [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Mass Upload'"
+                    (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'manufacturer-reference'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="mr1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content: records table ===================== -->
+    <div page-content>
+        <div class="mr1-content">
+
+            @if (apiErrorMessage && !showFormDialog) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <div class="mr1-card">
+                <div class="mr1-card-head">
+                    <div>
+                        <span class="mr1-card-title">Existing Manufacturer Reference Details</span>
+                        <small class="mr1-card-hint">{{ compactTable ? 'Compact: one line per record · hover a cell to see its full text' : 'Comfortable: full text shown · scroll down inside the table for more rows' }} · drag a column border to resize it</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <!-- Server-side paging (15 per page by default) + search: lazy table, see ManufacturerReference1.loadLazy.
+                     Compact: no vertical scroll area, one line per row. Comfortable: full text in a 60vh vertical
+                     scroll area, as on the original page. Wide columns scroll sideways. -->
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="rows" [rowsPerPageOptions]="[5, 10, 15, 20, 50]" [totalRecords]="totalRecords"
+                    dataKey="id" [tableStyle]="{'min-width':'100rem', 'table-layout': 'fixed'}"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" [lazy]="true" (onLazyLoad)="loadLazy($event)"
+                    [scrollable]="true" [scrollHeight]="compactTable ? undefined : '60vh'" [resizableColumns]="true" columnResizeMode="expand"
+                    [size]="compactTable ? 'small' : undefined" styleClass="mr1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th pResizableColumn style="width: 160px;">HERS Number</th>
+                            <th pResizableColumn style="width: 160px;">Material Code</th>
+                            <th pResizableColumn style="width: 140px;">Manufacturer Number</th>
+                            <th pResizableColumn style="width: 300px;">Manufacturer Part Number</th>
+                            <th pResizableColumn style="width: 300px;">OEM Part Number</th>
+                            <th pResizableColumn style="width: 300px;">OEM Model</th>
+                            <th pResizableColumn style="width: 160px;">OEM Serial</th>
+                            <th pResizableColumn style="width: 160px;">Drawing Number</th>
+                            <th pResizableColumn style="width: 130px;">Position Number</th>
+                            <th pResizableColumn style="width: 130px;">Tag Number</th>
+                            <th pResizableColumn style="width: 130px;">Assembly Number</th>
+                            <th pResizableColumn style="width: 90px;">Status</th>
+                            <th style="width: 110px;" class="text-center">Actions</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td [title]="record.hers_number ?? ''">{{ record.hers_number }}</td>
+                            <td [title]="record.material_number ?? ''">{{ record.material_number }}</td>
+                            <td [title]="record.manufacturer_number ?? ''">{{ record.manufacturer_number }}</td>
+                            <td [title]="record.manufacturer_part_number ?? ''">{{ record.manufacturer_part_number }}</td>
+                            <td [title]="record.oem_part_number ?? ''">{{ record.oem_part_number }}</td>
+                            <td [title]="record.oem_model_number ?? ''">{{ record.oem_model_number }}</td>
+                            <td [title]="record.oem_serial_number ?? ''">{{ record.oem_serial_number }}</td>
+                            <td [title]="record.drawing_number ?? ''">{{ record.drawing_number }}</td>
+                            <td [title]="record.position_number ?? ''">{{ record.position_number }}</td>
+                            <td [title]="record.tag_number ?? ''">{{ record.tag_number }}</td>
+                            <td [title]="record.assembly_number ?? ''">{{ record.assembly_number }}</td>
+                            <td [title]="record.material_status ?? ''">{{ record.material_status }}</td>
+                            <td class="text-center">
+                                <div class="mr1-row-actions">
+                                    <button appCan="edit" pButton type="button" icon="pi pi-pencil" [rounded]="true"
+                                        [text]="true" title="Edit" (click)="editRecord(record)"></button>
+                                    <button appCan="delete" pButton type="button" icon="pi pi-trash" [rounded]="true"
+                                        [text]="true" severity="danger" title="Delete"
+                                        (click)="deleteRecord(record.id!)"></button>
+                                </div>
+                            </td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="13" class="mr1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>No record found.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- ===================== Add / Edit Manufacturer Reference dialog ===================== -->
+<!-- Same fields, limits and checks as the original Manufacturer Reference form, in two columns. -->
+<p-dialog [(visible)]="showFormDialog" [modal]="true" [draggable]="false" [style]="{ width: '820px' }"
+    [breakpoints]="{ '900px': '95vw' }"
+    [header]="isEditMode ? 'Edit Manufacturer Reference' : 'Add Manufacturer Reference'"
+    (onHide)="resetForm(pageForm)">
+
+    <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off" class="mr1-form">
+
+        <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage" severity="error"
+            icon="pi pi-times-circle" styleClass="mb-1" escape="false">
+            {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before submitting'}}</p-message>
+
+        <div class="mr1-form-grid">
+            <div class="mr1-field">
+                <label for="mr1_hers_number">HERS Number</label>
+                <input id="mr1_hers_number" pInputText name="hers_number" [(ngModel)]="formData.hers_number"
+                    #hers_number="ngModel" placeholder="Enter HERS number HERS_number" maxlength="18" charCount
+                    #hersNumber="charCount" class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 18 characters ({{ hersNumber.count }}/18)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_material_number">Material Code</label>
+                <input id="mr1_material_number" pInputText name="material_number"
+                    [(ngModel)]="formData.material_number" #material_number="ngModel"
+                    placeholder="Enter material number digit" maxlength="18" charCount #materialNumber="charCount"
+                    class="full-width" pattern="^[0-9]+$" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 18 characters ({{ materialNumber.count }}/18)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_manufacturer">Select Manufacturer <span class="required">*</span></label>
+                <p-select inputId="mr1_manufacturer" name="manufacturer" #manufacturer="ngModel"
+                    [options]="manufacturersList" [(ngModel)]="formData.manufacturer" optionLabel="manufacturer_code"
+                    optionValue="id" placeholder="Select Manufacturer" [showClear]="true" [filter]="true"
+                    filterBy="manufacturer_code" styleClass="full-width" appendTo="body" [virtualScroll]="true"
+                    [virtualScrollItemSize]="30">
+                </p-select>
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Select from Manufacturer Details</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_manufacturer_part_number">Manufacturer Part Number <span class="required">*</span></label>
+                <input id="mr1_manufacturer_part_number" pInputText name="manufacturer_part_number"
+                    [(ngModel)]="formData.manufacturer_part_number" #manufacturer_part_number="ngModel" required
+                    [ngClass]="{'ng-invalid': manufacturer_part_number.invalid && manufacturer_part_number.touched}"
+                    placeholder="Enter manufacturer part number" maxlength="40" charCount
+                    #manufacturerPartNumber="charCount" class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="error-msg"
+                        *ngIf="manufacturer_part_number.invalid && manufacturer_part_number.touched">Manufacturer Part
+                        Number is required.</span>
+                    <span class="mr1-counter">Max 40 characters ({{ manufacturerPartNumber.count }}/40)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_oem_part_number">OEM Part Number</label>
+                <input id="mr1_oem_part_number" pInputText name="oem_part_number"
+                    [(ngModel)]="formData.oem_part_number" #oem_part_number="ngModel"
+                    placeholder="Enter OEM part number" maxlength="100" charCount #oemPartNumber="charCount"
+                    class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 100 characters ({{ oemPartNumber.count }}/100)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_oem_model_number">OEM Model Number</label>
+                <input id="mr1_oem_model_number" pInputText name="oem_model_number"
+                    [(ngModel)]="formData.oem_model_number" #oem_model_number="ngModel"
+                    placeholder="Enter OEM model number" maxlength="100" charCount #oemModelNumber="charCount"
+                    class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 100 characters ({{ oemModelNumber.count }}/100)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_oem_serial_number">OEM Serial Number</label>
+                <input id="mr1_oem_serial_number" pInputText name="oem_serial_number"
+                    [(ngModel)]="formData.oem_serial_number" #oem_serial_number="ngModel"
+                    placeholder="Enter OEM serial number" maxlength="64" charCount #oemSerialNumber="charCount"
+                    class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 64 characters ({{ oemSerialNumber.count }}/64)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_drawing_number">Drawing Number</label>
+                <input id="mr1_drawing_number" pInputText name="drawing_number" [(ngModel)]="formData.drawing_number"
+                    #drawing_number="ngModel" placeholder="Enter drawing number" maxlength="64" charCount
+                    #drawingNumber="charCount" class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 64 characters ({{ drawingNumber.count }}/64)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_position_number">Position Number</label>
+                <input id="mr1_position_number" pInputText name="position_number"
+                    [(ngModel)]="formData.position_number" #position_number="ngModel"
+                    placeholder="Enter position number" maxlength="35" charCount #positionNumber="charCount"
+                    class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 35 characters ({{ positionNumber.count }}/35)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_tag_number">Tag Number</label>
+                <input id="mr1_tag_number" pInputText name="tag_number" [(ngModel)]="formData.tag_number"
+                    #tag_number="ngModel" placeholder="Enter tag number" maxlength="40" charCount
+                    #tagNumber="charCount" class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 40 characters ({{ tagNumber.count }}/40)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_assembly_number">Assembly Number</label>
+                <input id="mr1_assembly_number" pInputText name="assembly_number"
+                    [(ngModel)]="formData.assembly_number" #assembly_number="ngModel"
+                    placeholder="Enter Assembly number" maxlength="15" charCount #assemblyNumber="charCount"
+                    class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 15 characters ({{ assemblyNumber.count }}/15)</span>
+                </div>
+            </div>
+
+            <div class="mr1-field">
+                <label for="mr1_material_status">Cross-Plant Material Status</label>
+                <input id="mr1_material_status" pInputText name="material_status"
+                    [(ngModel)]="formData.material_status" #material_status="ngModel"
+                    placeholder="Enter Cross-Plant Material Status" maxlength="2" charCount
+                    #materialStatus="charCount" class="full-width" />
+                <div class="mr1-field-foot">
+                    <span class="mr1-counter">Max 2 characters ({{ materialStatus.count }}/2)</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="mr1-form-actions">
+            <button type="button" pButton class="mr1-btn-reset" label="Reset" icon="pi pi-times" severity="secondary" [outlined]="true"
+                (click)="clearForm(pageForm)"></button>
+            <button pButton class="mr1-btn-add" [appCan]="isEditMode ? 'edit' : 'create'" type="submit"
+                [label]="isEditMode ? 'Update' : 'Add'" [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'"
+                [disabled]="pageForm.invalid"></button>
+        </div>
+    </form>
+</p-dialog>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm />

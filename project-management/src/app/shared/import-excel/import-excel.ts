@@ -24,6 +24,12 @@ export class ImportExcel {
   @Input() buttonIcon: string = 'pi pi-upload';
   @Input() isDisabled: boolean = true;
   @Input() modelType: string = 'uom';
+  /**
+   * Look of the upload popup only. 'default' = the existing design (all screens outside Master 1);
+   * 'attachment' = the Material Enrichment Update attachment design (Master 1 screens).
+   * Both use the same file checks, upload, progress and summary logic below.
+   */
+  @Input() variant: 'default' | 'attachment' = 'default';
 
   @Output() fileUploaded = new EventEmitter<any>();
 

@@ -1,0 +1,440 @@
+// Classification Value 1: page-scoped styles only (same design as UOM Master 1 / Item Source 1; Classification Value keeps classification-value.scss).
+
+$cv1-border: #e5e7eb;
+$cv1-muted: #6b7280;
+$cv1-text: #1f2937;
+$cv1-primary: var(--p-primary-color, #2563eb);
+
+/* ---------- Header ---------- */
+.cv1-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem 1.25rem;
+  background: #fff;
+  border-bottom: 1px solid $cv1-border;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.cv1-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.cv1-subtitle {
+  color: $cv1-muted;
+}
+
+.cv1-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  height: 1.6rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  background: #f57c00; // app orange accent (same as the header buttons)
+  border: 1px solid #f57c00;
+  color: #fff;
+  font-size: 0.9rem; // was 0.75rem: larger so the total is easy to spot
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(245, 124, 0, 0.35); // soft orange glow to make it stand out
+}
+
+.cv1-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Header buttons: the app's orange accent (same #f57c00 as the side menu in layout.scss).
+   Scoped to this page's header; the trigger of <import-excel> is targeted as its direct
+   child only, so the buttons inside its upload / summary dialogs are not affected. */
+$cv1-orange: #f57c00;
+$cv1-orange-hover: #e06f00;
+$cv1-orange-soft: #fff3e6;
+
+:host ::ng-deep .cv1-actions {
+  .p-button.cv1-btn-solid,
+  .p-button.cv1-btn-outline,
+  import-excel.cv1-btn-outline > p-button > .p-button {
+    border-radius: 6px; // slightly rounded
+    border: 1px solid $cv1-orange;
+    font-weight: 500;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+
+    &:focus-visible {
+      outline: 2px solid $cv1-orange;
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+  }
+
+  // Add UOM: solid orange
+  .p-button.cv1-btn-solid {
+    background: $cv1-orange;
+    color: #fff;
+
+    &:not(:disabled):hover {
+      background: $cv1-orange-hover;
+      border-color: $cv1-orange-hover;
+      color: #fff;
+    }
+  }
+
+  // Delete All: white background, red border and text (destructive action)
+  .p-button.cv1-btn-danger {
+    border-radius: 6px;
+    border: 1px solid #dc2626;
+    background: #fff;
+    color: #dc2626;
+    font-weight: 500;
+
+    .p-button-icon {
+      color: #dc2626;
+    }
+
+    &:not(:disabled):hover {
+      background: #fef2f2;
+      border-color: #b91c1c;
+      color: #b91c1c;
+    }
+  }
+
+  // Mass Upload, Export All: white background, orange border and text
+  .p-button.cv1-btn-outline,
+  import-excel.cv1-btn-outline > p-button > .p-button {
+    background: #fff;
+    color: $cv1-orange;
+
+    .p-button-icon {
+      color: $cv1-orange;
+    }
+
+    &:not(:disabled):hover {
+      background: $cv1-orange-soft;
+      border-color: $cv1-orange-hover;
+      color: $cv1-orange-hover;
+    }
+  }
+}
+
+
+
+/* ---------- Content ---------- */
+$cv1-content-width: 1280px; // the filter and attribute boxes: centred, narrower than the screen
+
+.cv1-content {
+  width: 100%;
+  max-width: $cv1-content-width;
+  margin: 0 auto; // equal left / right margins
+  padding: 1.75rem 1.5rem 2rem;
+  box-sizing: border-box;
+}
+
+.cv1-card {
+  background: #fff;
+  border: 1px solid $cv1-border;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
+  overflow: hidden;
+}
+
+.cv1-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid $cv1-border;
+  background: linear-gradient(#fff, #fcfcfd);
+}
+
+.cv1-card-head > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.cv1-card-title {
+  font-weight: 600;
+  color: $cv1-text;
+  margin-right: 0.75rem;
+}
+
+.cv1-card-hint {
+  color: $cv1-muted;
+}
+
+.cv1-row-actions {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+.cv1-empty {
+  text-align: center;
+  padding: 2.5rem 1rem !important;
+  color: $cv1-muted;
+
+  .pi {
+    font-size: 1.75rem;
+    margin-bottom: 0.5rem;
+  }
+}
+
+:host ::ng-deep .cv1-table {
+  .p-datatable-thead > tr > th {
+    background: #f9fafb;
+    color: $cv1-muted;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid $cv1-border;
+    padding: 0.7rem 1.25rem;
+  }
+
+  // narrow screens: the table scrolls sideways inside the card instead of being cut off
+  .p-datatable-table-container {
+    overflow-x: auto;
+  }
+
+  // column resize handle: a thin divider that turns into the primary colour on hover
+  .p-datatable-column-resizer {
+    &::after {
+      content: '';
+      position: absolute;
+      top: 25%;
+      bottom: 25%;
+      right: 3px;
+      width: 2px;
+      border-radius: 2px;
+      background: $cv1-border;
+      transition: background 0.15s;
+    }
+
+    &:hover::after {
+      background: $cv1-primary;
+    }
+  }
+
+  .p-datatable-tbody > tr {
+    > td {
+      border-bottom: 1px solid #f1f2f4;
+      padding: 0.8rem 1.25rem; // Comfortable
+      vertical-align: middle;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap; // narrow columns truncate with "…" instead of wrapping
+    }
+
+    &:nth-child(even) {
+      background: #fcfcfd;
+    }
+
+    &:hover {
+      background: #f5f7fb;
+    }
+
+  }
+
+  &.p-datatable-sm .p-datatable-tbody > tr > td {
+    padding-top: 0.45rem; // Compact
+    padding-bottom: 0.45rem;
+  }
+
+  &.p-datatable-sm .p-datatable-thead > tr > th {
+    padding-top: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+
+  .p-paginator {
+    border-top: 1px solid $cv1-border;
+    padding: 0.5rem 1rem;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+}
+
+// row icon buttons: slightly smaller so they don't make rows taller than the text
+.cv1-row-actions .p-button {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+/* ---------- Add / Edit dialog ---------- */
+.cv1-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: 0.25rem;
+}
+
+.cv1-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+
+  label {
+    font-weight: 600;
+    color: $cv1-text;
+  }
+
+  input {
+    width: 100%;
+  }
+}
+
+.cv1-field-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.1rem;
+  font-size: 0.8rem;
+}
+
+.cv1-counter {
+  margin-left: auto;
+  color: $cv1-muted;
+}
+
+.cv1-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid $cv1-border;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 992px) {
+  .cv1-content {
+    padding: 1.25rem 1rem 1.5rem;
+  }
+}
+
+// phones: actions go full width, card uses the whole width with small margins
+@media (max-width: 768px) {
+  .cv1-header {
+    padding: 0.75rem 1rem;
+  }
+
+  .cv1-content {
+    padding: 1rem 0.75rem 1.25rem;
+  }
+
+  .cv1-card-head {
+    padding: 0.85rem 1rem;
+  }
+
+  .cv1-actions {
+    width: 100%;
+  }
+}
+
+/* ---------- Attribute table: Compact / Comfortable (same as Item Source 1) ---------- */
+// Row display follows the Compact / Comfortable toggle (Compact = p-table size "small" = .p-datatable-sm):
+:host ::ng-deep .cv1-table {
+  // Comfortable: full text, wrapped onto as many lines as needed (nothing cut off)
+  .p-datatable-tbody > tr > td {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
+  // Compact: every row on ONE line; text that does not fit ends with "…"
+  // (hover a cell for its full text, or drag a column border to widen it)
+  &.p-datatable-sm {
+    .p-datatable-thead > tr > th,
+    .p-datatable-tbody > tr > td {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: middle;
+    }
+  }
+}
+
+/* ---------- Classification Value specifics ---------- */
+// the two boxes (filters, attributes) stacked with a gap
+.cv1-content > .cv1-card + .cv1-card {
+  margin-top: 1.25rem;
+}
+
+.cv1-card-body {
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+
+// Noun, Modifier 1-3, Material Code: as many columns as fit (5 on a laptop, fewer on small screens)
+.cv1-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem 1.25rem;
+}
+
+.cv1-field label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+// how many material codes match the Noun / Modifier selection
+.cv1-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.25rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: $cv1-orange-soft;
+  color: $cv1-orange;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+:host ::ng-deep .cv1-field .p-select.full-width {
+  width: 100%;
+}
+
+// template code shown next to the attribute box title
+.cv1-template {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 6px;
+  background: #f3f4f6;
+  border: 1px solid $cv1-border;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: $cv1-text;
+}
+
+
+/* ---------- Attribute checkboxes (Mandatory, Short Desc, Header): orange box with a white tick ---------- */
+// Only the look changes, and only in this page's attribute table: PrimeNG's own checkbox colour variables
+// are set here, so ticking and unticking work exactly as before.
+:host ::ng-deep .cv1-table {
+  --p-checkbox-checked-background: #{$cv1-orange};
+  --p-checkbox-checked-border-color: #{$cv1-orange};
+  --p-checkbox-checked-hover-background: #{$cv1-orange-hover};
+  --p-checkbox-checked-hover-border-color: #{$cv1-orange-hover};
+  --p-checkbox-checked-focus-border-color: #{$cv1-orange};
+  --p-checkbox-icon-checked-color: #fff;
+  --p-checkbox-icon-checked-hover-color: #fff;
+  --p-checkbox-hover-border-color: #{$cv1-orange}; // unticked box: orange border on hover
+  --p-checkbox-focus-border-color: #{$cv1-orange};
+  --p-checkbox-focus-ring-color: #{$cv1-orange};
+}

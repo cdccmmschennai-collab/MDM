@@ -245,7 +245,7 @@ export class ClassificationValue extends BaseCrudComponent<TemplateMasterModel> 
       params = params.set('item_code', this.formData.item_code.toString());
     }
     this.apiErrorMessage = null;
-    this.apiService.find<TemplateMasterModel>(`classification-value`, params).subscribe({
+    this.apiService.find<TemplateMasterModel>(this.endpoint, params).subscribe({
       next: (data) => {
         if (data.length === 0) {
           this.attributeForm = [];

@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import AttributeVerifyAPIView, MpnConfirmAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
 from .edit_lock import MaterialEditLockAPIView
 from .views import ClassDropdownAPIView, ItemMasterAttachmentAPIView
-from .views import AttributeDuplicateReportExcelExport, AttributeDuplicateReportView, AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClearUploadFilesView, DataSourceMasterViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, MaterialGroupViewSet, ModifierMasterViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomMaster1ViewSet, UomViewSet , ValueAdditionReportExcelExport, ValueAdditionReportView,AttributeValuesUnitsViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
+from .views import AttributeDuplicateReportExcelExport, AttributeDuplicateReportView, AttributeMaster1ViewSet, AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassificationMaster1ViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClassificationValue1ViewSet, ClearUploadFilesView, DataSourceMaster1ViewSet, DataSourceMasterViewSet, DisciplineMaster1ViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSource1ViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerDetails1ViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, ManufacturerReferenceDetails1ViewSet, MaterialGroup1ViewSet, MaterialGroupViewSet, ModifierMaster1ViewSet, ModifierMasterViewSet, NounMaster1ViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomMaster1ViewSet, UomViewSet , ValueAdditionReportExcelExport, ValueAdditionReportView,AttributeValuesUnitsViewSet, ValueMaster1ViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
 
 router = DefaultRouter()
 # router.register(r'books', BookViewSet)
@@ -11,23 +11,35 @@ router = DefaultRouter()
 router.register(r'uoms', UomViewSet)
 router.register(r'uom-master-1', UomMaster1ViewSet, basename='uom-master-1')
 router.register(r'attributes', AttributeMasterViewSet)
+router.register(r'attribute-master-1', AttributeMaster1ViewSet, basename='attribute-master-1')
 router.register(r'attributevalues', AttributeValuesUnitsViewSet)
 router.register(r'manufacturer-details', ManufacturerDetailsViewSet)
+router.register(r'manufacturer-details-1', ManufacturerDetails1ViewSet, basename='manufacturer-details-1')
 router.register(r'manufacturer-profile', ManufacturerProfileViewSet)
 router.register(r'discipline', DisciplineMasterViewSet)
+router.register(r'discipline-1', DisciplineMaster1ViewSet, basename='discipline-1')
 router.register(r'item-category', ItemCategoryMasterViewSet)
 router.register(r'value-master', ValueMasterViewSet)
+router.register(r'value-master-1', ValueMaster1ViewSet, basename='value-master-1')
 router.register(r'manufacturer-reference', ManufacturerReferenceDetailsViewSet)
+router.register(r'manufacturer-reference-1', ManufacturerReferenceDetails1ViewSet, basename='manufacturer-reference-1')
 router.register(r'project-configuration', ProjectConfigurationViewSet)
 router.register(r'noun-master', NounMasterViewSet)
+router.register(r'noun-master-1', NounMaster1ViewSet, basename='noun-master-1')
 router.register(r'modifier-master', ModifierMasterViewSet)
+router.register(r'modifier-master-1', ModifierMaster1ViewSet, basename='modifier-master-1')
 router.register(r'template-master', TemplateMasterView)
 router.register(r'classification-value', ClassificationValueViewSet)
+router.register(r'classification-value-1', ClassificationValue1ViewSet, basename='classification-value-1')
 router.register(r'classification-master', ClassificationMasterViewSet)
+router.register(r'classification-master-1', ClassificationMaster1ViewSet, basename='classification-master-1')
 router.register(r'material-group', MaterialGroupViewSet)
+router.register(r'material-group-1', MaterialGroup1ViewSet, basename='material-group-1')
 router.register(r'item-source', ItemSourceViewSet)
+router.register(r'item-source-1', ItemSource1ViewSet, basename='item-source-1')
 router.register(r'item-master', ItemMasterViewSet)
 router.register(r'data-source', DataSourceMasterViewSet)
+router.register(r'data-source-1', DataSourceMaster1ViewSet, basename='data-source-1')
 
 
 urlpatterns = [

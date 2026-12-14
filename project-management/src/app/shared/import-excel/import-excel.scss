@@ -28,3 +28,261 @@
   color: red;
   font-weight: bold;
 }
+
+/* =====================================================================================
+   Master 1 upload popup ([variant]="'attachment'"): the Material Enrichment Update
+   "Attachment" design (colours, upload area, file rows, buttons and spacing copied from
+   item-master-2.scss .at-* / .im2-btn*). Every rule is under an .ie-at-* class, which only
+   that variant uses, so the default popup on the other screens is unchanged.
+   ===================================================================================== */
+$ie-at-navy: #1f2d3d;
+$ie-at-text: #3b4756;
+$ie-at-muted: #7a8696;
+$ie-at-border: #e2e6ec;
+$ie-at-card: #ffffff;
+$ie-at-orange: #f57c00;
+$ie-at-orange-hover: #d96e00;
+$ie-at-orange-soft: #fff3e6;
+$ie-at-grey-soft: #eef1f5;
+$ie-at-red: #c62828;
+$ie-at-red-soft: #fdecea;
+$ie-at-radius: 8px;
+
+.ie-at-section { padding: 4px 0; }
+
+.ie-at-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+
+  label { font-weight: 600; color: $ie-at-navy; font-size: 12.5px; margin: 0; }
+}
+
+.ie-at-muted { color: $ie-at-muted; font-weight: 400; }
+
+// buttons: same as .im2-btn / .im2-btn-primary / .im2-btn-outline
+.ie-at-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: $ie-at-navy;
+  background: $ie-at-card;
+  border: 1px solid $ie-at-border;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+
+  .pi { font-size: 12px; }
+  &:disabled { opacity: 0.55; cursor: not-allowed; }
+  &:focus-visible { outline: 2px solid $ie-at-orange; outline-offset: 2px; }
+}
+
+.ie-at-btn-primary {
+  background: $ie-at-orange;
+  border-color: $ie-at-orange;
+  color: #fff;
+
+  &:hover:not(:disabled) { background: $ie-at-orange-hover; border-color: $ie-at-orange-hover; }
+}
+
+.ie-at-btn-outline {
+  color: $ie-at-orange;
+  border-color: $ie-at-orange;
+
+  &:hover:not(:disabled) { background: $ie-at-orange-soft; }
+}
+
+// PrimeNG file upload: its own header (Choose button) is hidden, the "Choose File" button above opens
+// the same picker; its content box becomes the dashed upload area (drag & drop stays on this box).
+:host ::ng-deep .ie-at-upload {
+  &.p-fileupload {
+    border: 0;
+    background: transparent;
+  }
+
+  // hidden visually only (not display:none), so its file input still opens the picker in every browser
+  .p-fileupload-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .p-fileupload-content {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding: 6px;
+    border: 1.5px dashed #c5ccd6;
+    border-radius: $ie-at-radius;
+    background: #fafbfc;
+    transition: border-color 0.15s, background 0.15s;
+
+    &:hover,
+    &.p-fileupload-highlight { border-color: $ie-at-orange; background: $ie-at-orange-soft; }
+  }
+
+  // file type / size messages from the upload component (unchanged text), compact
+  .p-message { margin: 0; font-size: 12px; }
+
+  // progress bar shown with a chosen file (unchanged), thin and orange
+  .p-progressbar {
+    height: 4px;
+    border-radius: 2px;
+    --p-progressbar-value-background: #{$ie-at-orange};
+  }
+
+  .p-fileupload-file-list { display: flex; flex-direction: column; gap: 4px; }
+}
+
+// upload area (no file yet): click or drag & drop
+.ie-at-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 18px 12px;
+  border-radius: $ie-at-radius;
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+
+  &:focus-visible { box-shadow: 0 0 0 2px $ie-at-orange; }
+}
+
+.ie-at-drop-icon { font-size: 26px; color: $ie-at-orange; }
+.ie-at-drop-title { font-weight: 600; color: $ie-at-navy; font-size: 12.5px; }
+.ie-at-drop-sub { color: $ie-at-muted; font-size: 11.5px; }
+
+// chosen file row: same as an attachment row
+.ie-at-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid $ie-at-border;
+  border-radius: 6px;
+  background: $ie-at-card;
+  min-width: 0;
+}
+
+.ie-at-icon { color: #1e8e3e; font-size: 14px; flex: none; }   // Excel green
+
+.ie-at-name {
+  flex: 1;
+  min-width: 0;
+  color: $ie-at-text;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ie-at-meta { flex: none; color: $ie-at-muted; font-size: 11.5px; }
+
+.ie-at-action {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: $ie-at-muted;
+  cursor: pointer;
+
+  &:hover { background: $ie-at-grey-soft; color: $ie-at-navy; }
+  &.ie-at-delete:hover { background: $ie-at-red-soft; color: $ie-at-red; }
+}
+
+.ie-at-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+// File Format box (same text and Download Template action as before)
+.ie-at-format {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid $ie-at-border;
+  border-radius: $ie-at-radius;
+  background: #fafbfc;
+
+  p { margin: 6px 0; color: $ie-at-text; font-size: 12px; }
+}
+
+.ie-at-format-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  label { margin: 0; font-weight: 600; color: $ie-at-navy; font-size: 12.5px; }
+  label .pi { color: $ie-at-orange; font-size: 12px; margin-right: 4px; }
+}
+
+.ie-at-columns {
+  display: block;
+  padding: 6px 8px;
+  border: 1px solid $ie-at-border;
+  border-radius: 6px;
+  background: $ie-at-card;
+  color: $ie-at-text;
+  font-size: 11.5px;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* ---------- Master 1 "Export All" popup (Download Summary) buttons ----------
+   Classes are only set when [variant]="'attachment'" (Master 1), so other screens keep the theme buttons.
+   Colours only: same size, alignment, labels and click actions. */
+:host ::ng-deep {
+  .p-button.ie-at-export-download,
+  .p-button.ie-at-export-close {
+    border-radius: 6px; // slightly rounded
+    border: 1px solid $ie-at-orange;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+
+    &:focus-visible { outline: 2px solid $ie-at-orange; outline-offset: 2px; box-shadow: none; }
+  }
+
+  // Download Details Report: orange, white text
+  .p-button.ie-at-export-download {
+    background: $ie-at-orange;
+    color: #fff;
+
+    .p-button-icon, .p-button-label { color: #fff; }
+
+    &:not(:disabled):hover { background: $ie-at-orange-hover; border-color: $ie-at-orange-hover; color: #fff; }
+  }
+
+  // Close: white, orange text and border
+  .p-button.ie-at-export-close {
+    background: #fff;
+    color: $ie-at-orange;
+
+    .p-button-icon, .p-button-label { color: $ie-at-orange; }
+
+    &:not(:disabled):hover {
+      background: $ie-at-orange-soft;
+      border-color: $ie-at-orange-hover;
+      color: $ie-at-orange-hover;
+
+      .p-button-icon, .p-button-label { color: $ie-at-orange-hover; }
+    }
+  }
+}

@@ -9,6 +9,7 @@ import { Layout } from './pages/layout/layout';
 import { Uom } from './pages/uom/uom';
 import { UomMaster1 } from './pages/uom-master-1/uom-master-1';
 import { Attributes } from './pages/attributes/attributes'
+import { AttributeMaster1 } from './pages/attribute-master-1/attribute-master-1';
 import { AttributeValues } from './pages/attribute-values/attribute-values';
 import { AuthGuard } from './services/auth-guard';
 import { pageGuard } from './services/page-guard';
@@ -18,21 +19,32 @@ import { LoginHistory } from './pages/login-history/login-history';
 import { ManufacturerDetails } from './pages/manufacturer-details/manufacturer-details';
 import { ManufacturerProfile } from './pages/manufacturer-profile/manufacturer-profile';
 import { Discipline } from './pages/discipline/discipline';
+import { Discipline1 } from './pages/discipline-1/discipline-1';
 import { Itemcategory } from './pages/itemcategory/itemcategory';
 import { Unauthorized } from './pages/unauthorized/unauthorized';
 import { ValueMaster } from './pages/value-master/value-master';
+import { ValueMaster1 } from './pages/value-master-1/value-master-1';
 import { ManufacturerReference } from './pages/manufacturer-reference/manufacturer-reference';
 import { ProjectConfig } from './pages/project-config/project-config';
 import { Noun } from './pages/noun/noun';
+import { NounMaster1 } from './pages/noun-master-1/noun-master-1';
 import { Modifer } from './pages/modifer/modifer';
+import { ModifierMaster1 } from './pages/modifier-master-1/modifier-master-1';
 import { TemplateMaster } from './pages/template-master/template-master';
 import { ClassificationValue } from './pages/classification-value/classification-value';
 import { ClassificationMaster } from './pages/classification-master/classification-master';
 import { MaterialGroup } from './pages/material-group/material-group';
+import { MaterialGroup1 } from './pages/material-group-1/material-group-1';
 import { ItemSource } from './pages/item-source/item-source';
+import { ItemSource1 } from './pages/item-source-1/item-source-1';
 import { ItemMaster } from './pages/item-master/item-master';
 import { ItemMaster2 } from './pages/item-master-2/item-master-2';
 import { DataSource } from './pages/data-source/data-source';
+import { DataSource1 } from './pages/data-source-1/data-source-1';
+import { ManufacturerDetails1 } from './pages/manufacturer-details-1/manufacturer-details-1';
+import { ManufacturerReference1 } from './pages/manufacturer-reference-1/manufacturer-reference-1';
+import { ClassificationValue1 } from './pages/classification-value-1/classification-value-1';
+import { ClassificationMaster1 } from './pages/classification-master-1/classification-master-1';
 import { AdvancedSearch } from './pages/advanced-search/advanced-search';
 import { ItemAdvancedSearch } from './pages/item-advanced-search/item-advanced-search';
 import { LongTextSearch } from './pages/long-text-search/long-text-search';
@@ -57,21 +69,28 @@ export const routes: Routes = [
       { path: 'uoms', component: Uom },
       { path: 'uom-master-1', component: UomMaster1 },
       { path: 'attributes', component: Attributes },
+      { path: 'attribute-master-1', component: AttributeMaster1 },
       { path: 'attributevalues', component: AttributeValues },
       { path: 'manufacturer-details', component: ManufacturerDetails },
       { path: 'manufacturer-profile', component: ManufacturerProfile },
       { path: 'discipline', component: Discipline },
+      { path: 'discipline-1', component: Discipline1 },
       { path: 'item-category', component: Itemcategory },
       { path: 'value-master', component: ValueMaster },
+      { path: 'value-master-1', component: ValueMaster1 },
       { path: 'manufacturer-reference', component: ManufacturerReference },
       { path: 'project-configuration', component: ProjectConfig },
       { path: 'noun-master', component: Noun },
+      { path: 'noun-master-1', component: NounMaster1 },
       { path: 'modifier-master', component: Modifer },
+      { path: 'modifier-master-1', component: ModifierMaster1 },
       { path: 'template-master', component: TemplateMaster },
       { path: 'classification-value', component: ClassificationValue },
       { path: 'classification-master', component: ClassificationMaster },
       { path: 'material-group', component: MaterialGroup },
+      { path: 'material-group-1', component: MaterialGroup1 },
       { path: 'item-source', component: ItemSource },
+      { path: 'item-source-1', component: ItemSource1 },
       { path: 'item-master', component: ItemMaster },
       // Item Master 1 was removed: old links / bookmarks open Material Enrichment
       { path: 'item-master-1', redirectTo: 'item-master', pathMatch: 'full' },
@@ -79,6 +98,11 @@ export const routes: Routes = [
       // another material opened from Material Enrichment Update: its own header tab and its own kept screen
       { path: 'item-master-2/:tab', component: ItemMaster2 },
       { path: 'data-source', component: DataSource },
+      { path: 'data-source-1', component: DataSource1 },
+      { path: 'manufacturer-details-1', component: ManufacturerDetails1 },
+      { path: 'manufacturer-reference-1', component: ManufacturerReference1 },
+      { path: 'classification-value-1', component: ClassificationValue1 },
+      { path: 'classification-master-1', component: ClassificationMaster1 },
       { path: 'advanced-search', component: AdvancedSearch },
       { path: 'item-search', component: ItemAdvancedSearch },
       { path: 'long-text-search', component: LongTextSearch },

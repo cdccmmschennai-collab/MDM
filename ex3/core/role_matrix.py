@@ -29,6 +29,18 @@ PAGES = [
     ("item-master-2", "Material Enrichment Update"),
     ("data-source", "Data Source"),
     ("uom-master-1", "UOM Master 1"),
+    ("attribute-master-1", "Attribute Master 1"),
+    ("discipline-1", "Discipline 1"),
+    ("value-master-1", "Value Master 1"),
+    ("noun-master-1", "Noun Master 1"),
+    ("modifier-master-1", "Modifier Master 1"),
+    ("material-group-1", "Material Group 1"),
+    ("item-source-1", "Item Source 1"),
+    ("data-source-1", "Data Source 1"),
+    ("manufacturer-details-1", "Manufacturer Details 1"),
+    ("manufacturer-reference-1", "Manufacturer Reference 1"),
+    ("classification-value-1", "Classification Value 1"),
+    ("classification-master-1", "Classification Master 1"),
     ("advanced-search", "Search (MFR & Long Text)"),
     ("item-search", "Classification Value Search"),
     ("long-text-search", "Long Text Search"),
@@ -38,15 +50,15 @@ PAGES = [
     ("login-history", "Login History"),
 ]
 
-SETUP = ["project-configuration", "data-source", "template-master"]
+SETUP = ["project-configuration", "data-source", "data-source-1", "template-master"]
 REFERENCE = [
     "uoms", "attributes", "attributevalues", "discipline", "item-category",
     "value-master", "noun-master", "modifier-master", "material-group",
-    "manufacturer-details", "manufacturer-profile", "uom-master-1",
+    "manufacturer-details", "manufacturer-details-1", "manufacturer-profile", "uom-master-1", "attribute-master-1", "discipline-1", "value-master-1", "noun-master-1", "modifier-master-1", "material-group-1",
 ]
 CATALOGUE = [
-    "item-master", "item-master-2", "item-source", "classification-master",
-    "classification-value", "manufacturer-reference",
+    "item-master", "item-master-2", "item-source", "item-source-1", "classification-master", "classification-master-1",
+    "classification-value", "classification-value-1", "manufacturer-reference", "manufacturer-reference-1",
 ]
 SEARCH = ["advanced-search", "item-search", "long-text-search", "report"]
 ADMINISTRATION = ["user-management", "role-permissions", "login-history"]

@@ -33,7 +33,7 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boo
       'classification-master', 'material-group', 'item-source', 'data-source',
     ],
   },
-  { label: 'Master 1', icon: 'pi pi-database', routes: ['uom-master-1'] },
+  { label: 'Master 1', icon: 'pi pi-database', routes: ['uom-master-1', 'attribute-master-1', 'discipline-1', 'value-master-1', 'noun-master-1', 'modifier-master-1', 'material-group-1', 'item-source-1', 'data-source-1', 'manufacturer-details-1', 'manufacturer-reference-1', 'classification-value-1', 'classification-master-1'] },
   { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
   {
     label: 'Project', icon: 'pi pi-briefcase', routes: [

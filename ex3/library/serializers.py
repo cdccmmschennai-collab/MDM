@@ -61,6 +61,27 @@ class UomMasterSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_date', 'modified_date','created_by', 'modified_by']
 
+
+class UomMaster1Serializer(UomMasterSerializer):
+    """Master 1 > UOM Master 1 only: the UOM Master fields plus a read-only usage status.
+
+    usage_status = "Used" when at least one Item Source record has this UOM Code, else "Not Used".
+    UomMaster1ViewSet annotates `is_used` in one query for the whole list; when a record comes without
+    the annotation (e.g. the response to a create), it is worked out here the same way.
+    """
+    USED, NOT_USED = 'Used', 'Not Used'
+
+    usage_status = serializers.SerializerMethodField()
+
+    class Meta(UomMasterSerializer.Meta):
+        fields = UomMasterSerializer.Meta.fields + ['usage_status']
+
+    def get_usage_status(self, obj):
+        is_used = getattr(obj, 'is_used', None)
+        if is_used is None:
+            is_used = ItemSource.objects.filter(uom__uom_code=obj.uom_code).exists()
+        return self.USED if is_used else self.NOT_USED
+
 class AttributeMasterSerializer(serializers.ModelSerializer):
     class Meta:
         model = AttributeMaster

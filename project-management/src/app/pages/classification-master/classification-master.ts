@@ -185,7 +185,7 @@ export class ClassificationMaster extends BaseCrudComponent<TemplateMasterModel>
       params = params.set('modifier3', this.formData.modifier3.toString() != this.modiferNoneString ? this.formData.modifier3.toString() : '');
     }
     this.apiErrorMessage = null;
-    this.apiService.find<TemplateMasterModel>(`classification-master`, params).subscribe({
+    this.apiService.find<TemplateMasterModel>(this.endpoint, params).subscribe({
       next: (data) => {
         if(data.length===0){
           this.attributeForm = [];

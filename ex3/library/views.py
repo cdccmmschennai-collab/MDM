@@ -14,21 +14,21 @@ from core.permissions import IsAdminRole, PagePermission
 # Excel upload/download "model" key -> screen (core_page.route) it belongs to
 MODEL_TO_ROUTE = {
     'uom': ['uoms', 'uom-master-1'],  # both screens show the same UOM records
-    'attribute': 'attributes',
+    'attribute': ['attributes', 'attribute-master-1'],  # both screens show the same attribute records
     'attribute_values_units': 'attributevalues',
-    'manufacturer_details': 'manufacturer-details',
+    'manufacturer_details': ['manufacturer-details', 'manufacturer-details-1'],  # both screens show the same manufacturer records
     'manufacturer_profile': 'manufacturer-profile',
-    'manufacturer-reference': 'manufacturer-reference',
-    'discipline': 'discipline',
+    'manufacturer-reference': ['manufacturer-reference', 'manufacturer-reference-1'],  # both screens show the same manufacturer reference records
+    'discipline': ['discipline', 'discipline-1'],  # both screens show the same discipline records
     'item-category': 'item-category',
-    'value-master': 'value-master',
-    'noun': 'noun-master',
-    'modifier': 'modifier-master',
+    'value-master': ['value-master', 'value-master-1'],  # both screens show the same value records
+    'noun': ['noun-master', 'noun-master-1'],  # both screens show the same noun records
+    'modifier': ['modifier-master', 'modifier-master-1'],  # both screens show the same modifier records
     'template-master': 'template-master',
-    'classification-value': 'classification-value',
-    'classification-master': 'classification-master',
-    'material_group': 'material-group',
-    'item_source': 'item-source',
+    'classification-value': ['classification-value', 'classification-value-1'],  # both screens show the same classification value records
+    'classification-master': ['classification-master', 'classification-master-1'],  # both screens show the same classification master records
+    'material_group': ['material-group', 'material-group-1'],  # both screens show the same material group records
+    'item_source': ['item-source', 'item-source-1'],  # both screens show the same item source records
     'datasource': 'data-source',
 }
 
@@ -51,7 +51,7 @@ from django.db.models import Func, IntegerField, Subquery, OuterRef,ProtectedErr
 from library.tasks import process_download_task, process_upload_task
 
 from .models import AttributeMaster, ClassificationMaster, ClassificationValue, ClassificationValueAttribute, DataSourceMaster, DisciplineMaster, ItemCategoryMaster, ItemMaster, ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerProfile, ManufacturerReferenceDetails, MaterialGroup, ModifierMaster, NounMaster, TemplateAttribute, TemplateMaster, UomMaster,AttributeValuesUnits, UploadJob, ValueMaster,ProjectConfiguration
-from .serializers import AttributeMasterSerializer, ExistingItemSearchSerializer, ExistingSourceItemSearchSerializer, ClassificationMasterSerializer, ClassificationValueSerializer, DataSourceMasterSerializer, DisciplineMasterSerializer, ItemCategoryMasterSerializer, ItemMasterManufacturerReferenceSerializer, ItemMasterSerializer, ItemSourceSerializer, ManufacturerDetailsSerializer, ManufacturerProfileSerializer, ManufacturerReferenceDetailsFuzzySerializer, ManufacturerReferenceDetailsSerializer, MaterialGroupSerializer, ModifierMasterSerializer, NounMasterSerializer, NounMasterSerializer, ProjectConfigurationSerializer, TemplateAttributeSerializer, TemplateMasterSerializer, UomMasterSerializer,AttributeValuesUnitsSerializer, ValueMasterSerializer
+from .serializers import AttributeMasterSerializer, ExistingItemSearchSerializer, ExistingSourceItemSearchSerializer, ClassificationMasterSerializer, ClassificationValueSerializer, DataSourceMasterSerializer, DisciplineMasterSerializer, ItemCategoryMasterSerializer, ItemMasterManufacturerReferenceSerializer, ItemMasterSerializer, ItemSourceSerializer, ManufacturerDetailsSerializer, ManufacturerProfileSerializer, ManufacturerReferenceDetailsFuzzySerializer, ManufacturerReferenceDetailsSerializer, MaterialGroupSerializer, ModifierMasterSerializer, NounMasterSerializer, NounMasterSerializer, ProjectConfigurationSerializer, TemplateAttributeSerializer, TemplateMasterSerializer, UomMasterSerializer, UomMaster1Serializer,AttributeValuesUnitsSerializer, ValueMasterSerializer
 from .ModelTemplate import MODEL_CONFIG, ModelTemplateHandler, cleanup_django_temp_uploads
 
 from library.tasks import process_upload_task
@@ -108,14 +108,29 @@ class UomViewSet(UserTrackingModelViewSet):
 
 
 class UomMaster1ViewSet(UomViewSet):
-    """Master 1 > UOM Master 1: the same UOM records, under that screen's own permissions."""
+    """Master 1 > UOM Master 1: the same UOM records, under that screen's own permissions,
+    plus a read-only Status: "Used" when any Item Source record has the UOM Code, else "Not Used".
+    Worked out by the database on every request, so it always reflects the current Item Source data."""
     page_route = 'uom-master-1'
+    serializer_class = UomMaster1Serializer
+
+    def get_queryset(self):
+        # one EXISTS sub-query per UOM: true as soon as one Item Source row has this UOM Code
+        # (any number of Item Source rows with the same code still gives one "Used")
+        return super().get_queryset().annotate(
+            is_used=Exists(ItemSource.objects.filter(uom__uom_code=OuterRef('uom_code')))
+        )
 
 
 class AttributeMasterViewSet(UserTrackingModelViewSet):
     queryset = AttributeMaster.objects.all().order_by('attribute_value')
     serializer_class = AttributeMasterSerializer
     permission_classes=[PagePermission]
+
+
+class AttributeMaster1ViewSet(AttributeMasterViewSet):
+    """Master 1 > Attribute Master 1: the same attribute records, under that screen's own permissions."""
+    page_route = 'attribute-master-1'
 
 
 class AttributeValuesUnitsViewSet(UserTrackingModelViewSet):
@@ -145,6 +160,12 @@ class ManufacturerDetailsViewSet(UserTrackingModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class ManufacturerDetails1ViewSet(ManufacturerDetailsViewSet):
+    """Master 1 > Manufacturer Details 1: the same manufacturer records (same protected delete),
+    under that screen's own permissions."""
+    page_route = 'manufacturer-details-1'
+
+
 class ManufacturerProfileViewSet(UserTrackingModelViewSet):
     queryset = ManufacturerProfile.objects.all().order_by('manufacturer_profile_ref')
     serializer_class = ManufacturerProfileSerializer
@@ -154,6 +175,11 @@ class DisciplineMasterViewSet(UserTrackingModelViewSet):
     queryset = DisciplineMaster.objects.all().order_by('discipline')
     serializer_class = DisciplineMasterSerializer
     permission_classes=[PagePermission]
+
+
+class DisciplineMaster1ViewSet(DisciplineMasterViewSet):
+    """Master 1 > Discipline 1: the same discipline records, under that screen's own permissions."""
+    page_route = 'discipline-1'
 
 
 class ItemCategoryMasterViewSet(UserTrackingModelViewSet):
@@ -201,6 +227,12 @@ class ValueMasterViewSet(UserTrackingModelViewSet):
         if 'page' not in self.request.query_params:
             return None
         return super().paginate_queryset(queryset)
+
+
+class ValueMaster1ViewSet(ValueMasterViewSet):
+    """Master 1 > Value Master 1: the same value records (same server paging and search), under that screen's own permissions."""
+    page_route = 'value-master-1'
+
 
 class ManufacturerReferenceDetailsViewSet(UserTrackingModelViewSet):
     queryset = ManufacturerReferenceDetails.objects.select_related('manufacturer').all().order_by('material_number')
@@ -261,8 +293,14 @@ class ManufacturerReferenceDetailsViewSet(UserTrackingModelViewSet):
                        continue
 
        return qs
-    
-       
+
+
+
+class ManufacturerReferenceDetails1ViewSet(ManufacturerReferenceDetailsViewSet):
+    """Master 1 > Manufacturer Reference 1: the same manufacturer reference records (same paging, search
+    and filters), under that screen's own permissions."""
+    page_route = 'manufacturer-reference-1'
+
 
 class ProjectConfigurationViewSet(UserTrackingModelViewSet):
     queryset = ProjectConfiguration.objects.all().order_by('-created_date')
@@ -274,10 +312,21 @@ class NounMasterViewSet(UserTrackingModelViewSet):
     serializer_class = NounMasterSerializer
     permission_classes=[PagePermission]
 
+
+class NounMaster1ViewSet(NounMasterViewSet):
+    """Master 1 > Noun Master 1: the same noun records, under that screen's own permissions."""
+    page_route = 'noun-master-1'
+
+
 class ModifierMasterViewSet(UserTrackingModelViewSet):
     queryset = ModifierMaster.objects.all().order_by('modifier_name')
     serializer_class = ModifierMasterSerializer
     permission_classes=[PagePermission]
+
+
+class ModifierMaster1ViewSet(ModifierMasterViewSet):
+    """Master 1 > Modifier Master 1: the same modifier records, under that screen's own permissions."""
+    page_route = 'modifier-master-1'
 
 
 class DownloadTemplate(ModelRoutePermissionMixin, APIView):
@@ -616,7 +665,13 @@ class ClassificationValueViewSet(UserTrackingModelViewSet):
                 {"detail": "This items cannot be deleted due to database constraints."},
                 status=status.HTTP_400_BAD_REQUEST
             )
-    
+
+
+class ClassificationValue1ViewSet(ClassificationValueViewSet):
+    """Master 1 > Classification Value 1: the same classification value records (same Noun / Modifier /
+    Material Code lookup and delete-all), under that screen's own permissions."""
+    page_route = 'classification-value-1'
+
 
 class ClassificationMasterViewSet(UserTrackingModelViewSet):
     queryset = ClassificationMaster.objects.all().order_by('-created_date')
@@ -672,10 +727,17 @@ class ClassificationMasterViewSet(UserTrackingModelViewSet):
                 {"detail": "This item cannot be deleted due to database constraints."},
                 status=status.HTTP_400_BAD_REQUEST
             )
-    
+
+
+class ClassificationMaster1ViewSet(ClassificationMasterViewSet):
+    """Master 1 > Classification Master 1: the same classification master records (same Noun / Modifier
+    lookup and delete-all), under that screen's own permissions."""
+    page_route = 'classification-master-1'
+
+
 class ClassificationValueDropdownAPIView(APIView):
     permission_classes = [PagePermission]
-    page_route = ['classification-value', 'item-master', 'item-master-2']
+    page_route = ['classification-value', 'classification-value-1', 'item-master', 'item-master-2']
     required_action = 'view'
 
     @staticmethod
@@ -826,7 +888,7 @@ class ClassificationValueDropdownAPIView(APIView):
 
 class ClassificationMasterDropdownAPIView(APIView):
     permission_classes = [PagePermission]
-    page_route = ['classification-master', 'item-search', 'item-master', 'item-master-2']
+    page_route = ['classification-master', 'classification-master-1', 'item-search', 'item-master', 'item-master-2']
     required_action = 'view'
 
     def get(self, request):
@@ -888,6 +950,12 @@ class MaterialGroupViewSet(UserTrackingModelViewSet):
     serializer_class = MaterialGroupSerializer
     permission_classes=[PagePermission]
 
+
+class MaterialGroup1ViewSet(MaterialGroupViewSet):
+    """Master 1 > Material Group 1: the same material group records, under that screen's own permissions."""
+    page_route = 'material-group-1'
+
+
 class ItemSourceViewSet(UserTrackingModelViewSet):
     queryset = ItemSource.objects.select_related('uom', 'discipline', 'material_group').order_by('material_code')
     serializer_class = ItemSourceSerializer
@@ -923,6 +991,12 @@ class ItemSourceViewSet(UserTrackingModelViewSet):
                 {"detail": "This item cannot be deleted due to database constraints."},
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+
+class ItemSource1ViewSet(ItemSourceViewSet):
+    """Master 1 > Item Source 1: the same item source records (same paging, search and delete-all),
+    under that screen's own permissions."""
+    page_route = 'item-source-1'
         
 
 class ItemMasterViewSet(UserTrackingModelViewSet):
@@ -1092,6 +1166,12 @@ class DataSourceMasterViewSet(UserTrackingModelViewSet):
     queryset = DataSourceMaster.objects.all().order_by('dataSource_value')
     serializer_class = DataSourceMasterSerializer
     permission_classes=[PagePermission]
+
+
+class DataSourceMaster1ViewSet(DataSourceMasterViewSet):
+    """Master 1 > Data Source 1: the same data source records, under that screen's own permissions."""
+    page_route = 'data-source-1'
+
 
 class dynamic_fuzzy_search(APIView):
    

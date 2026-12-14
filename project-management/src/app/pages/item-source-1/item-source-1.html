@@ -1,0 +1,130 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="is1-header">
+            <div class="is1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">Item Source 1</h5>
+                        <!-- total from the server (the table holds one page at a time); while searching: matching records -->
+                        <span class="is1-count" [title]="searchText ? 'Records matching the search' : 'Total records'">
+                            {{ totalRecords | number }}</span>
+                    </div>
+                    <small class="is1-subtitle">Source material records: codes, descriptions, templates and texts</small>
+                </div>
+            </div>
+
+            <div class="is1-actions">
+                <!-- Search: on the server, on Enter or the Search button (same as before) -->
+                <div class="is1-search-group">
+                    <div class="is1-search">
+                        <i class="pi pi-search"></i>
+                        <input #searchInput pInputText type="text" [(ngModel)]="searchText"
+                            (keyup.enter)="onSearchClick()" placeholder="Search item source..."
+                            aria-label="Search Item Source" />
+                        @if (searchText) {
+                        <button type="button" class="is1-search-clear" title="Clear search" (click)="clearSearch()">
+                            <i class="pi pi-times"></i>
+                        </button>
+                        }
+                    </div>
+                    <p-button styleClass="is1-btn-outline" label="Search" icon="pi pi-search" [disabled]="!searchText"
+                        (onClick)="onSearchClick()"></p-button>
+                </div>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="is1-btn-outline" [dialogHeader]="'Import item source Excel'"
+                    [fileFormatColumns]="'material_code,short_desc,uom,discipline,material_group, classification_template,enriched_template,company_code,basic_text,internal_comments,inspection_text,po_text'"
+                    [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Mass Upload'"
+                    (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'item_source'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="is1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+
+                <p-button appCan="delete" styleClass="is1-btn-danger" label="Delete All" icon="pi pi-trash"
+                    (onClick)="deleteAll()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content: records table ===================== -->
+    <div page-content>
+        <div class="is1-content">
+
+            @if (apiErrorMessage) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <div class="is1-card">
+                <div class="is1-card-head">
+                    <div>
+                        <span class="is1-card-title">Existing Item Source</span>
+                        <small class="is1-card-hint">{{ compactTable ? 'Compact: one line per record · hover a cell to see its full text' : 'Comfortable: full text shown · scroll down inside the table for more rows' }} · drag a column border to resize it</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <!-- Server-side paging (15 per page by default) + search: lazy table, see ItemSource1.loadLazy.
+                     Compact: no vertical scroll area, one line per row (the page shows all rows of the current page).
+                     Comfortable: full text in a 60vh vertical scroll area, as on the original page. Wide columns scroll sideways. -->
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="rows" [rowsPerPageOptions]="[5, 10, 15, 20, 50]" [totalRecords]="totalRecords"
+                    dataKey="id" [tableStyle]="{'min-width':'100rem', 'table-layout': 'fixed'}"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" [lazy]="true" (onLazyLoad)="loadLazy($event)"
+                    [scrollable]="true" [scrollHeight]="compactTable ? undefined : '60vh'" [resizableColumns]="true" columnResizeMode="expand"
+                    [size]="compactTable ? 'small' : undefined" styleClass="is1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th pResizableColumn style="width: 160px;">Material Code</th>
+                            <th pResizableColumn style="width: 300px;">Short description</th>
+                            <th pResizableColumn style="width: 200px;">UOM Code</th>
+                            <th pResizableColumn style="width: 200px;">Discipline</th>
+                            <th pResizableColumn style="width: 300px;">Material Group Description</th>
+                            <th pResizableColumn style="width: 200px;">Template ID</th>
+                            <th pResizableColumn style="width: 200px;">Company Code</th>
+                            <th pResizableColumn style="width: 360px;">Basic Text</th>
+                            <th pResizableColumn style="width: 360px;">Internal Comments</th>
+                            <th pResizableColumn style="width: 360px;">Inspection text</th>
+                            <th pResizableColumn style="width: 360px;">PO text</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td [title]="record.material_code ?? ''">{{ record.material_code }}</td>
+                            <td [title]="record.short_desc ?? ''">{{ record.short_desc }}</td>
+                            <td [title]="record.uom_code ?? ''">{{ record.uom_code }}</td>
+                            <td [title]="record.discipline_discipline ?? ''">{{ record.discipline_discipline }}</td>
+                            <td [title]="record.material_group_description ?? ''">{{ record.material_group_description }}</td>
+                            <td [title]="record.classification_template ?? ''">{{ record.classification_template }}</td>
+                            <td [title]="record.company_code ?? ''">{{ record.company_code }}</td>
+                            <td [title]="record.basic_text ?? ''">{{ record.basic_text }}</td>
+                            <td [title]="record.internal_comments ?? ''">{{ record.internal_comments }}</td>
+                            <td [title]="record.inspection_text ?? ''">{{ record.inspection_text }}</td>
+                            <td [title]="record.po_text ?? ''">{{ record.po_text }}</td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="11" class="is1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>No record found.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm text="Are you sure you want to delete all records?" />

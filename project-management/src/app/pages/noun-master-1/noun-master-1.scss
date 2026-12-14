@@ -1,0 +1,440 @@
+// Noun Master 1: page-scoped styles only (same design as UOM Master 1; Noun Master keeps noun.scss).
+
+$nm1-border: #e5e7eb;
+$nm1-muted: #6b7280;
+$nm1-text: #1f2937;
+$nm1-primary: var(--p-primary-color, #2563eb);
+
+/* ---------- Header ---------- */
+.nm1-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem 1.25rem;
+  background: #fff;
+  border-bottom: 1px solid $nm1-border;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.nm1-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.nm1-subtitle {
+  color: $nm1-muted;
+}
+
+.nm1-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  height: 1.6rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  background: #f57c00; // app orange accent (same as the header buttons)
+  border: 1px solid #f57c00;
+  color: #fff;
+  font-size: 0.9rem; // was 0.75rem: larger so the total is easy to spot
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(245, 124, 0, 0.35); // soft orange glow to make it stand out
+}
+
+.nm1-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Header buttons: the app's orange accent (same #f57c00 as the side menu in layout.scss).
+   Scoped to this page's header; the trigger of <import-excel> is targeted as its direct
+   child only, so the buttons inside its upload / summary dialogs are not affected. */
+$nm1-orange: #f57c00;
+$nm1-orange-hover: #e06f00;
+$nm1-orange-soft: #fff3e6;
+
+:host ::ng-deep .nm1-actions {
+  .p-button.nm1-btn-solid,
+  .p-button.nm1-btn-outline,
+  import-excel.nm1-btn-outline > p-button > .p-button {
+    border-radius: 6px; // slightly rounded
+    border: 1px solid $nm1-orange;
+    font-weight: 500;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+
+    &:focus-visible {
+      outline: 2px solid $nm1-orange;
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+  }
+
+  // Add UOM: solid orange
+  .p-button.nm1-btn-solid {
+    background: $nm1-orange;
+    color: #fff;
+
+    &:not(:disabled):hover {
+      background: $nm1-orange-hover;
+      border-color: $nm1-orange-hover;
+      color: #fff;
+    }
+  }
+
+  // Mass Upload, Export All: white background, orange border and text
+  .p-button.nm1-btn-outline,
+  import-excel.nm1-btn-outline > p-button > .p-button {
+    background: #fff;
+    color: $nm1-orange;
+
+    .p-button-icon {
+      color: $nm1-orange;
+    }
+
+    &:not(:disabled):hover {
+      background: $nm1-orange-soft;
+      border-color: $nm1-orange-hover;
+      color: $nm1-orange-hover;
+    }
+  }
+}
+
+.nm1-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  > .pi-search {
+    position: absolute;
+    left: 0.75rem;
+    color: $nm1-muted;
+    pointer-events: none;
+  }
+
+  input {
+    width: 260px;
+    padding-left: 2.25rem;
+    padding-right: 2rem;
+  }
+}
+
+.nm1-search-clear {
+  position: absolute;
+  right: 0.4rem;
+  border: 0;
+  background: transparent;
+  color: $nm1-muted;
+  padding: 0.25rem;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 50%;
+
+  &:hover {
+    background: #f3f4f6;
+    color: $nm1-text;
+  }
+}
+
+/* ---------- Content ---------- */
+$nm1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the screen
+
+.nm1-content {
+  width: 100%;
+  max-width: $nm1-content-width;
+  margin: 0 auto; // equal left / right margins
+  padding: 1.75rem 1.5rem 2rem;
+  box-sizing: border-box;
+}
+
+.nm1-card {
+  background: #fff;
+  border: 1px solid $nm1-border;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
+  overflow: hidden;
+}
+
+.nm1-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid $nm1-border;
+  background: linear-gradient(#fff, #fcfcfd);
+}
+
+.nm1-card-head > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.nm1-card-title {
+  font-weight: 600;
+  color: $nm1-text;
+  margin-right: 0.75rem;
+}
+
+.nm1-card-hint {
+  color: $nm1-muted;
+}
+
+.nm1-row-actions {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+.nm1-empty {
+  text-align: center;
+  padding: 2.5rem 1rem !important;
+  color: $nm1-muted;
+
+  .pi {
+    font-size: 1.75rem;
+    margin-bottom: 0.5rem;
+  }
+}
+
+:host ::ng-deep .nm1-table {
+  .p-datatable-thead > tr > th {
+    background: #f9fafb;
+    color: $nm1-muted;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid $nm1-border;
+    padding: 0.7rem 1.25rem;
+  }
+
+  // narrow screens: the table scrolls sideways inside the card instead of being cut off
+  .p-datatable-table-container {
+    overflow-x: auto;
+  }
+
+  // column resize handle: a thin divider that turns into the primary colour on hover
+  .p-datatable-column-resizer {
+    &::after {
+      content: '';
+      position: absolute;
+      top: 25%;
+      bottom: 25%;
+      right: 3px;
+      width: 2px;
+      border-radius: 2px;
+      background: $nm1-border;
+      transition: background 0.15s;
+    }
+
+    &:hover::after {
+      background: $nm1-primary;
+    }
+  }
+
+  .p-datatable-tbody > tr {
+    > td {
+      border-bottom: 1px solid #f1f2f4;
+      padding: 0.8rem 1.25rem; // Comfortable
+      vertical-align: middle;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap; // narrow columns truncate with "…" instead of wrapping
+    }
+
+    &:nth-child(even) {
+      background: #fcfcfd;
+    }
+
+    &:hover {
+      background: #f5f7fb;
+    }
+
+  }
+
+  &.p-datatable-sm .p-datatable-tbody > tr > td {
+    padding-top: 0.45rem; // Compact
+    padding-bottom: 0.45rem;
+  }
+
+  &.p-datatable-sm .p-datatable-thead > tr > th {
+    padding-top: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+
+  .p-paginator {
+    border-top: 1px solid $nm1-border;
+    padding: 0.5rem 1rem;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+}
+
+// row icon buttons: slightly smaller so they don't make rows taller than the text
+.nm1-row-actions .p-button {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+/* ---------- Add / Edit dialog ---------- */
+.nm1-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: 0.25rem;
+}
+
+.nm1-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+
+  label {
+    font-weight: 600;
+    color: $nm1-text;
+  }
+
+  input {
+    width: 100%;
+  }
+}
+
+.nm1-field-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.1rem;
+  font-size: 0.8rem;
+}
+
+.nm1-counter {
+  margin-left: auto;
+  color: $nm1-muted;
+}
+
+.nm1-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid $nm1-border;
+}
+
+/* ---------- Responsive ---------- */
+// laptops / tablets: slightly tighter search and side margins
+@media (max-width: 1200px) {
+  .nm1-search input {
+    width: 220px;
+  }
+}
+
+@media (max-width: 992px) {
+  .nm1-content {
+    padding: 1.25rem 1rem 1.5rem;
+  }
+}
+
+// phones: actions go full width, card uses the whole width with small margins
+@media (max-width: 768px) {
+  .nm1-header {
+    padding: 0.75rem 1rem;
+  }
+
+  .nm1-content {
+    padding: 1rem 0.75rem 1.25rem;
+  }
+
+  .nm1-card-head {
+    padding: 0.85rem 1rem;
+  }
+
+  .nm1-actions {
+    width: 100%;
+  }
+
+  .nm1-search {
+    flex: 1 1 100%;
+
+    input {
+      width: 100%;
+    }
+  }
+}
+
+/* ---------- Add / Edit dialog buttons (Master 1 button style) ---------- */
+// Same look as the header buttons: Add (Update while editing) = solid orange with white text,
+// Reset = white with orange border and text; slightly rounded. Look only: no handlers, validation or
+// permissions change. The disabled Add (form not yet valid) keeps the theme's faded look.
+:host ::ng-deep .nm1-form-actions {
+  .p-button.nm1-btn-add,
+  .p-button.nm1-btn-reset {
+    border-radius: 6px; // slightly rounded
+    border: 1px solid #{$nm1-orange};
+    font-weight: 500;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+
+    &:focus-visible {
+      outline: 2px solid #{$nm1-orange};
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+  }
+
+  // Add / Update: solid orange, white text
+  .p-button.nm1-btn-add {
+    background: $nm1-orange;
+    color: #fff;
+
+    .p-button-icon,
+    .p-button-label {
+      color: #fff;
+    }
+
+    &:not(:disabled):hover {
+      background: $nm1-orange-hover;
+      border-color: $nm1-orange-hover;
+      color: #fff;
+    }
+  }
+
+  // Reset: white background, orange border and text
+  .p-button.nm1-btn-reset {
+    background: #fff;
+    color: $nm1-orange;
+
+    .p-button-icon,
+    .p-button-label {
+      color: $nm1-orange;
+    }
+
+    &:not(:disabled):hover {
+      background: $nm1-orange-soft;
+      border-color: $nm1-orange-hover;
+      color: $nm1-orange-hover;
+
+      .p-button-icon,
+      .p-button-label {
+        color: $nm1-orange-hover;
+      }
+    }
+  }
+}
+
+/* ---------- Row delete (trash) icon: orange instead of red ---------- */
+// Colour only: PrimeNG's own colour variables for the red text button are set inside this table's
+// row actions, so the Edit icon, the click action and the delete confirmation are unchanged.
+:host ::ng-deep .nm1-row-actions {
+  --p-button-text-danger-color: #{$nm1-orange};
+  --p-button-text-danger-hover-background: #{$nm1-orange-soft};
+  --p-button-text-danger-active-background: #ffe4c7;
+}

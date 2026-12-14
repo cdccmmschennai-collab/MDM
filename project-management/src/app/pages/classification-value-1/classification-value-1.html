@@ -1,0 +1,178 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="cv1-header">
+            <div class="cv1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">Classification Value 1</h5>
+                    </div>
+                    <small class="cv1-subtitle">Pick a Noun, Modifiers and a Material Code to see its attribute values</small>
+                </div>
+            </div>
+
+            <div class="cv1-actions">
+                <!-- Reset: same as before (clears the selection and reloads the Noun list) -->
+                <p-button styleClass="cv1-btn-outline" label="Reset" icon="pi pi-refresh"
+                    (onClick)="resetForm(pageForm)"></p-button>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="cv1-btn-outline" [dialogHeader]="'Import classification Master Excel'"
+                    [fileFormatColumns]="'template_id,material_code,attributes,value'"
+                    [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Mass Upload'"
+                    (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'classification-value'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="cv1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+
+                <p-button appCan="delete" styleClass="cv1-btn-danger" label="Delete All" icon="pi pi-trash"
+                    (onClick)="deleteAll()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content ===================== -->
+    <div page-content>
+        <div class="cv1-content">
+
+            @if (apiErrorMessage) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <!-- ---------- Select Material: the same cascading dropdowns as before ---------- -->
+            <div class="cv1-card">
+                <div class="cv1-card-head">
+                    <div>
+                        <span class="cv1-card-title">Select Material</span>
+                        <small class="cv1-card-hint">Noun → Modifier 1 → Modifier 2 → Modifier 3 → Material Code</small>
+                    </div>
+                </div>
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off"
+                    class="cv1-card-body">
+                    <div class="cv1-filter-grid">
+                        <div class="cv1-field">
+                            <label for="cv1_noun">Noun</label>
+                            <p-select inputId="cv1_noun" name="noun" #noun="ngModel" [options]="nounList"
+                                [(ngModel)]="formData.noun" [showClear]="true" placeholder="Select Noun"
+                                optionLabel="noun_name" optionValue="id" styleClass="full-width" appendTo="body"
+                                (onChange)="onNounChange()">
+                            </p-select>
+                            <div class="error-msg" *ngIf="pageForm.submitted && !formData.noun">Noun is required.</div>
+                        </div>
+
+                        <div class="cv1-field">
+                            <label for="cv1_modifier1">Modifier 1</label>
+                            <p-select inputId="cv1_modifier1" name="modifier1" #modifier1="ngModel"
+                                [options]="modifierList1" [(ngModel)]="formData.modifier1" [showClear]="true"
+                                placeholder="Select Modifier1" optionLabel="modifier_name" optionValue="id"
+                                styleClass="full-width" appendTo="body" (onChange)="onModifier1Change()">
+                            </p-select>
+                        </div>
+
+                        <div class="cv1-field">
+                            <label for="cv1_modifier2">Modifier 2</label>
+                            <p-select inputId="cv1_modifier2" name="modifier2" #modifier2="ngModel"
+                                [options]="modifierList2" [(ngModel)]="formData.modifier2" [showClear]="true"
+                                placeholder="Select Modifier2" optionLabel="modifier_name" optionValue="id"
+                                styleClass="full-width" appendTo="body" (onChange)="onModifier2Change()">
+                            </p-select>
+                        </div>
+
+                        <div class="cv1-field">
+                            <label for="cv1_modifier3">Modifier 3</label>
+                            <p-select inputId="cv1_modifier3" name="modifier3" #modifier3="ngModel"
+                                [options]="modifierList3" [(ngModel)]="formData.modifier3" [showClear]="true"
+                                placeholder="Select Modifier3" optionLabel="modifier_name" optionValue="id"
+                                styleClass="full-width" appendTo="body" (onChange)="onModifier3Change()">
+                            </p-select>
+                        </div>
+
+                        <div class="cv1-field">
+                            <label for="cv1_itemcode">Material Code
+                                <span class="cv1-badge" title="Material codes for this selection">{{ itemCodeCount }}</span>
+                            </label>
+                            <p-select inputId="cv1_itemcode" name="itemcode" #itemcode="ngModel"
+                                [options]="itemCodeList" [(ngModel)]="formData.item_code" [showClear]="true"
+                                placeholder="Select Item Code" optionLabel="label" optionValue="id"
+                                styleClass="full-width" appendTo="body" [filter]="true" filterBy="label"
+                                [virtualScroll]="true" [virtualScrollItemSize]="38" (onChange)="onItemCodeChange()">
+                            </p-select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- ---------- Attributes of the selected material (same columns as before) ---------- -->
+            <div class="cv1-card">
+                <div class="cv1-card-head">
+                    <div>
+                        <span class="cv1-card-title">Attributes (Child Records)</span>
+                        @if (templatecode) {
+                        <span class="cv1-template" title="Template code">Template {{ templatecode }}</span>
+                        }
+                        <small class="cv1-card-hint">{{ compactTable ? 'Compact: one line per attribute · hover a cell to see its full text' : 'Comfortable: full text shown · scroll down inside the table for more rows' }}</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <!-- Compact: no vertical scroll area, one line per row. Comfortable: full text in a 60vh scroll area. -->
+                <p-table [value]="attributeForm" [tableStyle]="{'min-width':'60rem', 'table-layout': 'fixed'}"
+                    [scrollable]="true" [scrollHeight]="compactTable ? undefined : '60vh'"
+                    [size]="compactTable ? 'small' : undefined" styleClass="cv1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 80px;">Seq</th>
+                            <th style="width: 320px;">Attribute</th>
+                            <th style="width: 220px;">Value</th>
+                            <th style="width: 180px;">Abbreviation</th>
+                            <th style="width: 110px;" class="text-center">Mandatory</th>
+                            <th style="width: 110px;" class="text-center">Short Desc</th>
+                            <th style="width: 100px;" class="text-center">Header</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-row>
+                        <tr>
+                            <td>{{ row.sequence_number }}</td>
+                            <td [title]="row.attribute_details?.attribute_value ?? ''">{{ row.attribute_details?.attribute_value }}</td>
+                            <td [title]="row.value_details?.item_value_description ?? ''">{{ row.value_details?.item_value_description }}</td>
+                            <td [title]="row.value_details?.item_value_abbreviation ?? ''">{{ row.value_details?.item_value_abbreviation }}</td>
+                            <td class="text-center">
+                                <p-checkbox [(ngModel)]="row.mandatory" binary="true"
+                                    [ngModelOptions]="{ standalone: true }"></p-checkbox>
+                            </td>
+                            <td class="text-center">
+                                <p-checkbox [(ngModel)]="row.shortdescind" binary="true"
+                                    [ngModelOptions]="{ standalone: true }"></p-checkbox>
+                            </td>
+                            <td class="text-center">
+                                <p-checkbox [(ngModel)]="row.header" binary="true"
+                                    [ngModelOptions]="{ standalone: true }"></p-checkbox>
+                            </td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="7" class="cv1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>Select a Material Code above to see its attributes.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm text="Are you sure you want to delete all records?" />

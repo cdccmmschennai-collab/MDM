@@ -1,0 +1,164 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="cm1-header">
+            <div class="cm1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">Classification Master 1</h5>
+                    </div>
+                    <small class="cm1-subtitle">Pick a Noun and Modifiers to see the template and its attributes</small>
+                </div>
+            </div>
+
+            <div class="cm1-actions">
+                <!-- Reset: same as before -->
+                <p-button styleClass="cm1-btn-outline" label="Reset" icon="pi pi-refresh"
+                    (onClick)="resetForm(pageForm)"></p-button>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="cm1-btn-outline" [dialogHeader]="'Import classification Master Excel'"
+                    [fileFormatColumns]="'noun, modifier1, modifier2, modifier3,template_id,attributes,mandatory,shortdescind,header,classid,abbreviation'"
+                    [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Mass Upload'"
+                    (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'classification-master'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="cm1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+
+                <p-button appCan="delete" styleClass="cm1-btn-danger" label="Delete All" icon="pi pi-trash"
+                    (onClick)="deleteAll()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content ===================== -->
+    <div page-content>
+        <div class="cm1-content">
+
+            @if (apiErrorMessage) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <!-- ---------- Select Classification: the same cascading dropdowns as before ---------- -->
+            <div class="cm1-card">
+                <div class="cm1-card-head">
+                    <div>
+                        <span class="cm1-card-title">Select Classification</span>
+                        <small class="cm1-card-hint">Noun → Modifier 1 → Modifier 2 → Modifier 3</small>
+                    </div>
+                </div>
+
+                <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off"
+                    class="cm1-card-body">
+                    <div class="cm1-filter-grid">
+                        <div class="cm1-field">
+                            <label for="cm1_noun">Noun</label>
+                            <p-select inputId="cm1_noun" name="noun" #noun="ngModel" [options]="nounList"
+                                [(ngModel)]="formData.noun" [showClear]="true" placeholder="Select Noun"
+                                optionLabel="noun_name" optionValue="id" styleClass="full-width" appendTo="body"
+                                (onChange)="onNounChange()">
+                            </p-select>
+                            <div class="error-msg" *ngIf="pageForm.submitted && !formData.noun">Noun is required.</div>
+                        </div>
+
+                        <div class="cm1-field">
+                            <label for="cm1_modifier1">Modifier 1</label>
+                            <p-select inputId="cm1_modifier1" name="modifier1" #modifier1="ngModel"
+                                [options]="modifierList1" [(ngModel)]="formData.modifier1" [showClear]="true"
+                                placeholder="Select Modifier1" optionLabel="modifier_name" optionValue="id"
+                                styleClass="full-width" appendTo="body" (onChange)="onModifier1Change()">
+                            </p-select>
+                            <div class="error-msg" *ngIf="pageForm.submitted && !formData.modifier1">Modifier1 is
+                                required.</div>
+                        </div>
+
+                        <div class="cm1-field">
+                            <label for="cm1_modifier2">Modifier 2</label>
+                            <p-select inputId="cm1_modifier2" name="modifier2" #modifier2="ngModel"
+                                [options]="modifierList2" [(ngModel)]="formData.modifier2" [showClear]="true"
+                                placeholder="Select Modifier2" optionLabel="modifier_name" optionValue="id"
+                                styleClass="full-width" appendTo="body" (onChange)="onModifier2Change()">
+                            </p-select>
+                        </div>
+
+                        <div class="cm1-field">
+                            <label for="cm1_modifier3">Modifier 3</label>
+                            <p-select inputId="cm1_modifier3" name="modifier3" #modifier3="ngModel"
+                                [options]="modifierList3" [(ngModel)]="formData.modifier3" [showClear]="true"
+                                placeholder="Select Modifier3" optionLabel="modifier_name" optionValue="id"
+                                styleClass="full-width" appendTo="body" (onChange)="onModifier3Change()">
+                            </p-select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- ---------- Attributes of the matching template (same columns as before) ---------- -->
+            <div class="cm1-card">
+                <div class="cm1-card-head">
+                    <div>
+                        <span class="cm1-card-title">Attributes (Child Records)</span>
+                        @if (templatecode) {
+                        <span class="cm1-template" title="Template code">Template {{ templatecode }}</span>
+                        }
+                        <small class="cm1-card-hint">{{ compactTable ? 'Compact: one line per attribute · hover a cell to see its full text' : 'Comfortable: full text shown · scroll down inside the table for more rows' }}</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <!-- Compact: no vertical scroll area, one line per row. Comfortable: full text in a 60vh scroll area. -->
+                <p-table [value]="attributeForm" [tableStyle]="{'min-width':'45rem', 'table-layout': 'fixed'}"
+                    [scrollable]="true" [scrollHeight]="compactTable ? undefined : '60vh'"
+                    [size]="compactTable ? 'small' : undefined" styleClass="cm1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 90px;">Seq</th>
+                            <th style="width: 380px;">Attribute</th>
+                            <th style="width: 120px;" class="text-center">Mandatory</th>
+                            <th style="width: 120px;" class="text-center">Short Desc</th>
+                            <th style="width: 110px;" class="text-center">Header</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-row>
+                        <tr>
+                            <td>{{ row.sequence_number }}</td>
+                            <td [title]="row.attribute_details?.attribute_value ?? ''">{{ row.attribute_details?.attribute_value }}</td>
+                            <td class="text-center">
+                                <p-checkbox [(ngModel)]="row.mandatory" binary="true"
+                                    [ngModelOptions]="{ standalone: true }"></p-checkbox>
+                            </td>
+                            <td class="text-center">
+                                <p-checkbox [(ngModel)]="row.shortdescind" binary="true"
+                                    [ngModelOptions]="{ standalone: true }"></p-checkbox>
+                            </td>
+                            <td class="text-center">
+                                <p-checkbox [(ngModel)]="row.header" binary="true"
+                                    [ngModelOptions]="{ standalone: true }"></p-checkbox>
+                            </td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="5" class="cm1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>Select a Noun and Modifiers above to see the template's attributes.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm text="Are you sure you want to delete all records?" />

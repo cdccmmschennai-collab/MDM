@@ -1,0 +1,192 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="um1-header">
+            <div class="um1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">{{ pageTitle }}</h5>
+                        <span class="um1-count" title="Total records">{{ pageData.length }}</span>
+                    </div>
+                    <small class="um1-subtitle">Manage Unit of Measure definitions</small>
+                </div>
+            </div>
+
+            <div class="um1-actions">
+                <!-- Search (filters the table, same as the old caption search) -->
+                <div class="um1-search">
+                    <i class="pi pi-search"></i>
+                    <input #searchInput pInputText type="text" [(ngModel)]="searchText"
+                        (input)="dt1.filterGlobal(searchText, 'contains')" placeholder="Search UOM..."
+                        aria-label="Search UOM" />
+                    @if (searchText) {
+                    <button type="button" class="um1-search-clear" title="Clear search"
+                        (click)="searchText = ''; dt1.filterGlobal('', 'contains')">
+                        <i class="pi pi-times"></i>
+                    </button>
+                    }
+                </div>
+
+                <p-button appCan="create" styleClass="um1-btn-solid" label="Add UOM" icon="pi pi-plus"
+                    (onClick)="openAddDialog(pageForm)"></p-button>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="um1-btn-outline" [dialogHeader]="'Import UoM Excel'" [fileFormatColumns]="'uom_code, uom_description'"
+                    [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Mass Upload'"
+                    (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'uom'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="um1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content: records table ===================== -->
+    <div page-content>
+        <div class="um1-content">
+
+            @if (apiErrorMessage && !showFormDialog) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <div class="um1-card">
+                <div class="um1-card-head">
+                    <div>
+                        <span class="um1-card-title">Existing UOM</span>
+                        <small class="um1-card-hint">Drag a column border to resize it</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="15" [rowsPerPageOptions]="[5, 10, 15, 20]"
+                    selectionMode="single" [(selection)]="selectedRecord" dataKey="id"
+                    [tableStyle]="{'min-width':'40rem'}" [globalFilterFields]="['uom_description']"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" [resizableColumns]="true" columnResizeMode="fit"
+                    [size]="compactTable ? 'small' : undefined" styleClass="um1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th pResizableColumn style="width: 180px;">UOM Code</th>
+                            <th pResizableColumn>Description</th>
+                            <!-- Used = at least one Item Source record has this UOM Code (worked out by the API) -->
+                            <th pResizableColumn style="width: 130px;" class="text-center">Status</th>
+                            <th style="width: 110px;" class="text-center">Actions</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-record>
+                        <tr [pSelectableRow]="record">
+                            <td><span class="um1-code">{{ record.uom_code }}</span></td>
+                            <td>{{ record.uom_description }}</td>
+                            <td class="text-center">
+                                @if (record.usage_status) {
+                                <span class="um1-status" [class.um1-status-used]="record.usage_status === 'Used'"
+                                    [title]="record.usage_status === 'Used' ? 'Used by at least one Item Source record' : 'Not used by any Item Source record'">
+                                    {{ record.usage_status }}</span>
+                                }
+                            </td>
+                            <td class="text-center">
+                                <div class="um1-row-actions">
+                                    <button appCan="edit" pButton type="button" icon="pi pi-pencil" [rounded]="true"
+                                        [text]="true" title="Edit"
+                                        (click)="$event.stopPropagation(); editRecord(record)"></button>
+                                    <button appCan="delete" pButton type="button" icon="pi pi-trash" [rounded]="true"
+                                        [text]="true" severity="danger" title="Delete"
+                                        (click)="$event.stopPropagation(); deleteRecord(record.id!)"></button>
+                                </div>
+                            </td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="4" class="um1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>No record found.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- ===================== Add / Edit UOM dialog ===================== -->
+<p-dialog [(visible)]="showFormDialog" [modal]="true" [draggable]="false" [style]="{ width: '520px' }"
+    [breakpoints]="{ '640px': '95vw' }" [header]="isEditMode ? 'Edit UOM' : 'Add UOM'"
+    (onHide)="resetForm(pageForm)">
+
+    <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off" class="um1-form">
+
+        <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage" severity="error"
+            icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+            {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before submitting'}}</p-message>
+
+        <div class="um1-field">
+            <label for="um1_uom_code">UOM Code <span class="required">*</span></label>
+            <input id="um1_uom_code" pInputText name="uom_code" [(ngModel)]="formData.uom_code" #uom_code="ngModel"
+                required [ngClass]="{'ng-invalid': uom_code.invalid && uom_code.touched}" placeholder="Enter UOM Code"
+                maxlength="3" charCount #uomCount="charCount" class="full-width" />
+            <div class="um1-field-foot">
+                <span class="error-msg" *ngIf="uom_code.invalid && uom_code.touched">Code is required.</span>
+                <span class="um1-counter">Max 3 characters ({{ uomCount.count }}/3)</span>
+            </div>
+        </div>
+
+        <div class="um1-field">
+            <label for="um1_uom_description">Description <span class="required">*</span></label>
+            <input id="um1_uom_description" pInputText name="uom_description" [(ngModel)]="formData.uom_description"
+                #uom_description="ngModel" required
+                [ngClass]="{'ng-invalid': uom_description.invalid && uom_description.touched}"
+                placeholder="Enter UOM Description" maxlength="15" charCount #uomDescribeCount="charCount"
+                class="full-width" />
+            <div class="um1-field-foot">
+                <span class="error-msg" *ngIf="uom_description.invalid && uom_description.touched">Description is
+                    required.</span>
+                <span class="um1-counter">Max 15 characters ({{ uomDescribeCount.count }}/15)</span>
+            </div>
+        </div>
+
+        <div class="um1-form-actions">
+            <button type="button" pButton class="um1-btn-reset" label="Reset" icon="pi pi-times" severity="secondary" [outlined]="true"
+                (click)="clearForm(pageForm)"></button>
+            <button pButton class="um1-btn-add" [appCan]="isEditMode ? 'edit' : 'create'" type="submit"
+                [label]="isEditMode ? 'Update' : 'Add'" [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'"
+                [disabled]="pageForm.invalid"></button>
+        </div>
+    </form>
+</p-dialog>
+
+<!-- ===================== View Details dialog (read-only) ===================== -->
+<p-dialog [(visible)]="showDetailsDialog" [modal]="true" [draggable]="false" [style]="{ width: '460px' }"
+    [breakpoints]="{ '640px': '95vw' }" header="UOM Details">
+    @if (selectedRecord) {
+    <dl class="um1-details">
+        <div>
+            <dt>UOM Code</dt>
+            <dd><span class="um1-code">{{ selectedRecord.uom_code }}</span></dd>
+        </div>
+        <div>
+            <dt>Description</dt>
+            <dd>{{ selectedRecord.uom_description }}</dd>
+        </div>
+    </dl>
+    }
+    <ng-template pTemplate="footer">
+        <p-button label="Close" severity="secondary" [outlined]="true"
+            (onClick)="showDetailsDialog = false"></p-button>
+        <p-button appCan="edit" label="Edit" icon="pi pi-pencil"
+            (onClick)="selectedRecord && editRecord(selectedRecord)"></p-button>
+    </ng-template>
+</p-dialog>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm />

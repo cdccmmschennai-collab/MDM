@@ -1,3 +1,107 @@
+@if (variant === 'attachment') {
+<!-- ============ Master 1: Material Enrichment Update "Attachment" design ============
+     Same trigger, file checks (.xls/.xlsx, 20 MB, one file), drag & drop, upload call, progress and
+     summary as the default design below: only the look of this popup differs. -->
+
+<!-- Trigger Button (needs Create on this screen) -->
+<p-button appCan="create"
+    [label]="buttonLabel"
+    [icon]="buttonIcon"
+    severity="secondary"
+    (onClick)="openDialog();resetFile(fileUploaderAt)"
+    [disabled]="isDisabled">
+</p-button>
+
+<p-dialog
+    [(visible)]="displayDialog"
+    [modal]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [style]="{width: '560px'}"
+    [breakpoints]="{ '640px': '94vw' }"
+    styleClass="ie-at-dialog"
+    [header]="dialogHeader">
+
+    <div class="ie-at-section">
+        <!-- head: label + orange "Choose File" (opens the same file picker) -->
+        <div class="ie-at-head">
+            <label>File <span class="ie-at-muted" *ngIf="selectedFile">(1)</span></label>
+            <button type="button" class="ie-at-btn ie-at-btn-primary" (click)="fileUploaderAt.choose()"
+                title="Choose an Excel file">
+                <i class="pi pi-plus"></i> Choose File
+            </button>
+        </div>
+
+        <!-- The PrimeNG file upload does the work (file picker, drag & drop, type / size checks and their
+             messages, onSelect / onRemove); its own header is hidden and its drop area is styled as the
+             attachment upload area. -->
+        <p-fileUpload
+            #fileUploaderAt
+            name="excelFile"
+            accept=".xls,.xlsx"
+            maxFileSize="20971520"
+            [auto]="false"
+            [multiple]="false"
+            [chooseLabel]="'Choose File'"
+            [uploadLabel]="'Upload'"
+            [showUploadButton]="false"
+            [showCancelButton]="false"
+            styleClass="ie-at-upload"
+            (onSelect)="onFileSelect($event)"
+            (onRemove)="onFileRemove($event)">
+
+            <!-- no file yet: the upload area (click or drag a file onto it) -->
+            <ng-template #empty>
+                <div class="ie-at-drop" role="button" tabindex="0"
+                    (click)="fileUploaderAt.choose()"
+                    (keydown.enter)="fileUploaderAt.choose()"
+                    (keydown.space)="$event.preventDefault(); fileUploaderAt.choose()">
+                    <i class="pi pi-cloud-upload ie-at-drop-icon"></i>
+                    <span class="ie-at-drop-title">Drag &amp; drop a file here or click to upload</span>
+                    <span class="ie-at-drop-sub">Excel (.xls, .xlsx), up to 20 MB</span>
+                </div>
+            </ng-template>
+
+            <!-- chosen file: one row, like an attachment (remove = the same onRemove as before) -->
+            <ng-template #file let-file let-i="index">
+                <div class="ie-at-item">
+                    <i class="pi pi-file-excel ie-at-icon"></i>
+                    <span class="ie-at-name" [title]="file.name">{{ file.name }}</span>
+                    <span class="ie-at-meta">{{ fileUploaderAt.formatSize(file.size) }}</span>
+                    <button type="button" class="ie-at-action ie-at-delete" title="Remove"
+                        (click)="fileUploaderAt.remove($event, i)">
+                        <i class="pi pi-trash"></i>
+                    </button>
+                </div>
+            </ng-template>
+        </p-fileUpload>
+
+        <!-- Custom Buttons (same actions as before) -->
+        <div class="ie-at-actions">
+            <button type="button" class="ie-at-btn ie-at-btn-outline" [disabled]="!selectedFile"
+                (click)="resetFile(fileUploaderAt)">
+                <i class="pi pi-times"></i> Cancel
+            </button>
+            <button type="button" class="ie-at-btn ie-at-btn-primary" [disabled]="!selectedFile"
+                (click)="uploadFile()">
+                <i class="pi pi-upload"></i> Upload
+            </button>
+        </div>
+    </div>
+
+    <!-- Instructions (same content as before) -->
+    <div class="ie-at-format">
+        <div class="ie-at-format-head">
+            <label><i class="pi pi-info-circle"></i> File Format</label>
+            <button type="button" class="ie-at-btn ie-at-btn-outline" (click)="onDownloadTemplate()">
+                <i class="pi pi-download"></i> Download Template
+            </button>
+        </div>
+        <p>Your file should have the following columns in this order:</p>
+        <code class="ie-at-columns">{{ fileFormatColumns }}</code>
+    </div>
+</p-dialog>
+} @else {
 <!-- Trigger Button (needs Create on this screen) -->
 <p-button appCan="create"
     [label]="buttonLabel" 
@@ -64,6 +168,7 @@
 </p-button>
     </div>
 </p-dialog>
+}
 
 
 <p-dialog 
@@ -124,6 +229,7 @@
     <button 
       pButton 
       label="Download Details Report" 
+      [class.ie-at-export-download]="variant === 'attachment'"
       icon="pi pi-download" *ngIf="showDownloadbtn"
       (click)="downloadDetailsReport()">
     </button>
@@ -131,6 +237,7 @@
     <button 
       pButton 
       label="Close" 
+      [class.ie-at-export-close]="variant === 'attachment'"
       class="p-button-secondary" *ngIf="showDownloadbtn"
       (click)="displayDownloadSummaryDialog = false">
     </button>

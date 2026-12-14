@@ -1,0 +1,143 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="mm1-header">
+            <div class="mm1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">Modifier Master 1</h5>
+                        <span class="mm1-count" title="Total records">{{ pageData.length }}</span>
+                    </div>
+                    <small class="mm1-subtitle">Manage modifier definitions</small>
+                </div>
+            </div>
+
+            <div class="mm1-actions">
+                <!-- Search (filters the table, same as the old caption search) -->
+                <div class="mm1-search">
+                    <i class="pi pi-search"></i>
+                    <input #searchInput pInputText type="text" [(ngModel)]="searchText"
+                        (input)="dt1.filterGlobal(searchText, 'contains')" placeholder="Search Modifier..."
+                        aria-label="Search Modifier" />
+                    @if (searchText) {
+                    <button type="button" class="mm1-search-clear" title="Clear search"
+                        (click)="searchText = ''; dt1.filterGlobal('', 'contains')">
+                        <i class="pi pi-times"></i>
+                    </button>
+                    }
+                </div>
+
+                <p-button appCan="create" styleClass="mm1-btn-solid" label="Add Modifier" icon="pi pi-plus"
+                    (onClick)="openAddDialog(pageForm)"></p-button>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="mm1-btn-outline" [dialogHeader]="'Import Modifier Master Excel'"
+                    [fileFormatColumns]="'modifier_name'" [templateUrl]="'assets/templates/UoM_Template.xlsx'"
+                    [buttonLabel]="'Mass Upload'" (fileUploaded)="handleFile($event)" [isDisabled]="false"
+                    [modelType]="'modifier'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="mm1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content: records table ===================== -->
+    <div page-content>
+        <div class="mm1-content">
+
+            @if (apiErrorMessage && !showFormDialog) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <div class="mm1-card">
+                <div class="mm1-card-head">
+                    <div>
+                        <span class="mm1-card-title">Existing Modifier</span>
+                        <small class="mm1-card-hint">Drag a column border to resize it</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="15" [rowsPerPageOptions]="[5, 10, 15, 20]"
+                    dataKey="id" [tableStyle]="{'min-width':'40rem'}" [globalFilterFields]="['modifier_name']"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" [resizableColumns]="true" columnResizeMode="fit"
+                    [size]="compactTable ? 'small' : undefined" styleClass="mm1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th pResizableColumn>Modifier Name</th>
+                            <th style="width: 110px;" class="text-center">Actions</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td>{{ record.modifier_name }}</td>
+                            <td class="text-center">
+                                <div class="mm1-row-actions">
+                                    <button appCan="edit" pButton type="button" icon="pi pi-pencil" [rounded]="true"
+                                        [text]="true" title="Edit" (click)="editRecord(record)"></button>
+                                    <button appCan="delete" pButton type="button" icon="pi pi-trash" [rounded]="true"
+                                        [text]="true" severity="danger" title="Delete"
+                                        (click)="deleteRecord(record.id!)"></button>
+                                </div>
+                            </td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="2" class="mm1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>No record found.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- ===================== Add / Edit Modifier dialog ===================== -->
+<p-dialog [(visible)]="showFormDialog" [modal]="true" [draggable]="false" [style]="{ width: '520px' }"
+    [breakpoints]="{ '640px': '95vw' }" [header]="isEditMode ? 'Edit Modifier' : 'Add Modifier'"
+    (onHide)="resetForm(pageForm)">
+
+    <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off" class="mm1-form">
+
+        <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage" severity="error"
+            icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+            {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before submitting'}}</p-message>
+
+        <div class="mm1-field">
+            <label for="mm1_modifier_name">Modifier Name <span class="required">*</span></label>
+            <input id="mm1_modifier_name" pInputText name="modifier_name" [(ngModel)]="formData.modifier_name"
+                #modifier_name="ngModel" required [ngClass]="{'ng-invalid': modifier_name.invalid && modifier_name.touched}"
+                placeholder="Enter modifier name" maxlength="20" charCount #modifierName="charCount" class="full-width" />
+            <div class="mm1-field-foot">
+                <span class="error-msg" *ngIf="modifier_name.invalid && modifier_name.touched">Modifier Name is required.</span>
+                <span class="mm1-counter">Max 20 characters ({{ modifierName.count }}/20)</span>
+            </div>
+        </div>
+
+        <div class="mm1-form-actions">
+            <button type="button" pButton class="mm1-btn-reset" label="Reset" icon="pi pi-times" severity="secondary" [outlined]="true"
+                (click)="clearForm(pageForm)"></button>
+            <button pButton class="mm1-btn-add" [appCan]="isEditMode ? 'edit' : 'create'" type="submit"
+                [label]="isEditMode ? 'Update' : 'Add'" [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'"
+                [disabled]="pageForm.invalid"></button>
+        </div>
+    </form>
+</p-dialog>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm />

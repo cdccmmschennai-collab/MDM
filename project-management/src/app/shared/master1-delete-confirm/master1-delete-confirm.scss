@@ -1,0 +1,100 @@
+// Master 1 delete confirmation popup. Same orange as the rest of Master 1 (header buttons, side menu).
+$m1dc-orange: #f57c00;
+$m1dc-orange-soft: #fff3e6;
+$m1dc-navy: #1f2d3d;
+$m1dc-muted: #7a8696;
+
+// the popup is rendered inside this component, so these rules reach only this popup
+:host ::ng-deep .m1dc-dialog {
+  border-radius: 10px;
+
+  .p-dialog-header {
+    padding: 0.5rem 0.5rem 0;
+  }
+
+  .p-dialog-content {
+    padding: 0.25rem 1.5rem 1rem;
+  }
+
+  .p-dialog-footer {
+    padding: 0 1.5rem 1.5rem;
+  }
+}
+
+.m1dc-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+// warning icon: orange, in a soft orange circle
+.m1dc-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 0.25rem;
+  border-radius: 50%;
+  background: $m1dc-orange-soft;
+
+  .pi {
+    font-size: 30px;
+    color: $m1dc-orange;
+  }
+}
+
+.m1dc-text {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: $m1dc-navy;
+}
+
+.m1dc-sub {
+  margin: 0;
+  font-size: 0.85rem;
+  color: $m1dc-muted;
+}
+
+.m1dc-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+// Yes and No: white, orange text and border, slightly rounded; hover = orange with white text
+.m1dc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 96px;
+  height: 36px;
+  padding: 0 1rem;
+  border: 1px solid $m1dc-orange;
+  border-radius: 6px;
+  background: #fff;
+  color: $m1dc-orange;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+
+  .pi {
+    font-size: 0.8rem;
+  }
+
+  &:hover {
+    background: $m1dc-orange;
+    color: #fff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $m1dc-orange;
+    outline-offset: 2px;
+  }
+}

@@ -1,0 +1,31 @@
+<!-- No key: receives the same confirmations as the <p-confirmdialog /> it replaces.
+     defaultFocus="reject": the popup opens with "No" focused, so Enter never deletes by accident. -->
+<p-confirmdialog #cd styleClass="m1dc-dialog" [style]="{ width: '420px' }" [breakpoints]="{ '520px': '92vw' }"
+    defaultFocus="reject">
+
+    <!-- no title text: the warning icon comes first (the close X stays) -->
+    <ng-template #header><span class="m1dc-header" aria-hidden="true"></span></ng-template>
+
+    <!-- warning icon, then the message -->
+    <ng-template #message>
+        <div class="m1dc-body">
+            <span class="m1dc-icon"><i class="pi pi-exclamation-triangle"></i></span>
+            <p class="m1dc-text">{{ text }}</p>
+            @if (subText) {
+            <p class="m1dc-sub">{{ subText }}</p>
+            }
+        </div>
+    </ng-template>
+
+    <!-- Yes first (runs the existing delete), No second (closes, nothing deleted) -->
+    <ng-template #footer>
+        <div class="m1dc-actions">
+            <button type="button" class="m1dc-btn" (click)="cd.onAccept()">
+                <i class="pi pi-check"></i> Yes
+            </button>
+            <button type="button" class="m1dc-btn p-confirm-dialog-reject" (click)="cd.onReject()">
+                <i class="pi pi-times"></i> No
+            </button>
+        </div>
+    </ng-template>
+</p-confirmdialog>

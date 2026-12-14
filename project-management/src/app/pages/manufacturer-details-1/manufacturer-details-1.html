@@ -1,0 +1,189 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="md1-header">
+            <div class="md1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">Manufacturer Details 1</h5>
+                        <span class="md1-count" title="Total records">{{ pageData.length }}</span>
+                    </div>
+                    <small class="md1-subtitle">Manage manufacturer codes, names and websites</small>
+                </div>
+            </div>
+
+            <div class="md1-actions">
+                <!-- Search (filters the table, same as the old caption search) -->
+                <div class="md1-search">
+                    <i class="pi pi-search"></i>
+                    <input #searchInput pInputText type="text" [(ngModel)]="searchText"
+                        (input)="dt1.filterGlobal(searchText, 'contains')" placeholder="Search Manufacturer..."
+                        aria-label="Search Manufacturer" />
+                    @if (searchText) {
+                    <button type="button" class="md1-search-clear" title="Clear search"
+                        (click)="searchText = ''; dt1.filterGlobal('', 'contains')">
+                        <i class="pi pi-times"></i>
+                    </button>
+                    }
+                </div>
+
+                <p-button appCan="create" styleClass="md1-btn-solid" label="Add Manufacturer" icon="pi pi-plus"
+                    (onClick)="openAddDialog(pageForm)"></p-button>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="md1-btn-outline" [dialogHeader]="'Import Manufacturer Details Excel'"
+                    [fileFormatColumns]="'manufacturer_code,manufacturer_name'"
+                    [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Mass Upload'"
+                    (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'manufacturer_details'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="md1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content: records table ===================== -->
+    <div page-content>
+        <div class="md1-content">
+
+            @if (apiErrorMessage && !showFormDialog) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <div class="md1-card">
+                <div class="md1-card-head">
+                    <div>
+                        <span class="md1-card-title">Existing Manufacturers</span>
+                        <small class="md1-card-hint">Drag a column border to resize it</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="15" [rowsPerPageOptions]="[5, 10, 15, 20]"
+                    selectionMode="single" dataKey="id" [tableStyle]="{'min-width':'40rem'}"
+                    [globalFilterFields]="['manufacturer_code', 'manufacturer_name']"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" [resizableColumns]="true" columnResizeMode="fit"
+                    [size]="compactTable ? 'small' : undefined" styleClass="md1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th pResizableColumn style="width: 170px;">Manufacturer Code</th>
+                            <th pResizableColumn>Manufacturer Name</th>
+                            <th pResizableColumn style="width: 200px;">Website</th>
+                            <th style="width: 110px;" class="text-center">Actions</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-record>
+                        <tr [pSelectableRow]="record">
+                            <td><span class="md1-code">{{ record.manufacturer_code }}</span></td>
+                            <td>{{ record.manufacturer_name }}</td>
+                            <td>{{ record.website }}</td>
+                            <td class="text-center">
+                                <div class="md1-row-actions">
+                                    <button appCan="edit" pButton type="button" icon="pi pi-pencil" [rounded]="true"
+                                        [text]="true" title="Edit"
+                                        (click)="$event.stopPropagation(); editRecord(record)"></button>
+                                    <button appCan="delete" pButton type="button" icon="pi pi-trash" [rounded]="true"
+                                        [text]="true" severity="danger" title="Delete"
+                                        (click)="$event.stopPropagation(); deleteRecord(record.id!)"></button>
+                                </div>
+                            </td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="4" class="md1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>No record found.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- ===================== Add / Edit Manufacturer dialog ===================== -->
+<p-dialog [(visible)]="showFormDialog" [modal]="true" [draggable]="false" [style]="{ width: '620px' }"
+    [breakpoints]="{ '700px': '95vw' }" [header]="isEditMode ? 'Edit Manufacturer' : 'Add Manufacturer'"
+    (onHide)="resetForm(pageForm)">
+
+    <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off" class="md1-form">
+
+        <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage" severity="error"
+            icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+            {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before submitting'}}</p-message>
+
+        <div class="md1-field">
+            <label for="md1_manufacturer_code">Manufacturer Code <span class="required">*</span></label>
+            <input id="md1_manufacturer_code" pInputText name="manufacturer_code"
+                [(ngModel)]="formData.manufacturer_code" #manufacturer_code="ngModel" required
+                [ngClass]="{'ng-invalid': manufacturer_code.invalid && manufacturer_code.touched}"
+                placeholder="Enter manufacturer max 10 digit code" maxlength="10" charCount
+                #manufacturerCode="charCount" pattern="^[0-9]+$" class="full-width" />
+            <div class="md1-field-foot">
+                <span class="error-msg" *ngIf="manufacturer_code.invalid && manufacturer_code.touched">Manufacturer
+                    Code is required.</span>
+                <span class="md1-counter">Numeric, max 10 digits ({{ manufacturerCode.count }}/10)</span>
+            </div>
+        </div>
+
+        <div class="md1-field">
+            <label for="md1_manufacturer_name">Manufacturer Name <span class="required">*</span></label>
+            <input id="md1_manufacturer_name" pInputText name="manufacturer_name"
+                [(ngModel)]="formData.manufacturer_name" #manufacturer_name="ngModel" required
+                [ngClass]="{'ng-invalid': manufacturer_name.invalid && manufacturer_name.touched}"
+                placeholder="Enter manufacturer name" maxlength="200" charCount #manufacturername="charCount"
+                class="full-width" />
+            <div class="md1-field-foot">
+                <span class="error-msg" *ngIf="manufacturer_name.invalid && manufacturer_name.touched">Manufacturer
+                    Name is required.</span>
+                <span class="md1-counter">Max 200 characters ({{ manufacturername.count }}/200)</span>
+            </div>
+        </div>
+
+        <!-- Optional: used by Part Number Verification to search the manufacturer's own website -->
+        <div class="md1-field">
+            <label for="md1_website">Website</label>
+            <input id="md1_website" pInputText name="website" [(ngModel)]="formData.website" maxlength="200"
+                placeholder="e.g. skf.com" class="full-width" />
+            <div class="md1-field-foot">
+                <span class="md1-counter">Optional. Pages on this site count as official manufacturer sources.</span>
+            </div>
+        </div>
+
+        <div class="md1-field">
+            <label for="md1_product_search_url">Product Search URL</label>
+            <input id="md1_product_search_url" pInputText name="product_search_url"
+                [(ngModel)]="formData.product_search_url" maxlength="500" pattern="^https?://.*\{mpn\}.*$"
+                #searchUrl="ngModel" placeholder="e.g. https://www.skf.com/group/search?q={mpn}"
+                class="full-width" />
+            <div class="md1-field-foot">
+                <span class="error-msg" *ngIf="searchUrl.invalid && searchUrl.touched">
+                    Use a full http(s) address with {{ '{' }}mpn{{ '}' }} where the part number goes.</span>
+                <span class="md1-counter">Optional. {{ '{' }}mpn{{ '}' }} is replaced by the part number.</span>
+            </div>
+        </div>
+
+        <div class="md1-form-actions">
+            <button type="button" pButton class="md1-btn-reset" label="Reset" icon="pi pi-times" severity="secondary" [outlined]="true"
+                (click)="clearForm(pageForm)"></button>
+            <button pButton class="md1-btn-add" [appCan]="isEditMode ? 'edit' : 'create'" type="submit"
+                [label]="isEditMode ? 'Update' : 'Add'" [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'"
+                [disabled]="pageForm.invalid"></button>
+        </div>
+    </form>
+</p-dialog>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm />

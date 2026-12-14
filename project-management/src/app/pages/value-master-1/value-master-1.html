@@ -1,0 +1,166 @@
+<app-page-layout>
+
+    <!-- ===================== Header: title + actions ===================== -->
+    <div page-header>
+        <div class="vm1-header">
+            <div class="vm1-title">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="mb-0 page-title">Value Master 1</h5>
+                        <!-- total from the server (the table holds one page at a time); while searching: matching records -->
+                        <span class="vm1-count" [title]="searchText ? 'Records matching the search' : 'Total records'">
+                            {{ totalRecords | number }}</span>
+                    </div>
+                    <small class="vm1-subtitle">Manage item value descriptions and abbreviations</small>
+                </div>
+            </div>
+
+            <div class="vm1-actions">
+                <!-- Search: on the server, as you type (debounced) or on Enter, same as before -->
+                <div class="vm1-search">
+                    <i class="pi pi-search"></i>
+                    <input #searchInput pInputText type="text" [(ngModel)]="searchText"
+                        [ngModelOptions]="{standalone: true}" (input)="onSearchInput()"
+                        (keyup.enter)="onSearchClick()" placeholder="Search description or abbreviation..."
+                        aria-label="Search Value Master" />
+                    @if (searchText) {
+                    <button type="button" class="vm1-search-clear" title="Clear search" (click)="clearSearch()">
+                        <i class="pi pi-times"></i>
+                    </button>
+                    }
+                </div>
+
+                <p-button appCan="create" styleClass="vm1-btn-solid" label="Add Value" icon="pi pi-plus"
+                    (onClick)="openAddDialog(pageForm)"></p-button>
+
+                <!-- Mass Upload: the same import component (upload, summary and template download) -->
+                <import-excel variant="attachment" class="vm1-btn-outline" [dialogHeader]="'Import Value Master Excel'"
+                    [fileFormatColumns]="'item_value_description,item_value_abbreviation'"
+                    [templateUrl]="'assets/templates/UoM_Template.xlsx'" [buttonLabel]="'Mass Upload'"
+                    (fileUploaded)="handleFile($event)" [isDisabled]="false" [modelType]="'value-master'">
+                </import-excel>
+
+                <p-button appCan="export" styleClass="vm1-btn-outline" label="Export All" icon="pi pi-download"
+                    (onClick)="onDownloadData()"></p-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== Content: records table ===================== -->
+    <div page-content>
+        <div class="vm1-content">
+
+            @if (apiErrorMessage && !showFormDialog) {
+            <p-message severity="error" icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+                {{ apiErrorMessage }}</p-message>
+            }
+
+            <div class="vm1-card">
+                <div class="vm1-card-head">
+                    <div>
+                        <span class="vm1-card-title">Existing Value Master</span>
+                        <small class="vm1-card-hint">Drag a column border to resize it</small>
+                    </div>
+                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                        [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+                        severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
+                    </p-button>
+                </div>
+
+                <!-- Server-side paging + search (~400k rows): lazy table, see ValueMaster.loadLazy -->
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="rows" [rowsPerPageOptions]="[5, 10, 15, 20]"
+                    dataKey="id" [lazy]="true" (onLazyLoad)="loadLazy($event)" [totalRecords]="totalRecords"
+                    [tableStyle]="{'min-width':'40rem'}"
+                    currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
+                    [showCurrentPageReport]="true" [resizableColumns]="true" columnResizeMode="fit"
+                    [size]="compactTable ? 'small' : undefined" styleClass="vm1-table">
+
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th pResizableColumn>Item Value Description</th>
+                            <th pResizableColumn>Item Value Abbreviation</th>
+                            <th style="width: 110px;" class="text-center">Actions</th>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template pTemplate="body" let-record>
+                        <tr>
+                            <td>{{ record.item_value_description }}</td>
+                            <td>{{ record.item_value_abbreviation }}</td>
+                            <td class="text-center">
+                                <div class="vm1-row-actions">
+                                    <button appCan="edit" pButton type="button" icon="pi pi-pencil" [rounded]="true"
+                                        [text]="true" title="Edit" (click)="editRecord(record)"></button>
+                                    <button appCan="delete" pButton type="button" icon="pi pi-trash" [rounded]="true"
+                                        [text]="true" severity="danger" title="Delete"
+                                        (click)="deleteRecord(record.id!)"></button>
+                                </div>
+                            </td>
+                        </tr>
+                    </ng-template>
+
+                    <ng-template #emptymessage>
+                        <tr>
+                            <td colspan="3" class="vm1-empty">
+                                <i class="pi pi-inbox"></i>
+                                <div>No record found.</div>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            </div>
+        </div>
+    </div>
+</app-page-layout>
+
+<!-- ===================== Add / Edit Value dialog ===================== -->
+<p-dialog [(visible)]="showFormDialog" [modal]="true" [draggable]="false" [style]="{ width: '560px' }"
+    [breakpoints]="{ '640px': '95vw' }" [header]="isEditMode ? 'Edit Value' : 'Add Value'"
+    (onHide)="resetForm(pageForm)">
+
+    <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off" class="vm1-form">
+
+        <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage" severity="error"
+            icon="pi pi-times-circle" styleClass="mb-3" escape="false">
+            {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before submitting'}}</p-message>
+
+        <div class="vm1-field">
+            <label for="vm1_item_value_description">Item Value Description <span class="required">*</span></label>
+            <input id="vm1_item_value_description" pInputText name="item_value_description"
+                [(ngModel)]="formData.item_value_description" #item_value_description="ngModel" required
+                [ngClass]="{'ng-invalid': item_value_description.invalid && item_value_description.touched}"
+                placeholder="Enter item value description" maxlength="30" charCount
+                #itemValueDescription="charCount" class="full-width" />
+            <div class="vm1-field-foot">
+                <span class="error-msg" *ngIf="item_value_description.invalid && item_value_description.touched">Item
+                    Value Description is required.</span>
+                <span class="vm1-counter">Max 30 characters ({{ itemValueDescription.count }}/30)</span>
+            </div>
+        </div>
+
+        <div class="vm1-field">
+            <label for="vm1_item_value_abbreviation">Item Value Abbreviation <span class="required">*</span></label>
+            <input id="vm1_item_value_abbreviation" pInputText name="item_value_abbreviation"
+                [(ngModel)]="formData.item_value_abbreviation" #item_value_abbreviation="ngModel" required
+                [ngClass]="{'ng-invalid': item_value_abbreviation.invalid && item_value_abbreviation.touched}"
+                placeholder="Enter item value abbreviation" maxlength="30" charCount
+                #itemValueAbbreviation="charCount" class="full-width" />
+            <div class="vm1-field-foot">
+                <span class="error-msg" *ngIf="item_value_abbreviation.invalid && item_value_abbreviation.touched">Item
+                    Value Abbreviation is required.</span>
+                <span class="vm1-counter">Max 30 characters ({{ itemValueAbbreviation.count }}/30)</span>
+            </div>
+        </div>
+
+        <div class="vm1-form-actions">
+            <button type="button" pButton class="vm1-btn-reset" label="Reset" icon="pi pi-times" severity="secondary" [outlined]="true"
+                (click)="clearForm(pageForm)"></button>
+            <button pButton class="vm1-btn-add" [appCan]="isEditMode ? 'edit' : 'create'" type="submit"
+                [label]="isEditMode ? 'Update' : 'Add'" [icon]="isEditMode ? 'pi pi-save' : 'pi pi-plus'"
+                [disabled]="pageForm.invalid"></button>
+        </div>
+    </form>
+</p-dialog>
+
+<!-- Master 1 delete confirmation design (same confirmations as the <p-confirmdialog /> it replaces) -->
+<app-master1-delete-confirm />
