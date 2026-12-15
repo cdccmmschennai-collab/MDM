@@ -61,19 +61,19 @@
             <div class="mr1-card">
                 <div class="mr1-card-head">
                     <div>
-                        <span class="mr1-card-title">Existing Manufacturer Reference Details</span>
-                        <small class="mr1-card-hint">{{ compactTable ? 'Compact: one line per record · hover a cell to see its full text' : 'Comfortable: full text shown · scroll down inside the table for more rows' }} · drag a column border to resize it</small>
+                        <span class="mr1-card-title">Manufacturer Reference Details</span>
+                        <small class="mr1-card-hint">{{ compactTable ? 'Compact: one line per record · hover a cell to see its full text' : 'Comfortable: full text shown · scroll down inside the table for more rows' }}</small>
                     </div>
-                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                    <p-button styleClass="m1-density-btn" [label]="compactTable ? 'Compact' : 'Comfortable'"
                         [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
                         severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
                     </p-button>
                 </div>
 
-                <!-- Server-side paging (15 per page by default) + search: lazy table, see ManufacturerReference1.loadLazy.
+                <!-- Server-side paging (12 per page by default) + search: lazy table, see ManufacturerReference1.loadLazy.
                      Compact: no vertical scroll area, one line per row. Comfortable: full text in a 60vh vertical
                      scroll area, as on the original page. Wide columns scroll sideways. -->
-                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="rows" [rowsPerPageOptions]="[5, 10, 15, 20, 50]" [totalRecords]="totalRecords"
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="rows" [rowsPerPageOptions]="[5, 10, 12, 15, 20, 50]" [totalRecords]="totalRecords"
                     dataKey="id" [tableStyle]="{'min-width':'100rem', 'table-layout': 'fixed'}"
                     currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
                     [showCurrentPageReport]="true" [lazy]="true" (onLazyLoad)="loadLazy($event)"

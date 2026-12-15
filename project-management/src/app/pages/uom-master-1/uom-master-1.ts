@@ -28,7 +28,7 @@ export class UomMaster1 extends Uom {
   showDetailsDialog = false;
   selectedRecord: UomMaster | null = null;
   searchText = '';
-  /** Row spacing of the "Existing UOM" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "UOM" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add UOM": start from a clean form, then open the dialog. */

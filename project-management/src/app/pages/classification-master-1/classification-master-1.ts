@@ -23,6 +23,6 @@ export class ClassificationMaster1 extends ClassificationMaster {
   override endpoint = 'classification-master-1';
 
   // UI-only state
-  /** Row spacing of the "Attributes" table: comfortable (full text) by default, toggle for compact. */
-  compactTable = false;
+  /** Row spacing of the "Attributes" table: compact (small) by default, toggle for comfortable. */
+  compactTable = true;
 }

@@ -132,3 +132,24 @@ table {
     line-height: 1.2;
     color: #18181b;                 /* zinc-900 */
 }
+
+/* Master 1 pages: Compact / Comfortable button of the table card (same orange outline as their header buttons).
+   Three classes, so it wins over PrimeNG's own text-button colours. */
+.p-button.p-button-text.m1-density-btn {
+  border: 1px solid #f57c00;
+  border-radius: 6px;
+  background: #fff;
+  color: #f57c00;
+  font-weight: 500;
+
+  &:not(:disabled):hover {
+    background: #fff3e6;
+    border-color: #e06f00;
+    color: #e06f00;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #f57c00;
+    outline-offset: 2px;
+  }
+}

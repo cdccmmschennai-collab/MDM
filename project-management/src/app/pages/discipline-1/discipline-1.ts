@@ -25,7 +25,7 @@ export class Discipline1 extends Discipline {
   // UI-only state
   showFormDialog = false;
   searchText = '';
-  /** Row spacing of the "Existing Discipline" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Discipline" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add Discipline": start from a clean form, then open the dialog. */

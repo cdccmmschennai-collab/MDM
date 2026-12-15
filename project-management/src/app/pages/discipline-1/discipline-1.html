@@ -56,16 +56,15 @@
             <div class="dm1-card">
                 <div class="dm1-card-head">
                     <div>
-                        <span class="dm1-card-title">Existing Discipline</span>
-                        <small class="dm1-card-hint">Drag a column border to resize it</small>
+                        <span class="dm1-card-title">Discipline</span>
                     </div>
-                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                    <p-button styleClass="m1-density-btn" [label]="compactTable ? 'Compact' : 'Comfortable'"
                         [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
                         severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
                     </p-button>
                 </div>
 
-                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="15" [rowsPerPageOptions]="[5, 10, 15, 20]"
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="12" [rowsPerPageOptions]="[5, 10, 12, 15, 20]"
                     dataKey="id" [tableStyle]="{'min-width':'40rem'}" [globalFilterFields]="['discipline']"
                     currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
                     [showCurrentPageReport]="true" [resizableColumns]="true" columnResizeMode="fit"

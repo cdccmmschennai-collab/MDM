@@ -56,16 +56,15 @@
             <div class="am1-card">
                 <div class="am1-card-head">
                     <div>
-                        <span class="am1-card-title">Existing Attribute Value</span>
-                        <small class="am1-card-hint">Drag a column border to resize it</small>
+                        <span class="am1-card-title">Attribute Value</span>
                     </div>
-                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                    <p-button styleClass="m1-density-btn" [label]="compactTable ? 'Compact' : 'Comfortable'"
                         [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
                         severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
                     </p-button>
                 </div>
 
-                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="15" [rowsPerPageOptions]="[5, 10, 15, 20]"
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="12" [rowsPerPageOptions]="[5, 10, 12, 15, 20]"
                     dataKey="id" [tableStyle]="{'min-width':'40rem'}" [globalFilterFields]="['attribute_value']"
                     currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
                     [showCurrentPageReport]="true" [resizableColumns]="true" columnResizeMode="fit"
@@ -74,6 +73,8 @@
                     <ng-template pTemplate="header">
                         <tr>
                             <th pResizableColumn>Attribute Value</th>
+                            <!-- Used = at least one Classification Master template has this attribute (worked out by the API) -->
+                            <th pResizableColumn style="width: 130px;" class="text-center">Status</th>
                             <th style="width: 110px;" class="text-center">Actions</th>
                         </tr>
                     </ng-template>
@@ -81,6 +82,13 @@
                     <ng-template pTemplate="body" let-record>
                         <tr>
                             <td>{{ record.attribute_value }}</td>
+                            <td class="text-center">
+                                @if (record.usage_status) {
+                                <span class="am1-status" [class.am1-status-used]="record.usage_status === 'Used'"
+                                    [title]="record.usage_status === 'Used' ? 'Used by at least one Classification Master template' : 'Not used by any Classification Master template'">
+                                    {{ record.usage_status }}</span>
+                                }
+                            </td>
                             <td class="text-center">
                                 <div class="am1-row-actions">
                                     <button appCan="edit" pButton type="button" icon="pi pi-pencil" [rounded]="true"
@@ -95,7 +103,7 @@
 
                     <ng-template #emptymessage>
                         <tr>
-                            <td colspan="2" class="am1-empty">
+                            <td colspan="3" class="am1-empty">
                                 <i class="pi pi-inbox"></i>
                                 <div>No record found.</div>
                             </td>

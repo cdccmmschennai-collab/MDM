@@ -23,6 +23,6 @@ export class ClassificationValue1 extends ClassificationValue {
   override endpoint = 'classification-value-1';
 
   // UI-only state
-  /** Row spacing of the "Attributes" table: comfortable (full text) by default, toggle for compact. */
-  compactTable = false;
+  /** Row spacing of the "Attributes" table: compact (small) by default, toggle for comfortable. */
+  compactTable = true;
 }

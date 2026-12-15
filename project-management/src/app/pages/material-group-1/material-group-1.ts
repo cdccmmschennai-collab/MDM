@@ -25,7 +25,7 @@ export class MaterialGroup1 extends MaterialGroup {
   // UI-only state
   showFormDialog = false;
   searchText = '';
-  /** Row spacing of the "Existing Material Group" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Material Group" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add Material Group": start from a clean form, then open the dialog. */

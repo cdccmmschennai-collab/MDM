@@ -23,12 +23,12 @@ import { Master1DeleteConfirm } from '../../shared/master1-delete-confirm/master
 export class ValueMaster1 extends ValueMaster {
   override endpoint = 'value-master-1';
 
-  /** 15 rows per page (options 5/10/15/20), as on UOM Master 1. */
-  override rows = 15;
+  /** 12 rows per page (options 5/10/12/15/20), as on UOM Master 1. */
+  override rows = 12;
 
   // UI-only state
   showFormDialog = false;
-  /** Row spacing of the "Existing Value Master" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Value Master" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add Value": start from a clean form, then open the dialog. */

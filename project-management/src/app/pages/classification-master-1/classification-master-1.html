@@ -106,7 +106,7 @@
                         }
                         <small class="cm1-card-hint">{{ compactTable ? 'Compact: one line per attribute · hover a cell to see its full text' : 'Comfortable: full text shown · scroll down inside the table for more rows' }}</small>
                     </div>
-                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                    <p-button styleClass="m1-density-btn" [label]="compactTable ? 'Compact' : 'Comfortable'"
                         [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
                         severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
                     </p-button>

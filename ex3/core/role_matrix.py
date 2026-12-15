@@ -35,7 +35,7 @@ PAGES = [
     ("noun-master-1", "Noun Master 1"),
     ("modifier-master-1", "Modifier Master 1"),
     ("material-group-1", "Material Group 1"),
-    ("item-source-1", "Item Source 1"),
+    ("item-source-1", "Client Source Data"),
     ("data-source-1", "Data Source 1"),
     ("manufacturer-details-1", "Manufacturer Details 1"),
     ("manufacturer-reference-1", "Manufacturer Reference 1"),

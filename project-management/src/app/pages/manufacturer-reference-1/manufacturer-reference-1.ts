@@ -23,12 +23,12 @@ import { Master1DeleteConfirm } from '../../shared/master1-delete-confirm/master
 export class ManufacturerReference1 extends ManufacturerReference {
   override endpoint = 'manufacturer-reference-1';
 
-  /** 15 rows per page by default (options 5/10/15/20/50), as on UOM Master 1. */
-  override rows = 15;
+  /** 12 rows per page by default (options 5/10/12/15/20/50), as on UOM Master 1. */
+  override rows = 12;
 
   // UI-only state
   showFormDialog = false;
-  /** Row spacing of the "Existing Manufacturer Reference" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Manufacturer Reference" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /**

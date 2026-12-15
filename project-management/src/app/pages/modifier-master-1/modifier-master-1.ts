@@ -25,7 +25,7 @@ export class ModifierMaster1 extends Modifer {
   // UI-only state
   showFormDialog = false;
   searchText = '';
-  /** Row spacing of the "Existing Modifier" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Modifier" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add Modifier": start from a clean form, then open the dialog. */

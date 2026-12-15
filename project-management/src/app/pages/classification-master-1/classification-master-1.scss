@@ -136,7 +136,7 @@ $cm1-content-width: 1280px; // the filter and attribute boxes: centred, narrower
   width: 100%;
   max-width: $cm1-content-width;
   margin: 0 auto; // equal left / right margins
-  padding: 1.75rem 1.5rem 2rem;
+  padding: 0.5rem 1.5rem 2rem; // small top gap: the container sits close to the header
   box-sizing: border-box;
 }
 
@@ -318,7 +318,7 @@ $cm1-content-width: 1280px; // the filter and attribute boxes: centred, narrower
 /* ---------- Responsive ---------- */
 @media (max-width: 992px) {
   .cm1-content {
-    padding: 1.25rem 1rem 1.5rem;
+    padding: 0.5rem 1rem 1.5rem;
   }
 }
 
@@ -329,7 +329,7 @@ $cm1-content-width: 1280px; // the filter and attribute boxes: centred, narrower
   }
 
   .cm1-content {
-    padding: 1rem 0.75rem 1.25rem;
+    padding: 0.5rem 0.75rem 1.25rem;
   }
 
   .cm1-card-head {
@@ -369,7 +369,7 @@ $cm1-content-width: 1280px; // the filter and attribute boxes: centred, narrower
 /* ---------- Classification Value specifics ---------- */
 // the two boxes (filters, attributes) stacked with a gap
 .cm1-content > .cm1-card + .cm1-card {
-  margin-top: 1.25rem;
+  margin-top: 0.5rem;
 }
 
 .cm1-card-body {

@@ -58,17 +58,16 @@
             <div class="vm1-card">
                 <div class="vm1-card-head">
                     <div>
-                        <span class="vm1-card-title">Existing Value Master</span>
-                        <small class="vm1-card-hint">Drag a column border to resize it</small>
+                        <span class="vm1-card-title">Value Master</span>
                     </div>
-                    <p-button [label]="compactTable ? 'Compact' : 'Comfortable'"
+                    <p-button styleClass="m1-density-btn" [label]="compactTable ? 'Compact' : 'Comfortable'"
                         [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
                         severity="secondary" title="Switch row spacing" (onClick)="compactTable = !compactTable">
                     </p-button>
                 </div>
 
                 <!-- Server-side paging + search (~400k rows): lazy table, see ValueMaster.loadLazy -->
-                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="rows" [rowsPerPageOptions]="[5, 10, 15, 20]"
+                <p-table #dt1 [value]="pageData" [paginator]="true" [rows]="rows" [rowsPerPageOptions]="[5, 10, 12, 15, 20]"
                     dataKey="id" [lazy]="true" (onLazyLoad)="loadLazy($event)" [totalRecords]="totalRecords"
                     [tableStyle]="{'min-width':'40rem'}"
                     currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
@@ -77,16 +76,25 @@
 
                     <ng-template pTemplate="header">
                         <tr>
-                            <th pResizableColumn>Item Value Description</th>
-                            <th pResizableColumn>Item Value Abbreviation</th>
+                            <th pResizableColumn>Abbreviation</th>
+                            <th pResizableColumn>Description</th>
+                            <!-- Used = at least one Classification Value record has this value (worked out by the API) -->
+                            <th pResizableColumn style="width: 130px;" class="text-center">Status</th>
                             <th style="width: 110px;" class="text-center">Actions</th>
                         </tr>
                     </ng-template>
 
                     <ng-template pTemplate="body" let-record>
                         <tr>
-                            <td>{{ record.item_value_description }}</td>
                             <td>{{ record.item_value_abbreviation }}</td>
+                            <td>{{ record.item_value_description }}</td>
+                            <td class="text-center">
+                                @if (record.usage_status) {
+                                <span class="vm1-status" [class.vm1-status-used]="record.usage_status === 'Used'"
+                                    [title]="record.usage_status === 'Used' ? 'Used by at least one Classification Value record' : 'Not used by any Classification Value record'">
+                                    {{ record.usage_status }}</span>
+                                }
+                            </td>
                             <td class="text-center">
                                 <div class="vm1-row-actions">
                                     <button appCan="edit" pButton type="button" icon="pi pi-pencil" [rounded]="true"
@@ -101,7 +109,7 @@
 
                     <ng-template #emptymessage>
                         <tr>
-                            <td colspan="3" class="vm1-empty">
+                            <td colspan="4" class="vm1-empty">
                                 <i class="pi pi-inbox"></i>
                                 <div>No record found.</div>
                             </td>

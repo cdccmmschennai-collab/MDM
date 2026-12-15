@@ -25,7 +25,7 @@ export class AttributeMaster1 extends Attributes {
   // UI-only state
   showFormDialog = false;
   searchText = '';
-  /** Row spacing of the "Existing Attribute Value" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Attribute Value" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add Attribute": start from a clean form, then open the dialog. */

@@ -25,7 +25,7 @@ export class ManufacturerDetails1 extends ManufacturerDetails {
   // UI-only state
   showFormDialog = false;
   searchText = '';
-  /** Row spacing of the "Existing Manufacturers" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Manufacturers" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add Manufacturer": start from a clean form, then open the dialog. */

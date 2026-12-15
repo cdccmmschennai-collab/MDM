@@ -151,7 +151,7 @@ $nm1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
   width: 100%;
   max-width: $nm1-content-width;
   margin: 0 auto; // equal left / right margins
-  padding: 1.75rem 1.5rem 2rem;
+  padding: 0.5rem 1.5rem 2rem; // small top gap: the container sits close to the header
   box-sizing: border-box;
 }
 
@@ -340,7 +340,7 @@ $nm1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
 
 @media (max-width: 992px) {
   .nm1-content {
-    padding: 1.25rem 1rem 1.5rem;
+    padding: 0.5rem 1rem 1.5rem;
   }
 }
 
@@ -351,7 +351,7 @@ $nm1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
   }
 
   .nm1-content {
-    padding: 1rem 0.75rem 1.25rem;
+    padding: 0.5rem 0.75rem 1.25rem;
   }
 
   .nm1-card-head {
@@ -437,4 +437,26 @@ $nm1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
   --p-button-text-danger-color: #{$nm1-orange};
   --p-button-text-danger-hover-background: #{$nm1-orange-soft};
   --p-button-text-danger-active-background: #ffe4c7;
+}
+
+/* ---------- Status column (Used / Not Used): same colours as UOM Master 1 ---------- */
+.nm1-status {
+  display: inline-block;
+  min-width: 72px;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  // Not Used: mild yellow
+  border: 1px solid rgba(#e0a800, 0.55);
+  background: #fff7d1;
+  color: #8a6100;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+// Used: green pill
+.nm1-status-used {
+  border-color: #b7dfc3;
+  background: #e6f4ea;
+  color: #1e8e3e;
 }

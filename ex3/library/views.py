@@ -50,8 +50,8 @@ from django.db.models import Func, IntegerField, Subquery, OuterRef,ProtectedErr
 
 from library.tasks import process_download_task, process_upload_task
 
-from .models import AttributeMaster, ClassificationMaster, ClassificationValue, ClassificationValueAttribute, DataSourceMaster, DisciplineMaster, ItemCategoryMaster, ItemMaster, ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerProfile, ManufacturerReferenceDetails, MaterialGroup, ModifierMaster, NounMaster, TemplateAttribute, TemplateMaster, UomMaster,AttributeValuesUnits, UploadJob, ValueMaster,ProjectConfiguration
-from .serializers import AttributeMasterSerializer, ExistingItemSearchSerializer, ExistingSourceItemSearchSerializer, ClassificationMasterSerializer, ClassificationValueSerializer, DataSourceMasterSerializer, DisciplineMasterSerializer, ItemCategoryMasterSerializer, ItemMasterManufacturerReferenceSerializer, ItemMasterSerializer, ItemSourceSerializer, ManufacturerDetailsSerializer, ManufacturerProfileSerializer, ManufacturerReferenceDetailsFuzzySerializer, ManufacturerReferenceDetailsSerializer, MaterialGroupSerializer, ModifierMasterSerializer, NounMasterSerializer, NounMasterSerializer, ProjectConfigurationSerializer, TemplateAttributeSerializer, TemplateMasterSerializer, UomMasterSerializer, UomMaster1Serializer,AttributeValuesUnitsSerializer, ValueMasterSerializer
+from .models import AttributeMaster, ClassificationMaster, ClassificationMasterAttribute, ClassificationValue, ClassificationValueAttribute, DataSourceMaster, DisciplineMaster, ItemCategoryMaster, ItemMaster, ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerProfile, ManufacturerReferenceDetails, MaterialGroup, ModifierMaster, NounMaster, TemplateAttribute, TemplateMaster, UomMaster,AttributeValuesUnits, UploadJob, ValueMaster,ProjectConfiguration
+from .serializers import AttributeMasterSerializer, AttributeMaster1Serializer, ExistingItemSearchSerializer, ExistingSourceItemSearchSerializer, ClassificationMasterSerializer, ClassificationValueSerializer, DataSourceMasterSerializer, DisciplineMasterSerializer, ItemCategoryMasterSerializer, ItemMasterManufacturerReferenceSerializer, ItemMasterSerializer, ItemSourceSerializer, ManufacturerDetailsSerializer, ManufacturerDetails1Serializer, ManufacturerProfileSerializer, ManufacturerReferenceDetailsFuzzySerializer, ManufacturerReferenceDetailsSerializer, MaterialGroupSerializer, MaterialGroup1Serializer, ModifierMasterSerializer, ModifierMaster1Serializer, NounMasterSerializer, NounMaster1Serializer, ProjectConfigurationSerializer, TemplateAttributeSerializer, TemplateMasterSerializer, UomMasterSerializer, UomMaster1Serializer,AttributeValuesUnitsSerializer, ValueMasterSerializer, ValueMaster1Serializer
 from .ModelTemplate import MODEL_CONFIG, ModelTemplateHandler, cleanup_django_temp_uploads
 
 from library.tasks import process_upload_task
@@ -129,8 +129,18 @@ class AttributeMasterViewSet(UserTrackingModelViewSet):
 
 
 class AttributeMaster1ViewSet(AttributeMasterViewSet):
-    """Master 1 > Attribute Master 1: the same attribute records, under that screen's own permissions."""
+    """Master 1 > Attribute Master 1: the same attribute records, under that screen's own permissions,
+    plus a read-only Status: "Used" when any Classification Master template has the attribute, else "Not Used".
+    Worked out by the database on every request, so it always reflects the current Classification Master data."""
     page_route = 'attribute-master-1'
+    serializer_class = AttributeMaster1Serializer
+
+    def get_queryset(self):
+        # one EXISTS sub-query per attribute: true as soon as one template has it
+        # (any number of templates with the same attribute still gives one "Used")
+        return super().get_queryset().annotate(
+            is_used=Exists(ClassificationMasterAttribute.objects.filter(attribute_id=OuterRef('pk')))
+        )
 
 
 class AttributeValuesUnitsViewSet(UserTrackingModelViewSet):
@@ -162,8 +172,17 @@ class ManufacturerDetailsViewSet(UserTrackingModelViewSet):
 
 class ManufacturerDetails1ViewSet(ManufacturerDetailsViewSet):
     """Master 1 > Manufacturer Details 1: the same manufacturer records (same protected delete),
-    under that screen's own permissions."""
+    under that screen's own permissions, plus a read-only Status: "Used" when any Manufacturer Reference
+    record has the manufacturer, else "Not Used".
+    Worked out by the database on every request, so it always reflects the current Manufacturer Reference data."""
     page_route = 'manufacturer-details-1'
+    serializer_class = ManufacturerDetails1Serializer
+
+    def get_queryset(self):
+        # one EXISTS sub-query per manufacturer: true as soon as one reference row has it
+        return super().get_queryset().annotate(
+            is_used=Exists(ManufacturerReferenceDetails.objects.filter(manufacturer_id=OuterRef('pk')))
+        )
 
 
 class ManufacturerProfileViewSet(UserTrackingModelViewSet):
@@ -230,8 +249,31 @@ class ValueMasterViewSet(UserTrackingModelViewSet):
 
 
 class ValueMaster1ViewSet(ValueMasterViewSet):
-    """Master 1 > Value Master 1: the same value records (same server paging and search), under that screen's own permissions."""
+    """Master 1 > Value Master 1: the same value records (same server paging and search), under that screen's own
+    permissions, plus a read-only Status: "Used" when any Classification Value record has the value, else "Not Used".
+    Worked out by the database on every request, so it always reflects the current Classification Value data."""
     page_route = 'value-master-1'
+    serializer_class = ValueMaster1Serializer
+
+    # EXISTS sub-query: true as soon as one Classification Value record has the value
+    IS_USED = Exists(ClassificationValueAttribute.objects.filter(value_id=OuterRef('pk')))
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action == 'list' and 'page' not in self.request.query_params:
+            queryset = queryset.annotate(is_used=self.IS_USED)   # un-paged list: in the same query
+        return queryset
+
+    def paginate_queryset(self, queryset):
+        # Paged list (the screen): check only the values on this page. Annotating the list itself would also check
+        # every skipped row, which slows down the last pages and broad searches (~500k rows).
+        page = super().paginate_queryset(queryset)
+        if page is not None:
+            is_used = dict(ValueMaster.objects.filter(pk__in=[v.pk for v in page])
+                           .annotate(is_used=self.IS_USED).values_list('pk', 'is_used'))
+            for value in page:
+                value.is_used = is_used.get(value.pk, False)
+        return page
 
 
 class ManufacturerReferenceDetailsViewSet(UserTrackingModelViewSet):
@@ -314,8 +356,17 @@ class NounMasterViewSet(UserTrackingModelViewSet):
 
 
 class NounMaster1ViewSet(NounMasterViewSet):
-    """Master 1 > Noun Master 1: the same noun records, under that screen's own permissions."""
+    """Master 1 > Noun Master 1: the same noun records, under that screen's own permissions,
+    plus a read-only Status: "Used" when any Classification Master template has the noun, else "Not Used".
+    Worked out by the database on every request, so it always reflects the current Classification Master data."""
     page_route = 'noun-master-1'
+    serializer_class = NounMaster1Serializer
+
+    def get_queryset(self):
+        # one EXISTS sub-query per noun: true as soon as one template has it
+        return super().get_queryset().annotate(
+            is_used=Exists(ClassificationMaster.objects.filter(noun_id=OuterRef('pk')))
+        )
 
 
 class ModifierMasterViewSet(UserTrackingModelViewSet):
@@ -325,8 +376,20 @@ class ModifierMasterViewSet(UserTrackingModelViewSet):
 
 
 class ModifierMaster1ViewSet(ModifierMasterViewSet):
-    """Master 1 > Modifier Master 1: the same modifier records, under that screen's own permissions."""
+    """Master 1 > Modifier Master 1: the same modifier records, under that screen's own permissions,
+    plus a read-only Status: "Used" when any Classification Master template has the modifier
+    as Modifier 1, 2 or 3, else "Not Used".
+    Worked out by the database on every request, so it always reflects the current Classification Master data."""
     page_route = 'modifier-master-1'
+    serializer_class = ModifierMaster1Serializer
+
+    def get_queryset(self):
+        # one EXISTS sub-query per modifier: true as soon as one template has it in any of the three positions
+        return super().get_queryset().annotate(
+            is_used=Exists(ClassificationMaster.objects.filter(
+                Q(modifier1_id=OuterRef('pk')) | Q(modifier2_id=OuterRef('pk')) | Q(modifier3_id=OuterRef('pk'))
+            ))
+        )
 
 
 class DownloadTemplate(ModelRoutePermissionMixin, APIView):
@@ -952,8 +1015,17 @@ class MaterialGroupViewSet(UserTrackingModelViewSet):
 
 
 class MaterialGroup1ViewSet(MaterialGroupViewSet):
-    """Master 1 > Material Group 1: the same material group records, under that screen's own permissions."""
+    """Master 1 > Material Group 1: the same material group records, under that screen's own permissions,
+    plus a read-only Status: "Used" when any Item Source record has the material group, else "Not Used".
+    Worked out by the database on every request, so it always reflects the current Item Source data."""
     page_route = 'material-group-1'
+    serializer_class = MaterialGroup1Serializer
+
+    def get_queryset(self):
+        # one EXISTS sub-query per material group: true as soon as one Item Source row has it
+        return super().get_queryset().annotate(
+            is_used=Exists(ItemSource.objects.filter(material_group_id=OuterRef('pk')))
+        )
 
 
 class ItemSourceViewSet(UserTrackingModelViewSet):
@@ -994,7 +1066,7 @@ class ItemSourceViewSet(UserTrackingModelViewSet):
 
 
 class ItemSource1ViewSet(ItemSourceViewSet):
-    """Master 1 > Item Source 1: the same item source records (same paging, search and delete-all),
+    """Master 1 > Client Source Data (route item-source-1): the same item source records (same paging, search and delete-all),
     under that screen's own permissions."""
     page_route = 'item-source-1'
         

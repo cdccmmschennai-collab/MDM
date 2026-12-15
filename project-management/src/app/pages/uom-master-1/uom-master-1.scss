@@ -151,7 +151,7 @@ $um1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
   width: 100%;
   max-width: $um1-content-width;
   margin: 0 auto; // equal left / right margins
-  padding: 1.75rem 1.5rem 2rem;
+  padding: 0.5rem 1.5rem 2rem; // small top gap: the container sits close to the header
   box-sizing: border-box;
 }
 
@@ -395,7 +395,7 @@ $um1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
 
 @media (max-width: 992px) {
   .um1-content {
-    padding: 1.25rem 1rem 1.5rem;
+    padding: 0.5rem 1rem 1.5rem;
   }
 }
 
@@ -406,7 +406,7 @@ $um1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
   }
 
   .um1-content {
-    padding: 1rem 0.75rem 1.25rem;
+    padding: 0.5rem 0.75rem 1.25rem;
   }
 
   .um1-card-head {

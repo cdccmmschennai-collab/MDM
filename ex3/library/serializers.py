@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import serializers
 from core.models import User
 from .models import AttributeMaster, AttributeValuesUnits, ClassificationMaster, ClassificationMasterAttribute, ClassificationValue, ClassificationValueAttribute, DataSourceMaster, DisciplineMaster, ItemCategoryMaster, ItemMaster, ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerProfile, ManufacturerReferenceDetails, MaterialGroup, ModifierMaster, NounMaster, UomMaster, UploadJob, ValueMaster,ProjectConfiguration
@@ -113,6 +114,27 @@ class AttributeMasterSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class AttributeMaster1Serializer(AttributeMasterSerializer):
+    """Master 1 > Attribute Master 1 only: the Attribute Master fields plus a read-only usage status.
+
+    usage_status = "Used" when at least one Classification Master template has this attribute, else "Not Used".
+    AttributeMaster1ViewSet annotates `is_used` in one query for the whole list; when a record comes without
+    the annotation (e.g. the response to a create), it is worked out here the same way.
+    """
+    USED, NOT_USED = 'Used', 'Not Used'
+
+    usage_status = serializers.SerializerMethodField()
+
+    class Meta(AttributeMasterSerializer.Meta):
+        fields = AttributeMasterSerializer.Meta.fields + ['usage_status']
+
+    def get_usage_status(self, obj):
+        is_used = getattr(obj, 'is_used', None)
+        if is_used is None:
+            is_used = ClassificationMasterAttribute.objects.filter(attribute_id=obj.pk).exists()
+        return self.USED if is_used else self.NOT_USED
+
+
 class AttributeValuesUnitsSerializer(serializers.ModelSerializer):
     class Meta:
         model = AttributeValuesUnits
@@ -154,6 +176,28 @@ class ManufacturerDetailsSerializer(serializers.ModelSerializer):
         value = (value or '').strip().lower()
         value = re.sub(r'^https?://', '', value).split('/')[0]
         return re.sub(r'^www\.', '', value)
+
+
+class ManufacturerDetails1Serializer(ManufacturerDetailsSerializer):
+    """Master 1 > Manufacturer Details 1 only: the Manufacturer Details fields plus a read-only usage status.
+
+    usage_status = "Used" when at least one Manufacturer Reference record has this manufacturer, else "Not Used".
+    ManufacturerDetails1ViewSet annotates `is_used` in one query for the whole list; when a record comes without
+    the annotation (e.g. the response to a create), it is worked out here the same way.
+    """
+    USED, NOT_USED = 'Used', 'Not Used'
+
+    usage_status = serializers.SerializerMethodField()
+
+    class Meta(ManufacturerDetailsSerializer.Meta):
+        fields = ManufacturerDetailsSerializer.Meta.fields + ['usage_status']
+
+    def get_usage_status(self, obj):
+        is_used = getattr(obj, 'is_used', None)
+        if is_used is None:
+            is_used = ManufacturerReferenceDetails.objects.filter(manufacturer_id=obj.pk).exists()
+        return self.USED if is_used else self.NOT_USED
+
 
 class ManufacturerProfileSerializer(serializers.ModelSerializer):
     class Meta:
@@ -240,6 +284,28 @@ class ValueMasterSerializer(serializers.ModelSerializer):
                 )
 
         return attrs        
+
+
+class ValueMaster1Serializer(ValueMasterSerializer):
+    """Master 1 > Value Master 1 only: the Value Master fields plus a read-only usage status.
+
+    usage_status = "Used" when at least one Classification Value record has this value, else "Not Used".
+    ValueMaster1ViewSet sets `is_used` for the whole list; when a record comes without it
+    (e.g. the response to a create), it is worked out here the same way.
+    """
+    USED, NOT_USED = 'Used', 'Not Used'
+
+    usage_status = serializers.SerializerMethodField()
+
+    class Meta(ValueMasterSerializer.Meta):
+        fields = ValueMasterSerializer.Meta.fields + ['usage_status']
+
+    def get_usage_status(self, obj):
+        is_used = getattr(obj, 'is_used', None)
+        if is_used is None:
+            is_used = ClassificationValueAttribute.objects.filter(value_id=obj.pk).exists()
+        return self.USED if is_used else self.NOT_USED
+
         
 
 class ManufacturerReferenceDetailsSerializer(serializers.ModelSerializer):
@@ -308,6 +374,29 @@ class NounMasterSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_date', 'modified_date','created_by', 'modified_by']
 
+
+class NounMaster1Serializer(NounMasterSerializer):
+    """Master 1 > Noun Master 1 only: the Noun Master fields plus a read-only usage status.
+
+    usage_status = "Used" when at least one Classification Master template has this noun, else "Not Used".
+    NounMaster1ViewSet annotates `is_used` in one query for the whole list; when a record comes without
+    the annotation (e.g. the response to a create), it is worked out here the same way.
+    """
+    USED, NOT_USED = 'Used', 'Not Used'
+
+    usage_status = serializers.SerializerMethodField()
+
+    class Meta(NounMasterSerializer.Meta):
+        fields = NounMasterSerializer.Meta.fields + ['usage_status']
+
+    def get_usage_status(self, obj):
+        is_used = getattr(obj, 'is_used', None)
+        if is_used is None:
+            is_used = ClassificationMaster.objects.filter(
+                noun_id=obj.pk).exists()
+        return self.USED if is_used else self.NOT_USED
+
+
 class ModifierMasterSerializer(serializers.ModelSerializer):
     class Meta:
         model = ModifierMaster
@@ -320,6 +409,30 @@ class ModifierMasterSerializer(serializers.ModelSerializer):
             'modified_by',
         ]
         read_only_fields = ['id', 'created_date', 'modified_date','created_by', 'modified_by']
+
+
+class ModifierMaster1Serializer(ModifierMasterSerializer):
+    """Master 1 > Modifier Master 1 only: the Modifier Master fields plus a read-only usage status.
+
+    usage_status = "Used" when at least one Classification Master template has this modifier
+    as Modifier 1, 2 or 3, else "Not Used".
+    ModifierMaster1ViewSet annotates `is_used` in one query for the whole list; when a record comes without
+    the annotation (e.g. the response to a create), it is worked out here the same way.
+    """
+    USED, NOT_USED = 'Used', 'Not Used'
+
+    usage_status = serializers.SerializerMethodField()
+
+    class Meta(ModifierMasterSerializer.Meta):
+        fields = ModifierMasterSerializer.Meta.fields + ['usage_status']
+
+    def get_usage_status(self, obj):
+        is_used = getattr(obj, 'is_used', None)
+        if is_used is None:
+            is_used = ClassificationMaster.objects.filter(
+                Q(modifier1_id=obj.pk) | Q(modifier2_id=obj.pk) | Q(modifier3_id=obj.pk)).exists()
+        return self.USED if is_used else self.NOT_USED
+
 
 class uploadJobSerializer(serializers.ModelSerializer):
     class Meta:
@@ -781,6 +894,28 @@ class MaterialGroupSerializer(serializers.ModelSerializer):
             'modified_by',
         ]
         read_only_fields = ['id', 'created_date', 'modified_date','created_by', 'modified_by']
+
+
+class MaterialGroup1Serializer(MaterialGroupSerializer):
+    """Master 1 > Material Group 1 only: the Material Group fields plus a read-only usage status.
+
+    usage_status = "Used" when at least one Item Source record has this material group, else "Not Used".
+    MaterialGroup1ViewSet annotates `is_used` in one query for the whole list; when a record comes without
+    the annotation (e.g. the response to a create), it is worked out here the same way.
+    """
+    USED, NOT_USED = 'Used', 'Not Used'
+
+    usage_status = serializers.SerializerMethodField()
+
+    class Meta(MaterialGroupSerializer.Meta):
+        fields = MaterialGroupSerializer.Meta.fields + ['usage_status']
+
+    def get_usage_status(self, obj):
+        is_used = getattr(obj, 'is_used', None)
+        if is_used is None:
+            is_used = ItemSource.objects.filter(material_group_id=obj.pk).exists()
+        return self.USED if is_used else self.NOT_USED
+
 
 class ItemMasterAttributeSerializer(serializers.ModelSerializer):
     attribute_details = AttributeMasterSerializer(source='attribute', read_only=True)

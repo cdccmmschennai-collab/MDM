@@ -25,7 +25,7 @@ export class DataSource1 extends DataSource {
   // UI-only state
   showFormDialog = false;
   searchText = '';
-  /** Row spacing of the "Existing Data Source Value" table: compact (small) by default, toggle for comfortable. */
+  /** Row spacing of the "Data Source Value" table: compact (small) by default, toggle for comfortable. */
   compactTable = true;
 
   /** Header "Add Data Source": start from a clean form, then open the dialog. */
