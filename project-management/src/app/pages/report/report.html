@@ -92,10 +92,11 @@
                     Excel export list all disciplines.
                 </div>
 
+                <!-- lazy + #content template: a report is requested when its tab is first opened, not with the page -->
                 <p-tabpanels>
 
                     <!-- ===================== 1. Mandatory Field Completion ===================== -->
-                    <p-tabpanel value="mandatory">
+                    <p-tabpanel value="mandatory" [lazy]="true"><ng-template #content>
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
@@ -232,10 +233,10 @@
                                 </ng-template>
                             </p-table>
                         </p-card>
-                    </p-tabpanel>
+                    </ng-template></p-tabpanel>
 
                     <!-- ===================== 2. Class Attribute Completion ===================== -->
-                    <p-tabpanel value="class">
+                    <p-tabpanel value="class" [lazy]="true"><ng-template #content>
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
@@ -373,11 +374,11 @@
                                 </ng-template>
                             </p-table>
                         </p-card>
-                    </p-tabpanel>
+                    </ng-template></p-tabpanel>
 
                     <!-- ===================== 3. Placeholder Detection ===================== -->
                     <!-- Same layout as tabs 1 and 2; mandatory + non-mandatory attributes, Additional Information excluded -->
-                    <p-tabpanel value="placeholder">
+                    <p-tabpanel value="placeholder" [lazy]="true"><ng-template #content>
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
@@ -517,11 +518,11 @@
                                 </ng-template>
                             </p-table>
                         </p-card>
-                    </p-tabpanel>
+                    </ng-template></p-tabpanel>
 
                     <!-- ===================== 4. Source Gap Report ===================== -->
                     <!-- Same layout as tabs 1-3; enriched records whose values have no source reference -->
-                    <p-tabpanel value="source-gap">
+                    <p-tabpanel value="source-gap" [lazy]="true"><ng-template #content>
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
@@ -658,11 +659,11 @@
                                 </ng-template>
                             </p-table>
                         </p-card>
-                    </p-tabpanel>
+                    </ng-template></p-tabpanel>
 
                     <!-- ===================== 5. Part Number Duplicate ===================== -->
                     <!-- Same layout as tabs 1-4; same Mfr + Part Number, description and attribute values -->
-                    <p-tabpanel value="exact-duplicate">
+                    <p-tabpanel value="exact-duplicate" [lazy]="true"><ng-template #content>
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
@@ -795,11 +796,11 @@
                                 </ng-template>
                             </p-table>
                         </p-card>
-                    </p-tabpanel>
+                    </ng-template></p-tabpanel>
 
                     <!-- ===================== 6. Attribute Duplicate ===================== -->
                     <!-- Same layout as tabs 1-4; same Mfr + Part Number, description and attribute values -->
-                    <p-tabpanel value="attribute-duplicate">
+                    <p-tabpanel value="attribute-duplicate" [lazy]="true"><ng-template #content>
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
@@ -934,10 +935,10 @@
                                 </ng-template>
                             </p-table>
                         </p-card>
-                    </p-tabpanel>
+                    </ng-template></p-tabpanel>
 
                     <!-- ===================== 7. Value Edition ===================== -->
-                    <p-tabpanel value="value-addition">
+                    <p-tabpanel value="value-addition" [lazy]="true"><ng-template #content>
                         <p-card styleClass="dash-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div>
@@ -1115,7 +1116,7 @@
                                 </ng-template>
                             </p-table>
                         </p-card>
-                    </p-tabpanel>
+                    </ng-template></p-tabpanel>
 
                 </p-tabpanels>
             </p-tabs>

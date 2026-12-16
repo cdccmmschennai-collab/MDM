@@ -142,9 +142,11 @@
                     (completeMethod)="searchValues($event, row)" field="item_value_description" [dropdown]="true"
                     [ngModelOptions]="{standalone: true}" [minLength]="2" [forceSelection]="true"
                     [virtualScroll]="true" [virtualScrollItemSize]="32" (onSelect)="onValueSelect($event, row, i)"
-                    appendTo="body">
+                    appendTo="body" emptyMessage="No existing values for this attribute">
+                    <!-- values already stored for this attribute in the selected class + number of Material Numbers -->
                     <ng-template let-item pTemplate="item">
-                      <div>{{ item.item_value_abbreviation }} <small class="im2-muted">({{ item.item_value_description }})</small></div>
+                      <div>{{ item.item_value_abbreviation }} <small class="im2-muted">({{ item.item_value_description }})</small>
+                        <span class="im2-value-count" title="Material Numbers with this value">— {{ item.material_count | number }}</span></div>
                     </ng-template>
                   </p-autoComplete>
                 </ng-template>

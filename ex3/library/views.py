@@ -52,6 +52,7 @@ from library.tasks import process_download_task, process_upload_task
 
 from .models import AttributeMaster, ClassificationMaster, ClassificationMasterAttribute, ClassificationValue, ClassificationValueAttribute, DataSourceMaster, DisciplineMaster, ItemCategoryMaster, ItemMaster, ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerProfile, ManufacturerReferenceDetails, MaterialGroup, ModifierMaster, NounMaster, TemplateAttribute, TemplateMaster, UomMaster,AttributeValuesUnits, UploadJob, ValueMaster,ProjectConfiguration
 from .serializers import AttributeMasterSerializer, AttributeMaster1Serializer, ExistingItemSearchSerializer, ExistingSourceItemSearchSerializer, ClassificationMasterSerializer, ClassificationValueSerializer, DataSourceMasterSerializer, DisciplineMasterSerializer, ItemCategoryMasterSerializer, ItemMasterManufacturerReferenceSerializer, ItemMasterSerializer, ItemSourceSerializer, ManufacturerDetailsSerializer, ManufacturerDetails1Serializer, ManufacturerProfileSerializer, ManufacturerReferenceDetailsFuzzySerializer, ManufacturerReferenceDetailsSerializer, MaterialGroupSerializer, MaterialGroup1Serializer, ModifierMasterSerializer, ModifierMaster1Serializer, NounMasterSerializer, NounMaster1Serializer, ProjectConfigurationSerializer, TemplateAttributeSerializer, TemplateMasterSerializer, UomMasterSerializer, UomMaster1Serializer,AttributeValuesUnitsSerializer, ValueMasterSerializer, ValueMaster1Serializer
+from .report import PLACEHOLDER_VALUES
 from .ModelTemplate import MODEL_CONFIG, ModelTemplateHandler, cleanup_django_temp_uploads
 
 from library.tasks import process_upload_task
@@ -2001,6 +2002,57 @@ class ItemMasterAttributeValuesAPIView(APIView):
             for av in attribute_values
         ]
 
+        return Response(data)
+
+
+class AttributeValueCountsAPIView(APIView):
+    """
+    Material Enrichment Update, attribute Value dropdown: the values already stored for ONE attribute in ONE
+    class (template = Noun + Modifiers), with the number of Material Numbers that have each value.
+
+    GET ?template_id=&attribute_id= -> [{id, item_value_description, item_value_abbreviation, material_count}]
+
+    A Material Number is counted for a value when its Existing (ClassificationValue) or Enriched (ItemMaster)
+    record has it; the same value in both records counts once.
+    Most used first; placeholders ('---', 'NA', ...) last.
+    """
+    permission_classes = [PagePermission]
+    page_route = ['item-master-2']
+    required_action = 'view'
+
+    VALUE_FIELDS = ('value_id', 'value__item_value_description', 'value__item_value_abbreviation')
+
+    def get(self, request):
+        try:
+            template_id = int(request.GET.get('template_id', ''))
+            attribute_id = int(request.GET.get('attribute_id', ''))
+        except ValueError:
+            return Response({'error': 'template_id and attribute_id are required numbers'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        scope = {'template__template_id': template_id, 'attribute_id': attribute_id, 'value__isnull': False}
+        existing = ClassificationValueAttribute.objects.filter(**scope)
+        # enriched records whose material does not already have the same value in its existing record
+        enriched = ItemMasterAttribute.objects.filter(**scope).exclude(Exists(existing.filter(
+            value_id=OuterRef('value_id'), template__item_code_id=OuterRef('template__item_code_id'))))
+
+        # Value Master holds duplicates: the same description + abbreviation is one entry, with the most used id
+        merged = {}
+        for source in (existing, enriched):
+            rows = (source.order_by().values(*self.VALUE_FIELDS)
+                    .annotate(materials=Count('template__item_code', distinct=True)))
+            for value_id, description, abbreviation, materials in rows.values_list(*self.VALUE_FIELDS, 'materials'):
+                ids = merged.setdefault((description or '', abbreviation or ''), {})
+                ids[value_id] = ids.get(value_id, 0) + materials
+
+        data = [{
+            'id': min(ids, key=lambda value_id: (-ids[value_id], value_id)),
+            'item_value_description': description,
+            'item_value_abbreviation': abbreviation,
+            'material_count': sum(ids.values()),
+        } for (description, abbreviation), ids in merged.items()]
+        data.sort(key=lambda v: (v['item_value_description'].strip().upper() in PLACEHOLDER_VALUES,
+                                 -v['material_count'], v['item_value_description']))
         return Response(data)
 
 

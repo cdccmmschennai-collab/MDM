@@ -1154,7 +1154,7 @@ private mapValues(res: any): ValueModel[] {
 }
 
 /** valueList now caches values the user has searched/picked (lookups by id still work for them). */
-private rememberValues(values: ValueModel[]) {
+protected rememberValues(values: ValueModel[]) {
   const known = new Set(this.valueList.map(v => v.id));
   for (const v of values) {
     if (!known.has(v.id)) { this.valueList.push(v); known.add(v.id); }

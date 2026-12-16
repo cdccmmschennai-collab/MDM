@@ -1,6 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import AttributeVerifyAPIView, MpnConfirmAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
+from .views import AttributeValueCountsAPIView, AttributeVerifyAPIView, MpnConfirmAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
 from .edit_lock import MaterialEditLockAPIView
 from .views import ClassDropdownAPIView, ItemMasterAttachmentAPIView
 from .views import AttributeDuplicateReportExcelExport, AttributeDuplicateReportView, AttributeMaster1ViewSet, AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassificationMaster1ViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClassificationValue1ViewSet, ClearUploadFilesView, DataSourceMaster1ViewSet, DataSourceMasterViewSet, DisciplineMaster1ViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSource1ViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerDetails1ViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, ManufacturerReferenceDetails1ViewSet, MaterialGroup1ViewSet, MaterialGroupViewSet, ModifierMaster1ViewSet, ModifierMasterViewSet, NounMaster1ViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomMaster1ViewSet, UomViewSet , ValueAdditionReportExcelExport, ValueAdditionReportView,AttributeValuesUnitsViewSet, ValueMaster1ViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
@@ -52,6 +52,7 @@ urlpatterns = [
     path('cm-dropdown/', ClassificationMasterDropdownAPIView.as_view()),
     path('im-dropdown/', ItemMasterDropdownAPIView.as_view()),
     path('im-attribute-values/', ItemMasterAttributeValuesAPIView.as_view()),
+    path('attribute-value-counts/', AttributeValueCountsAPIView.as_view()),
     path('mpn-verify/', MpnVerifyAPIView.as_view()),
     path('mpn-verify/history/', MpnVerifyHistoryAPIView.as_view()),
     path('mpn-verify/confirm/', MpnConfirmAPIView.as_view()),

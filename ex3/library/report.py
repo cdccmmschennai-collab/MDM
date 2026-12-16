@@ -16,12 +16,16 @@ import threading
 import time
 from collections import defaultdict
 
+from django.contrib.auth import get_user_model
+from django.db import connection
 from django.db.models import F, Q
 from django.db.models.functions import Trim, Upper
 
 from .models import (
-    AttributeMaster, ClassificationMasterAttribute, ClassificationValue, ClassificationValueAttribute,
-    ItemMaster, ItemMasterAttribute, ItemSource, ValueMaster,
+    AttributeMaster, ClassificationMaster, ClassificationMasterAttribute, ClassificationValue,
+    ClassificationValueAttribute, DisciplineMaster, ItemMaster, ItemMasterAttribute,
+    ItemMasterManufacturerReference, ItemSource, ManufacturerDetails, ManufacturerReferenceDetails,
+    ModifierMaster, NounMaster, ValueMaster,
 )
 
 # Values that are placeholders, not real values (compared trimmed, case-insensitive)
@@ -31,29 +35,83 @@ EXCLUDED_ATTRIBUTE_PREFIX = 'ADDITIONAL INFORMATION'
 
 ENRICHED, EXISTING, NONE = 'Enriched', 'Existing', 'Not classified'
 
-# Building a report reads every attribute row (millions on large databases) and takes minutes,
-# while the screen asks for it again on every page change / tab switch. So each built report is
-# kept in memory for REPORT_CACHE_SECONDS; build_x(refresh=True) (the Refresh button) rebuilds it.
+# Building a report reads every attribute row (millions on large databases), while the screen asks for
+# it again on every page change / tab switch. So each built report is kept in memory:
+#   - for REPORT_CACHE_SECONDS it is returned as it is;
+#   - after that it is returned only if its tables have not changed since it was built;
+#   - build_x(refresh=True) (the Refresh button) always rebuilds it from the database.
 # One build at a time per report: concurrent requests wait for that build instead of starting more.
 REPORT_CACHE_SECONDS = 15 * 60
 
 
-def _cached_report(func):
-    lock = threading.Lock()
-    state = {'data': None, 'built_at': 0.0}
+def _data_version(models):
+    """
+    Changes whenever rows of these tables are added, updated or deleted: PostgreSQL's own change
+    counters (about 10 ms; the tables are not read). None = unknown, so nothing may be reused.
+    PostgreSQL can publish a change a few seconds late, hence Refresh never relies on this.
+    """
+    if connection.vendor != 'postgresql':
+        return None
+    tables = sorted({m._meta.db_table for m in models})
+    with connection.cursor() as cursor:
+        # filenode: TRUNCATE is not counted, but gives the table a new file;
+        # server start: the counters can restart from 0 after a crash
+        cursor.execute("""
+            SELECT relid, n_tup_ins, n_tup_upd, n_tup_del, pg_relation_filenode(relid), pg_postmaster_start_time()
+            FROM pg_stat_user_tables
+            WHERE relid = ANY(SELECT to_regclass(quote_ident(t)) FROM unnest(%s::text[]) t)
+              AND current_setting('track_counts') = 'on'
+            ORDER BY relid""", [tables])
+        version = cursor.fetchall()
+    return version if len(version) == len(tables) else None
 
-    @functools.wraps(func)
-    def wrapper(refresh=False):
-        requested_at = time.monotonic()
-        with lock:
-            fresh = state['data'] is not None and time.monotonic() - state['built_at'] < REPORT_CACHE_SECONDS
-            # a refresh that waited for another build started after it asked: use that build
-            if fresh and (not refresh or state['built_at'] >= requested_at):
+
+def _cached_report(*models):
+    """Keep the built report in memory (see REPORT_CACHE_SECONDS). models: every table it reads."""
+    def decorate(func):
+        lock = threading.Lock()
+        state = {'data': None, 'built_at': 0.0, 'version': None}
+
+        def reusable(refresh, requested_at):
+            if state['data'] is None:
+                return False
+            if refresh:
+                # a refresh that waited for another build started after it asked: use that build
+                return state['built_at'] >= requested_at
+            return (time.monotonic() - state['built_at'] < REPORT_CACHE_SECONDS
+                    or (state['version'] is not None and state['version'] == _data_version(models)))
+
+        @functools.wraps(func)
+        def wrapper(refresh=False):
+            requested_at = time.monotonic()
+            with lock:
+                if not reusable(refresh, requested_at):
+                    version = _data_version(models)  # before reading: a change during the build is noticed later
+                    state.update(data=func(refresh), built_at=time.monotonic(), version=version)
                 return state['data']
-            state['data'] = func()
-            state['built_at'] = time.monotonic()
-            return state['data']
-    return wrapper
+        return wrapper
+    return decorate
+
+
+def _shared_part(*models):
+    """
+    Keep the last result of a slow step that several reports need, for as long as its tables and its
+    arguments stay the same. These steps read only the client's original data, so saving enriched
+    materials does not repeat them. The result is shared: callers must not modify it.
+    """
+    def decorate(func):
+        lock = threading.Lock()
+        state = {'data': None, 'args': None, 'version': None}
+
+        @functools.wraps(func)
+        def wrapper(*args, refresh=False):
+            with lock:
+                version = _data_version(models)
+                if refresh or version is None or version != state['version'] or args != state['args']:
+                    state.update(data=func(*args), args=args, version=version)
+                return state['data']
+        return wrapper
+    return decorate
 
 
 def _placeholder_value_ids():
@@ -84,47 +142,99 @@ def _mandatory_config():
     return mand
 
 
-def _item_basis():
-    """{material_code: (basis, record_id, template_id)}: Enriched > Existing > not classified."""
-    basis = {}
-    for code, template_id in (ItemSource.objects.exclude(classification_template=None)
-                              .values_list('material_code', 'classification_template_id')):
-        basis[code] = (NONE, None, template_id)
+@_shared_part(ItemSource, ClassificationValue, DisciplineMaster)
+def _source_items():
+    """({material_code: basis} without the Enriched records, {material_code: discipline})."""
+    basis, discipline_of = {}, {}
+    for code, template_id, discipline in ItemSource.objects.values_list(
+            'material_code', 'classification_template_id', 'discipline__discipline'):
+        discipline_of[code] = discipline
+        if template_id is not None:
+            basis[code] = (NONE, None, template_id)
     for rec_id, code, template_id in (ClassificationValue.objects.order_by('id')
                                       .values_list('id', 'item_code_id', 'template_id')):
         basis[code] = (EXISTING, rec_id, template_id)
+    return basis, discipline_of
+
+
+def _item_basis(refresh=False):
+    """
+    ({material_code: (basis, record_id, template_id)}: Enriched > Existing > not classified,
+     {material_code: discipline}).
+    """
+    source_basis, discipline_of = _source_items(refresh=refresh)
+    basis = dict(source_basis)
     for rec_id, code, template_id in (ItemMaster.objects.order_by('id')
                                       .values_list('id', 'item_code_id', 'template_id')):
         basis[code] = (ENRICHED, rec_id, template_id)
-    return basis
+    return basis, discipline_of
 
 
-def _filled(model, attribute_ids, placeholders):
-    """{(record_id, attribute_id)} that have a real value. attribute_ids None = all attributes."""
-    qs = model.objects.filter(value__isnull=False)
-    if attribute_ids is not None:
-        qs = qs.filter(attribute_id__in=attribute_ids)
-    return {
-        (rec_id, attr_id)
-        for rec_id, attr_id, value_id in qs.values_list('template_id', 'attribute_id', 'value_id')
-                                           .iterator(chunk_size=20000)
-        if value_id not in placeholders
-    }
+NO_COUNTS = (0, 0, 0, 0)
 
 
-@_cached_report
-def build_incomplete_report():
+def _count_values(model, placeholders, excluded):
+    """
+    {record_id: (checked, filled, mandatory_checked, mandatory_filled)}, counted by PostgreSQL over the
+    attributes of the record's attribute matrix (Additional Information excluded). An attribute is
+    checked when it has a value and filled when it has a real one (not a placeholder).
+    """
+    record = model._meta.get_field('template').related_model
+    with connection.cursor() as cursor:
+        cursor.execute(f"""
+            SELECT a.template_id,
+                   COUNT(DISTINCT a.attribute_id),
+                   COUNT(DISTINCT a.attribute_id) FILTER (WHERE a.value_id <> ALL(%(placeholders)s::bigint[])),
+                   COUNT(DISTINCT a.attribute_id) FILTER (WHERE m.mandatory),
+                   COUNT(DISTINCT a.attribute_id) FILTER (WHERE m.mandatory
+                                                          AND a.value_id <> ALL(%(placeholders)s::bigint[]))
+            FROM {model._meta.db_table} a
+            JOIN {record._meta.db_table} r ON r.id = a.template_id
+            JOIN {ClassificationMaster._meta.db_table} c ON c.template_id = r.template_id
+            JOIN {ClassificationMasterAttribute._meta.db_table} m
+              ON m.template_id = c.id AND m.attribute_id = a.attribute_id
+            WHERE a.value_id IS NOT NULL AND a.attribute_id <> ALL(%(excluded)s::bigint[])
+            GROUP BY a.template_id""", {'placeholders': list(placeholders), 'excluded': list(excluded)})
+        return {row[0]: row[1:] for row in cursor.fetchall()}
+
+
+def _existing_record_templates():
+    """Changes when an Existing record is added, deleted or moved to another template (about 0.3 s)."""
+    with connection.cursor() as cursor:
+        cursor.execute(f"""
+            SELECT COUNT(*), SUM(hashtextextended(id || ':' || template_id, 0))
+            FROM {ClassificationValue._meta.db_table}""")
+        return cursor.fetchone()
+
+
+# ClassificationValue is not listed: completing a material changes its isCompleted flag, which has no
+# effect on the counts. What does (the records' templates) is passed as record_templates.
+@_shared_part(ClassificationValueAttribute, ClassificationMaster, ClassificationMasterAttribute)
+def _existing_counts(placeholders, excluded, record_templates):
+    return _count_values(ClassificationValueAttribute, placeholders, excluded)
+
+
+def _matrix_counts(placeholders, refresh=False):
+    """{basis: {record_id: counts}} of every record, see _count_values."""
+    excluded = _excluded_attribute_ids()
+    return {EXISTING: _existing_counts(placeholders, excluded, _existing_record_templates(), refresh=refresh),
+            ENRICHED: _count_values(ItemMasterAttribute, placeholders, excluded),
+            NONE: {}}
+
+
+# Tables the three attribute matrix reports read
+MATRIX_REPORT_TABLES = (
+    AttributeMaster, ClassificationMaster, ClassificationMasterAttribute, ClassificationValue,
+    ClassificationValueAttribute, DisciplineMaster, ItemMaster, ItemMasterAttribute, ItemSource, ValueMaster)
+
+
+@_cached_report(*MATRIX_REPORT_TABLES)
+def build_incomplete_report(refresh=False):
     """Incomplete items (sorted by material code) and the Discipline-wise summary."""
     mand = _mandatory_config()
     placeholders = _placeholder_value_ids()
-    basis = _item_basis()
-    attribute_ids = set().union(*mand.values()) if mand else set()
-    filled = {
-        EXISTING: _filled(ClassificationValueAttribute, attribute_ids, placeholders),
-        ENRICHED: _filled(ItemMasterAttribute, attribute_ids, placeholders),
-        NONE: set(),
-    }
-    discipline_of = dict(ItemSource.objects.values_list('material_code', 'discipline__discipline'))
+    basis, discipline_of = _item_basis(refresh)
+    counts = _matrix_counts(placeholders, refresh)
 
     items = []
     # per discipline over ALL items that have mandatory attributes (complete ones too):
@@ -135,7 +245,7 @@ def build_incomplete_report():
         required = mand.get(template_id)
         if not required:
             continue
-        missing = sum(1 for attr_id in required if (rec_id, attr_id) not in filled[kind])
+        missing = len(required) - counts[kind].get(rec_id, NO_COUNTS)[3]
         disc = discipline_of.get(code) or ''
         d = by_disc[disc]
         d['total_items'] += 1
@@ -273,24 +383,18 @@ def _matrix_config():
     return attrs_by_t, mand_by_t
 
 
-@_cached_report
-def build_class_completion():
+@_cached_report(*MATRIX_REPORT_TABLES, NounMaster, ModifierMaster)
+def build_class_completion(refresh=False):
     """
     Class Attribute Completion: per classification, all attributes of its Attribute Matrix
     (Classification Master attributes: mandatory and non-mandatory; Additional Information excluded)
     required vs filled vs remaining, over every item of that classification (same basis rules).
     """
-    from .models import ClassificationMaster
     placeholders = _placeholder_value_ids()
-    basis = _item_basis()
+    basis, discipline_of = _item_basis(refresh)
     attrs_by_t, mand_by_t = _matrix_config()
-    filled = {
-        EXISTING: _filled(ClassificationValueAttribute, None, placeholders),
-        ENRICHED: _filled(ItemMasterAttribute, None, placeholders),
-        NONE: set(),
-    }
+    counts = _matrix_counts(placeholders, refresh)
 
-    discipline_of = dict(ItemSource.objects.values_list('material_code', 'discipline__discipline'))
     per = defaultdict(lambda: {'items': 0, 'required': 0, 'filled': 0, 'complete_items': 0})
     # Discipline-wise, same shape as the Mandatory report summary (over ALL items, complete ones too)
     keys = ('total_items', 'items', 'required', 'completed', 'incomplete_fields')
@@ -300,7 +404,7 @@ def build_class_completion():
         required = attrs_by_t.get(template_id)
         if not required:
             continue
-        n_filled = sum(1 for a in required if (rec_id, a) in filled[kind])
+        n_filled = counts[kind].get(rec_id, NO_COUNTS)[1]
         remaining = len(required) - n_filled
         p = per[template_id]
         p['items'] += 1
@@ -351,18 +455,8 @@ def build_class_completion():
             'mandatory': mand_by_t, 'placeholders': placeholders}
 
 
-def _values(model):
-    """{record_id: {attribute_id: value_id}} for rows that have a value."""
-    out = defaultdict(dict)
-    for rec_id, attr_id, value_id in (model.objects.filter(value__isnull=False)
-                                      .values_list('template_id', 'attribute_id', 'value_id')
-                                      .iterator(chunk_size=20000)):
-        out[rec_id][attr_id] = value_id
-    return out
-
-
-@_cached_report
-def build_placeholder_report():
+@_cached_report(*MATRIX_REPORT_TABLES)
+def build_placeholder_report(refresh=False):
     """
     Placeholder Detection: per item, the values of its matrix attributes (mandatory and
     non-mandatory; Additional Information excluded) that are placeholders (PLACEHOLDER_VALUES).
@@ -370,35 +464,31 @@ def build_placeholder_report():
     Items with at least one placeholder are listed; items without values are counted only.
     """
     placeholders = _placeholder_value_ids()
-    basis = _item_basis()
+    basis, discipline_of = _item_basis(refresh)
     attrs_by_t, mand_by_t = _matrix_config()
-    values = {EXISTING: _values(ClassificationValueAttribute), ENRICHED: _values(ItemMasterAttribute)}
-    discipline_of = dict(ItemSource.objects.values_list('material_code', 'discipline__discipline'))
+    counts = _matrix_counts(placeholders, refresh)
 
     keys = ('total_items', 'items', 'checked', 'valid', 'placeholders', 'mandatory_placeholders')
     by_disc = defaultdict(lambda: dict.fromkeys(keys, 0))
     items = []
     for code, (kind, rec_id, template_id) in basis.items():
-        matrix = attrs_by_t.get(template_id)
-        if not matrix:
+        if not attrs_by_t.get(template_id):
             continue
-        rec_values = values[kind].get(rec_id, {}) if kind != NONE else {}
-        checked = [a for a in matrix if a in rec_values]
-        ph = [a for a in checked if rec_values[a] in placeholders]
-        mand_ph = sum(1 for a in ph if a in mand_by_t.get(template_id, ()))
+        checked, valid, mand_checked, mand_valid = counts[kind].get(rec_id, NO_COUNTS)
+        ph, mand_ph = checked - valid, mand_checked - mand_valid
         disc = discipline_of.get(code) or ''
         d = by_disc[disc]
         d['total_items'] += 1
-        d['checked'] += len(checked)
-        d['valid'] += len(checked) - len(ph)
-        d['placeholders'] += len(ph)
+        d['checked'] += checked
+        d['valid'] += valid
+        d['placeholders'] += ph
         d['mandatory_placeholders'] += mand_ph
         if ph:
             d['items'] += 1
             items.append({'material_code': code, 'basis': kind, 'record_id': rec_id,
                           'template_id': template_id, 'discipline': disc,
-                          'checked': len(checked), 'valid': len(checked) - len(ph),
-                          'placeholders': len(ph), 'mandatory_placeholders': mand_ph})
+                          'checked': checked, 'valid': valid,
+                          'placeholders': ph, 'mandatory_placeholders': mand_ph})
     items.sort(key=lambda i: i['material_code'])
     summary = [{'discipline': d, **v, 'clean_items': v['total_items'] - v['items']}
                for d, v in sorted(by_disc.items())]
@@ -407,8 +497,9 @@ def build_placeholder_report():
             'mandatory': mand_by_t, 'placeholders': placeholders}
 
 
-@_cached_report
-def build_source_gap_report():
+@_cached_report(AttributeMaster, ClassificationMaster, ClassificationMasterAttribute, ClassificationValue,
+                DisciplineMaster, ItemMaster, ItemMasterAttribute, ItemSource, ValueMaster)
+def build_source_gap_report(refresh=False):
     """
     Source Gap Report: enriched records (ItemMaster) whose attribute values have no supporting
     source reference. A reference = a Data Source selected (any Data Source Master entry: Document
@@ -419,7 +510,7 @@ def build_source_gap_report():
     placeholders = _placeholder_value_ids()
     excluded = _excluded_attribute_ids()
     mand = _mandatory_config()
-    discipline_of = dict(ItemSource.objects.values_list('material_code', 'discipline__discipline'))
+    discipline_of = _source_items(refresh=refresh)[1]
 
     per_rec = defaultdict(lambda: {'values': 0, 'with_source': 0})
     for rec_id, attr_id, value_id, ds_id, url in (ItemMasterAttribute.objects
@@ -459,8 +550,8 @@ def build_source_gap_report():
             'mandatory': mand, 'placeholders': placeholders}
 
 
-@_cached_report
-def build_exact_duplicate_report():
+@_cached_report(*MATRIX_REPORT_TABLES, ManufacturerDetails, ManufacturerReferenceDetails)
+def build_exact_duplicate_report(refresh=False):
     """
     Exact Duplicate: material codes that share the same Manufacturer + Part Number (Manufacturer
     Reference Details; part number compared normalized with models.normalize: case, spaces,
@@ -470,12 +561,10 @@ def build_exact_duplicate_report():
               belongs to several groups: it is listed once per group but counted once here.
     Read-only.
     """
-    from .models import ManufacturerReferenceDetails, normalize
+    from .models import normalize
     placeholders = _placeholder_value_ids()
     mand = _mandatory_config()
-    basis = _item_basis()
-    src = {r['material_code']: r for r in ItemSource.objects.values(
-        'material_code', 'classification_template_id', disc=F('discipline__discipline'))}
+    basis, discipline_of = _item_basis(refresh)
 
     # material codes per Manufacturer + normalized Part Number
     pairs = defaultdict(set)
@@ -504,7 +593,7 @@ def build_exact_duplicate_report():
             parent[find(code)] = find(members[0])
 
     def item_basis(code):
-        return basis.get(code, (NONE, None, src.get(code, {}).get('classification_template_id')))
+        return basis.get(code, (NONE, None, None))  # no record and no template
 
     # number of attribute values per record of the duplicate items
     excluded = _excluded_attribute_ids()
@@ -524,7 +613,7 @@ def build_exact_duplicate_report():
         mfr_name, pn = pair_label[key]
         for code in members:
             kind, rec_id, template_id = item_basis(code)
-            disc = src.get(code, {}).get('disc') or ''
+            disc = discipline_of.get(code) or ''
             disc_groups[disc].add(group_id)
             items.append({'material_code': code, 'basis': kind, 'record_id': rec_id,
                           'template_id': template_id, 'discipline': disc,
@@ -534,11 +623,11 @@ def build_exact_duplicate_report():
                           'attribute_values': value_count.get((kind, rec_id), 0)})
 
     total_by_disc = defaultdict(int)
-    for r in src.values():
-        total_by_disc[r['disc'] or ''] += 1
+    for disc in discipline_of.values():
+        total_by_disc[disc or ''] += 1
     in_dup, linked_sets = defaultdict(int), defaultdict(set)
     for code in dup_codes:
-        disc = src.get(code, {}).get('disc') or ''
+        disc = discipline_of.get(code) or ''
         in_dup[disc] += 1
         linked_sets[disc].add(find(code))
     summary = [{'discipline': d, 'total_items': total_by_disc[d], 'items': in_dup[d],
@@ -556,8 +645,33 @@ def build_exact_duplicate_report():
             'mandatory': mand, 'placeholders': placeholders}
 
 
-@_cached_report
-def build_attribute_duplicate_report():
+def _value_keys(model, excluded, ignored_values, same_values):
+    """
+    {record_id: key of its set of (attribute, value)}, made by PostgreSQL: records with equal keys have
+    exactly the same values. Records without any value to compare are absent.
+    ignored_values: value ids left out; same_values: ((value_id, value_id with the same text), ...).
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(f"""
+            SELECT a.template_id,
+                   md5(string_agg(DISTINCT a.attribute_id || ':' || COALESCE(s.same_id, a.value_id), ','))
+            FROM {model._meta.db_table} a
+            LEFT JOIN unnest(%(ids)s::bigint[], %(same_ids)s::bigint[]) AS s(id, same_id) ON s.id = a.value_id
+            WHERE a.value_id IS NOT NULL
+              AND a.attribute_id <> ALL(%(excluded)s::bigint[]) AND a.value_id <> ALL(%(ignored)s::bigint[])
+            GROUP BY a.template_id""", {
+                'ids': [v for v, _ in same_values], 'same_ids': [s for _, s in same_values],
+                'excluded': list(excluded), 'ignored': list(ignored_values)})
+        return dict(cursor.fetchall())
+
+
+@_shared_part(ClassificationValueAttribute)
+def _existing_value_keys(excluded, ignored_values, same_values):
+    return _value_keys(ClassificationValueAttribute, excluded, ignored_values, same_values)
+
+
+@_cached_report(*MATRIX_REPORT_TABLES)
+def build_attribute_duplicate_report(refresh=False):
     """
     Attribute Duplicate: material codes with exactly the same attribute values, compared across all
     material codes (manufacturer, part number, description and template are not considered).
@@ -568,44 +682,50 @@ def build_attribute_duplicate_report():
     placeholders = _placeholder_value_ids()
     excluded = _excluded_attribute_ids()
     mand = _mandatory_config()
-    basis = _item_basis()
-    disc_of = {code: disc or '' for code, disc in
-               ItemSource.objects.values_list('material_code', 'discipline__discipline')}
+    basis, discipline_of = _item_basis(refresh)
 
     # Value Master can hold the same text under several ids: map each id to the first id with that text
-    value_text, first_id, same_value = {}, {}, {}
+    value_text, first_id, same_value, ignored = {}, {}, {}, set()
     for value_id, text in (ValueMaster.objects.order_by('id').values_list('id', 'item_value_description')
                            .iterator(chunk_size=20000)):
         text = (text or '').strip()
         if text and value_id not in placeholders:
             same_value[value_id] = first_id.setdefault(text.upper(), value_id)
             value_text.setdefault(same_value[value_id], text)
+        else:
+            ignored.add(value_id)
+    same_values = tuple((v, s) for v, s in same_value.items() if v != s)
 
-    # {(attribute, value), ...} of each record
-    values = {EXISTING: defaultdict(set), ENRICHED: defaultdict(set)}
-    for kind, model in ((EXISTING, ClassificationValueAttribute), (ENRICHED, ItemMasterAttribute)):
-        for rec_id, attr_id, value_id in (model.objects.filter(value__isnull=False)
-                                          .exclude(attribute_id__in=excluded)
-                                          .values_list('template_id', 'attribute_id', 'value_id')
-                                          .iterator(chunk_size=20000)):
-            if value_id in same_value:
-                values[kind][rec_id].add((attr_id, same_value[value_id]))
-
+    keys = {EXISTING: _existing_value_keys(excluded, ignored, same_values, refresh=refresh),
+            ENRICHED: _value_keys(ItemMasterAttribute, excluded, ignored, same_values),
+            NONE: {}}
     by_values = defaultdict(list)
     for code, (kind, rec_id, _template_id) in basis.items():
-        vals = values[kind].get(rec_id) if kind != NONE else None
-        if vals:
-            by_values[tuple(sorted(vals))].append(code)
-    ordered = sorted((sorted(codes), vals) for vals, codes in by_values.items() if len(codes) > 1)
+        key = keys[kind].get(rec_id)
+        if key:
+            by_values[key].append(code)
+    ordered = sorted(sorted(codes) for codes in by_values.values() if len(codes) > 1)
+
+    # {(attribute, value), ...} of each group, read from its first material
+    values = {EXISTING: defaultdict(set), ENRICHED: defaultdict(set)}
+    for kind, model in ((EXISTING, ClassificationValueAttribute), (ENRICHED, ItemMasterAttribute)):
+        for ids in _chunks(basis[members[0]][1] for members in ordered if basis[members[0]][0] == kind):
+            for rec_id, attr_id, value_id in (model.objects.filter(template_id__in=ids, value__isnull=False)
+                                              .exclude(attribute_id__in=excluded)
+                                              .values_list('template_id', 'attribute_id', 'value_id')):
+                if value_id in same_value:
+                    values[kind][rec_id].add((attr_id, same_value[value_id]))
 
     attr_name = dict(AttributeMaster.objects.values_list('id', 'attribute_value'))
     items, disc_groups, in_dup = [], defaultdict(set), defaultdict(int)
-    for n, (members, vals) in enumerate(ordered, start=1):
+    for n, members in enumerate(ordered, start=1):
         group_id = f'ATT-{n:05d}'
+        kind, rec_id, _template_id = basis[members[0]]
+        vals = values[kind][rec_id]
         text = '; '.join(sorted(f'{attr_name.get(attr_id, "")}: {value_text[value_id]}' for attr_id, value_id in vals))
         for code in members:
             kind, rec_id, template_id = basis[code]
-            disc = disc_of.get(code, '')
+            disc = discipline_of.get(code) or ''
             disc_groups[disc].add(group_id)
             in_dup[disc] += 1
             items.append({'material_code': code, 'basis': kind, 'record_id': rec_id,
@@ -614,16 +734,16 @@ def build_attribute_duplicate_report():
                           'attribute_values': len(vals), 'attribute_text': text})
 
     total_by_disc = defaultdict(int)
-    for disc in disc_of.values():
-        total_by_disc[disc] += 1
+    for disc in discipline_of.values():
+        total_by_disc[disc or ''] += 1
     summary = [{'discipline': d, 'total_items': total_by_disc[d], 'items': in_dup[d],
                 'unique_items': total_by_disc[d] - in_dup[d], 'groups': len(disc_groups[d]),
                 'redundant_items': in_dup[d] - len(disc_groups[d])}
                for d in sorted(total_by_disc)]
     summary_total = {'discipline': 'Total',
-                     'total_items': len(disc_of),
+                     'total_items': len(discipline_of),
                      'items': len(items),
-                     'unique_items': len(disc_of) - len(items),
+                     'unique_items': len(discipline_of) - len(items),
                      'groups': len(ordered),  # distinct groups (a group can span disciplines)
                      'redundant_items': len(items) - len(ordered)}
     return {'summary': summary, 'summary_total': summary_total, 'items': items,
@@ -686,8 +806,10 @@ def _manufacturer_refs(model, codes):
     return {code: ('; '.join(m for m, _ in r), '; '.join(p for _, p in r)) for code, r in refs.items()}
 
 
-@_cached_report
-def build_value_addition_report():
+@_cached_report(AttributeMaster, ClassificationValue, ClassificationValueAttribute, DisciplineMaster, ItemMaster,
+                ItemMasterAttribute, ItemMasterManufacturerReference, ItemSource, ManufacturerDetails,
+                ManufacturerReferenceDetails, ValueMaster, get_user_model())
+def build_value_addition_report(refresh=False):
     """
     Value Edition: what users enriched compared with the client's original data.
       original: the client's Existing record (ClassificationValue);
@@ -697,8 +819,6 @@ def build_value_addition_report():
     Enriched By / Enrichment Date: last save of the item's Enriched record (attribute rows are
     recreated on every save and keep no user of their own). Read-only.
     """
-    from django.contrib.auth import get_user_model
-    from .models import ItemMasterManufacturerReference, ManufacturerReferenceDetails
     placeholders = _placeholder_value_ids()
 
     latest_of = {}      # {material_code: its latest ItemMaster}

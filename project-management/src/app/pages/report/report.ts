@@ -516,7 +516,7 @@ export class Report {
     const summary: any[] = state.summary || [];
 
     this.disciplineOptions = summary.map(s => ({ label: s.discipline || '-', value: s.discipline }));
-    const notLoaded = meta.value === 'value-addition' && !summary.length;   // keep the filter while it loads
+    const notLoaded = !summary.length;   // tabs load when first opened: keep the filter while one loads
     if (!notLoaded && this.selectedDiscipline !== null && !summary.some(s => s.discipline === this.selectedDiscipline)) {
       this.selectedDiscipline = null;   // discipline not present in this report
     }

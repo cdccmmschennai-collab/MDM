@@ -782,6 +782,47 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
     this.resetValidation();
   }
 
+  // ---------- Value dropdown: values already stored for this attribute in the selected class ----------
+
+  /** Last list loaded from the server, and the class + attribute it belongs to. */
+  private storedValues: { key: string; values: ValueModel[] } | null = null;
+  private storedValuesSeq = 0;
+
+  /**
+   * Replaces the Value Master search of the base page: only values that Material Numbers of the selected class
+   * already have for this attribute, with their count. Opening the dropdown loads the list again, so the counts
+   * are current; typing filters the loaded list (description or abbreviation).
+   */
+  override searchValues(event: any, row: any): void {
+    const query = (event.query || '').trim().toLowerCase();
+    const templateId = this.formData.template_id;
+    const key = `${templateId}|${this.attrId(row)}`;
+    const seq = ++this.storedValuesSeq;   // an older answer (other attribute / material) is ignored
+    const show = (values: ValueModel[]) => {
+      row.filteredValues = !query ? [...values] : values.filter(v =>
+        (v.item_value_description || '').toLowerCase().includes(query) ||
+        (v.item_value_abbreviation || '').toLowerCase().includes(query));
+    };
+
+    if (!templateId) { show([]); return; }
+    if (query && this.storedValues?.key === key) { show(this.storedValues.values); return; }
+
+    const params = new HttpParams().set('template_id', templateId).set('attribute_id', this.attrId(row));
+    this.apiService.findSingle<ValueModel[]>('attribute-value-counts', params).subscribe({
+      next: values => {
+        if (seq !== this.storedValuesSeq) return;
+        this.storedValues = { key, values };
+        this.rememberValues(values);
+        show(values);
+      },
+      error: err => {
+        if (seq !== this.storedValuesSeq) return;
+        show([]);
+        this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Value Search Failed');
+      },
+    });
+  }
+
   /** Same as the base pick; a value the user picks is theirs, so the "AI" tag goes. */
   override onValueSelect(event: any, row: any, index: number) {
     super.onValueSelect(event, row, index);

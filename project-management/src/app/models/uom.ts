@@ -44,6 +44,7 @@ interface ValueModel {
   id?: number;
   item_value_description: string;  
   item_value_abbreviation: string;  
+  material_count?: number;   // Material Numbers with this value (attribute-value-counts only)
 }
 
 interface ManufacturerReferenceDetailsModel {
