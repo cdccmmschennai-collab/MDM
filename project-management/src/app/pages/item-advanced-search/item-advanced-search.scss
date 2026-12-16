@@ -1,3 +1,4 @@
+@use '../../shared/search-page';
 
 /* Search results table: columns size themselves to their content */
 .auto-width-table {
@@ -13,24 +14,5 @@
         word-break: break-word;
         min-width: 300px;
         max-width: 600px;
-    }
-}
-
-/* Existing / Enriched data mode toggle */
-.data-mode-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-bottom: 8px;
-
-    span {
-        font-size: 0.9rem;
-        color: #6c757d;
-
-        &.active {
-            font-weight: 600;
-            color: inherit;
-        }
     }
 }

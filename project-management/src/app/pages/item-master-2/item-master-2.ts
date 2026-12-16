@@ -1,4 +1,4 @@
-import { Component, DoCheck, ElementRef, HostListener, NgZone, OnDestroy, inject } from '@angular/core';
+import { AfterViewInit, Component, DoCheck, ElementRef, HostListener, NgZone, OnDestroy, inject } from '@angular/core';
 import { Location } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { HttpParams } from '@angular/common/http';
@@ -134,7 +134,7 @@ interface MpnResult {
   styleUrl: './item-master-2.scss',
   providers: [EditLock],   // one per open copy of this page
 })
-export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
+export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, OnDestroy {
   /** Same placeholder list as the backend reports (library/report.py PLACEHOLDER_VALUES). */
   private static readonly PLACEHOLDERS = new Set(['---', 'NA', 'N/A', 'TBD', '.', '0', 'NIL', 'UNKNOWN']);
   readonly TEXT_LIMIT = 4000;
@@ -151,12 +151,8 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   ];
   /** active right-side tab: a text section */
   rightTab: TextKey = 'po_text';
-  /** Attributes table: Comfortable / Compact toggle */
-  readonly attrDensities: { key: AttrDensity; label: string }[] = [
-    { key: 'comfortable', label: 'Comfortable' },
-    { key: 'compact', label: 'Compact' },
-  ];
-  attrDensity: AttrDensity = 'comfortable';
+  /** Attributes table: Compact by default, button for Comfortable (same as Client Source Data) */
+  attrDensity: AttrDensity = 'compact';
 
   // ---------- Compact: all attributes on one screen ----------
 
@@ -167,6 +163,11 @@ export class ItemMaster2 extends ItemMaster implements DoCheck, OnDestroy {
   private fitObserver: ResizeObserver | null = null;
   /** sizes set by fitCompact(), removed again for Comfortable */
   private fitVars: string[] = [];
+
+  /** Start the fit-to-screen of the default Compact mode once the table is on the page. */
+  ngAfterViewInit(): void {
+    this.setAttrDensity(this.attrDensity);
+  }
 
   setAttrDensity(key: AttrDensity): void {
     this.attrDensity = key;

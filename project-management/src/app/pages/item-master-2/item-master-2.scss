@@ -267,32 +267,6 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 
 .im2-attributes .im2-fill-wrap { margin-left: auto; }   // title left; count and toggle right
 
-.im2-density {
-  display: inline-flex;
-  flex: none;
-  padding: 2px;
-  border-radius: 7px;
-  background: $grey-soft;
-
-  button {
-    height: 24px;
-    padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: none;
-    color: $text;
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.15s, color 0.15s;
-
-    &:hover { color: $navy; }
-    &:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
-    &.active { background: $card; border-color: $orange; color: $orange; box-shadow: $shadow; }   // app orange on white
-  }
-}
-
 .im2-pad { margin: 4px 0; }
 
 .im2-error {

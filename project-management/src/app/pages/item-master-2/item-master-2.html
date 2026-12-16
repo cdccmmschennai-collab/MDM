@@ -101,12 +101,14 @@
           <span class="im2-fill-label">Required</span>
           <span class="im2-muted im2-fill-count">{{ mandatoryFilled }} of {{ mandatoryTotal }} filled</span>
         </span>
-        <!-- row density of the table below: density-* class on the card (stylesheet variables). Compact also hides
+        <!-- row density of the table below, same Compact / Comfortable button as on Client Source Data: shows the current
+             mode, click to switch. density-* class on the card (stylesheet variables); Compact also hides
              Enrich Status and shrinks the rows so that all attributes fit on one screen (fitCompact) -->
-        <div class="im2-density" role="group" aria-label="Table density">
-          <button type="button" *ngFor="let d of attrDensities" [class.active]="attrDensity === d.key"
-            [attr.aria-pressed]="attrDensity === d.key" (click)="setAttrDensity(d.key)">{{ d.label }}</button>
-        </div>
+        <p-button styleClass="m1-density-btn" [label]="attrDensity === 'compact' ? 'Compact' : 'Comfortable'"
+          [icon]="attrDensity === 'compact' ? 'pi pi-bars' : 'pi pi-align-justify'" size="small" [text]="true"
+          severity="secondary" title="Switch row spacing"
+          (onClick)="setAttrDensity(attrDensity === 'compact' ? 'comfortable' : 'compact')">
+        </p-button>
       </div>
 
       <p-table #enrichedAttributeTable [value]="enrished_attributeForm" dataKey="sequence_number"

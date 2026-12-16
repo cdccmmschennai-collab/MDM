@@ -1,6 +1,5 @@
 import { Component, ViewChild } from '@angular/core';
 import { FormArray, FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { saveAs } from 'file-saver';
 import { SharedModule } from '../../shared/shared-module';
 import { ApiService } from '../../services/apiservice';
@@ -12,7 +11,7 @@ import { ApiService } from '../../services/apiservice';
  */
 @Component({
   selector: 'app-long-text-search',
-  imports: [SharedModule, ReactiveFormsModule, ToggleSwitchModule],
+  imports: [SharedModule, ReactiveFormsModule],
   templateUrl: './long-text-search.html',
   styleUrl: '../advanced-search/advanced-search.scss',
 })
@@ -28,6 +27,8 @@ export class LongTextSearch {
   searched = false;
   // Data mode toggle: false = Existing (source data, the default), true = Enriched (Item Master)
   isEnriched = false;
+  /** UI only. Row spacing of the results table: compact (one line per row) by default, button for comfortable (full text). */
+  compactTable = true;
   @ViewChild('dt') table: any;
 
   columns = [

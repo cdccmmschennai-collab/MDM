@@ -3,7 +3,7 @@
 
 $navy: #0b2545;
 $blue: #1e6fd9;
-$green: #1f9d55;
+$orange: #f57c00; // app orange accent (same as the side menu, Search and Master 1 pages)
 $red: #c0392b;
 $text: #3d4b5c;
 $muted: #7a8899;
@@ -52,14 +52,16 @@ $bg: #f4f7fb;
 
 /* ---------- Buttons ---------- */
 :host ::ng-deep {
-    .btn-dash-success, .btn-dash-outline {
+    .btn-dash-orange, .btn-dash-outline {
         border-radius: 8px;
         font-weight: 600;
         padding: .5rem 1rem;
         white-space: nowrap;
     }
-    .btn-dash-success { background: $green; border-color: $green; color: #fff; }
-    .btn-dash-success:not(:disabled):hover { background: #1a8548; border-color: #1a8548; }
+    // Download Excel: solid orange, white text (same as on the Search pages)
+    .btn-dash-orange { background: $orange; border: 1px solid $orange; border-radius: 6px; color: #fff; font-weight: 500; }
+    .btn-dash-orange:not(:disabled):hover { background: #e06f00; border-color: #e06f00; color: #fff; }
+    .btn-dash-orange:focus-visible { outline: 2px solid $orange; outline-offset: 2px; box-shadow: none; }
     .btn-dash-outline { background: #fff; border: 1px solid #cfd8e3; color: $navy; }
     .btn-dash-outline:not(:disabled):hover { background: #eef3fa; border-color: $blue; color: $blue; }
 }

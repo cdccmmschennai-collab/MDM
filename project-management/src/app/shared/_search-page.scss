@@ -1,0 +1,96 @@
+/* Shared look of the search screens (Search (MFR & Long Text), Classification Value Search, Long Text Search).
+   Look only: no handlers or permissions here.
+   The small buttons (data mode, Compact / Comfortable, Download Excel) use the global .m1-density-btn
+   (styles.scss), the same button as on Client Source Data and the other Master 1 pages. */
+$search-orange: #f57c00; // app orange accent (same as the side menu and the Master 1 pages)
+$search-orange-hover: #e06f00;
+$search-orange-soft: #fff3e6;
+
+/* Add Condition / Reset / Search / Delete: white background, orange border and text */
+.p-button.search-btn-outline {
+    height: 32px; // same height as the fields of a condition row
+    background: #fff;
+    border: 1px solid $search-orange;
+    color: $search-orange;
+
+    &:not(:disabled):hover,
+    &:not(:disabled):active {
+        background: $search-orange-soft;
+        border-color: $search-orange-hover;
+        color: $search-orange-hover;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $search-orange;
+        outline-offset: 2px;
+        box-shadow: none;
+    }
+
+    // icon only (Delete): square
+    &.search-btn-icon {
+        width: 32px;
+        padding: 0;
+    }
+}
+
+/* Small buttons: one common height */
+.p-button.m1-density-btn {
+    height: 28px;
+    white-space: nowrap;
+}
+
+/* Download Excel: same size as the other small buttons, solid orange with white text */
+.p-button.m1-density-btn.search-btn-solid {
+    background: $search-orange;
+    color: #fff;
+
+    &:not(:disabled):hover,
+    &:not(:disabled):active {
+        background: $search-orange-hover;
+        border-color: $search-orange-hover;
+        color: #fff;
+    }
+}
+
+/* Existing / Enriched data mode button, top right of the search card */
+.data-mode-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-bottom: 8px;
+
+    span {
+        color: #6c757d;
+    }
+}
+
+/* Search results card: page number buttons as high as the small buttons */
+.search-results {
+    --p-paginator-nav-button-width: 28px;
+    --p-paginator-nav-button-height: 28px;
+    --p-paginator-gap: 4px;
+}
+
+/* Total Records, Compact / Comfortable and Download Excel above the results table */
+.search-results-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-bottom: 8px;
+
+    > .fw-semibold {
+        margin-right: 4px;
+    }
+}
+
+/* Compact: one line per row. PO Text takes the width left by the other columns and is cut with "…" (full text on hover) */
+.search-results-compact .auto-width-table td.wrap-col {
+    width: 100%;
+    max-width: 0; // lets the cell shrink to the free width; the 300px min-width still applies
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

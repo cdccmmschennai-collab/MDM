@@ -11,13 +11,12 @@ import { value } from '@primeuix/themes/aura/knob';
 import { HttpParams } from '@angular/common/http';
 import { FormBuilder, FormGroup, FormArray, FormControl, ReactiveFormsModule, NgForm } from '@angular/forms';
 import { Table } from 'primeng/table';
-import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { saveAs } from 'file-saver';
 
 
 @Component({
   selector: 'app-item-advanced-search',
-  imports: [SharedModule, ReactiveFormsModule, ToggleSwitchModule],
+  imports: [SharedModule, ReactiveFormsModule],
   templateUrl: './item-advanced-search.html',
   styleUrl: './item-advanced-search.scss',
 })
@@ -27,6 +26,8 @@ export class ItemAdvancedSearch extends BaseCrudComponent<TemplateMasterModel> {
   conditionColumns: any[] = [];
   // Data mode toggle: false = Existing (source data, the default), true = Enriched (Item Master)
   isEnriched = false;
+  /** UI only. Row spacing of the results table: compact (one line per row) by default, button for comfortable (full text). */
+  compactTable = true;
   conditionOperators = [
     { label: '=', value: '=' },
     // { label: '>=', value: '>=' },

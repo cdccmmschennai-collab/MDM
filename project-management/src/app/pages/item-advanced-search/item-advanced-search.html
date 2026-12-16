@@ -14,13 +14,16 @@
     <div page-content>
         <div class="container py-2">
             <p-card>
-                <!-- Existing / Enriched data mode toggle (OFF = Existing, ON = Enriched).
+                <!-- Existing / Enriched data mode button (shows the current mode, click to switch).
                      Kept outside the form and always visible so the mode can be chosen before searching. -->
                 <div class="data-mode-toggle">
-                    <span [class.active]="!isEnriched">Existing</span>
-                    <p-toggleswitch [(ngModel)]="isEnriched" [ngModelOptions]="{standalone: true}"
-                        (onChange)="onModeChange()" />
-                    <span [class.active]="isEnriched">Enriched</span>
+                    <span>Data Mode:</span>
+                    <button pButton type="button" class="m1-density-btn" size="small" [text]="true"
+                        [label]="isEnriched ? 'Enriched' : 'Existing'"
+                        [icon]="isEnriched ? 'pi pi-sparkles' : 'pi pi-database'"
+                        [title]="isEnriched ? 'Showing Enriched data: click for Existing' : 'Showing Existing data: click for Enriched'"
+                        (click)="isEnriched = !isEnriched; onModeChange()">
+                    </button>
                 </div>
 
                 <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
@@ -158,8 +161,8 @@
                                 </div>
 
                                 <!-- Delete -->
-                                <div class="col-md-2 text-center">
-                                    <button pButton type="button" icon="pi pi-trash" class="p-button-danger"
+                                <div class="col-md-2">
+                                    <button pButton type="button" icon="pi pi-trash" class="search-btn-outline search-btn-icon"
                                         (click)="removeCondition(i)">
                                     </button>
                                 </div>
@@ -171,14 +174,14 @@
                         <!-- Buttons -->
                         <div class="mt-3 d-flex gap-2">
                             <button pButton type="button" label="Add Condition" icon="pi pi-plus"
-                                class="btn btn-dark" (click)="addCondition()">
+                                class="btn search-btn-outline" (click)="addCondition()">
                             </button>
 
-                            <button pButton type="button" label="Reset" icon="pi pi-times" class="btn btn-dark"
+                            <button pButton type="button" label="Reset" icon="pi pi-times" class="btn search-btn-outline"
                                 (click)="resetSearchForm()">
                             </button>
 
-                            <button pButton type="button" label="Search" icon="pi pi-search" class="btn btn-success"
+                            <button pButton type="button" label="Search" icon="pi pi-search" class="btn search-btn-outline"
                                 (click)="onSearch()">
                             </button>
                         </div>
@@ -188,22 +191,27 @@
    
 
 <!-- Search Results Table -->
-<div class="container py-2 mt-4" *ngIf="searchResults.length > 0 || searchLoading || hasSearched">
+<div class="container py-2 mt-4 search-results" [class.search-results-compact]="compactTable" *ngIf="searchResults.length > 0 || searchLoading || hasSearched">
     <p-card>
 
-        <div class="d-flex justify-content-end align-items-center mb-2" *ngIf="searchTotalRecords > 0 && lastSearchPayload">
-            <span class="me-3 fw-semibold">
+        <div class="search-results-bar" *ngIf="searchTotalRecords > 0 && lastSearchPayload">
+            <span class="fw-semibold">
                 Total Records: {{ searchTotalRecords | number }}
             </span>
+            <button pButton type="button" class="m1-density-btn" size="small" [text]="true"
+                [label]="compactTable ? 'Compact' : 'Comfortable'"
+                [icon]="compactTable ? 'pi pi-bars' : 'pi pi-align-justify'" title="Switch row spacing"
+                (click)="compactTable = !compactTable">
+            </button>
             <button appCan="export" pButton type="button" label="Download Excel" icon="pi pi-file-excel"
-                class="btn btn-success" (click)="downloadExcel()">
+                class="m1-density-btn search-btn-solid" size="small" [text]="true" (click)="downloadExcel()">
             </button>
         </div>
 
         <p-table
             #searchResultsTable
             [value]="searchResults"
-            [paginator]="true"
+            [paginator]="true" [size]="compactTable ? 'small' : undefined" [scrollHeight]="compactTable ? undefined : '60vh'"
             [rows]="searchPageSize"
             [totalRecords]="searchTotalRecords"
             [loading]="searchLoading"
@@ -246,7 +254,7 @@
                     <td>{{ item.company_code }}</td>
                      <td>{{ item.uom_description }}</td>
                     <td>{{ item.material_group_description }}</td>
-                    <td class="wrap-col">{{ item.po_text }}</td>
+                    <td class="wrap-col" [title]="item.po_text ?? ''">{{ item.po_text }}</td>
                     <!--  <td>{{ item.noun_details?.noun_name }}</td>
                     <td>{{ item.modifier1_details?.modifier_name }}</td>
                     <td>{{ item.modifier2_details?.modifier_name }}</td>

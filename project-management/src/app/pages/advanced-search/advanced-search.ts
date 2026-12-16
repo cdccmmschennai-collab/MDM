@@ -9,13 +9,12 @@ import { BaseCrudComponent } from '../../shared/base-crud.component';
 import { ErrorHandlerService } from '../../services/error-handler.service';
 import { FormBuilder, FormGroup, FormArray } from '@angular/forms';
 import { ReactiveFormsModule } from '@angular/forms';
-import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { saveAs } from 'file-saver';
 
 
 @Component({
   selector: 'app-advanced-search',
-  imports: [SharedModule, ReactiveFormsModule, ToggleSwitchModule],
+  imports: [SharedModule, ReactiveFormsModule],
   templateUrl: './advanced-search.html',
   styleUrl: './advanced-search.scss',
 })
@@ -36,6 +35,8 @@ export class AdvancedSearch {
   // Data mode toggle: true = Enriched, false = Existing.
   // Default per table matches the data each table showed before the toggle existed.
   isEnriched = false;
+  /** UI only. Row spacing of the results table: compact (one line per row) by default, button for comfortable (full text). */
+  compactTable = true;
   
 
   tables = [
