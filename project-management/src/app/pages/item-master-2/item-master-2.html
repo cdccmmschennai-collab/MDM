@@ -138,15 +138,20 @@
             <td data-edit [pEditableColumn]="row.value" [pEditableColumnField]="row.value_id" [pEditableColumnRowIndex]="row.id">
               <p-cellEditor>
                 <ng-template pTemplate="input">
-                  <p-autoComplete [(ngModel)]="row.valueText" [suggestions]="row.filteredValues"
+                  <p-autoComplete #valueAc [(ngModel)]="row.valueText" [suggestions]="row.filteredValues"
                     (completeMethod)="searchValues($event, row)" field="item_value_description" [dropdown]="true"
                     [ngModelOptions]="{standalone: true}" [minLength]="2" [forceSelection]="true"
                     [virtualScroll]="true" [virtualScrollItemSize]="32" (onSelect)="onValueSelect($event, row, i)"
-                    appendTo="body" emptyMessage="No existing values for this attribute">
-                    <!-- values already stored for this attribute in the selected class + number of Material Numbers -->
+                    [lazy]="true" (onLazyLoad)="loadMoreValues($event, row)" (onClear)="onValueCleared(valueAc)"
+                    appendTo="body" [panelStyle]="{ 'min-width': '320px' }"
+                    [emptyMessage]="row._valueQuery ? 'No matching values in Value Master' : 'No existing values for this attribute'">
+                    <!-- value (left) + number of Material Numbers of the selected class with it for this attribute (right).
+                         Opened: the values stored for this attribute; typing searches the complete Value Master -->
                     <ng-template let-item pTemplate="item">
-                      <div>{{ item.item_value_abbreviation }} <small class="im2-muted">({{ item.item_value_description }})</small>
-                        <span class="im2-value-count" title="Material Numbers with this value">— {{ item.material_count | number }}</span></div>
+                      <div class="im2-value-option">
+                        <span class="im2-value-name" [title]="item.item_value_description">{{ item.item_value_description }}</span>
+                        <span class="im2-value-count" title="Material Numbers with this value">{{ item.material_count | number }}</span>
+                      </div>
                     </ng-template>
                   </p-autoComplete>
                 </ng-template>

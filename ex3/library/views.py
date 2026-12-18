@@ -249,6 +249,14 @@ class ValueMasterViewSet(UserTrackingModelViewSet):
         return super().paginate_queryset(queryset)
 
 
+class AttributeValueSearchViewSet(ValueMasterViewSet):
+    """Material Enrichment Update, attribute Value dropdown: search of the complete Value Master (same server paging,
+    search and ranking), read-only and under that screen's own permission, so its users do not need access to the
+    Value Master screen."""
+    page_route = 'item-master-2'
+    http_method_names = ['get', 'head', 'options']
+
+
 class ValueMaster1ViewSet(ValueMasterViewSet):
     """Master 1 > Value Master 1: the same value records (same server paging and search), under that screen's own
     permissions, plus a read-only Status: "Used" when any Classification Value record has the value, else "Not Used".
@@ -2253,8 +2261,8 @@ class ReportView(APIView):
     required_action = 'view'
 
     def get(self, request):
-        from .report import build_incomplete_report, report_rows
-        report = build_incomplete_report(refresh=request.GET.get('refresh') == '1')
+        from .report import build_incomplete_report, get_report, report_rows
+        report, generated_at, can_refresh = get_report(build_incomplete_report, request.user, request.GET.get('refresh') == '1')
         try:
             page = max(int(request.GET.get('page', 1)), 1)
             size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
@@ -2266,6 +2274,8 @@ class ReportView(APIView):
             'total': report['total'],
             'count': len(report['items']),
             'results': report_rows(chunk, report['mandatory'], report['placeholders']),
+            'generated_at': generated_at,
+            'can_refresh': can_refresh,
         })
 
 
@@ -2278,8 +2288,8 @@ class ReportExcelExport(APIView):
     def get(self, request):
         import tempfile
         import xlsxwriter  # constant_memory mode: fast and low-memory for ~500k+ rows
-        from .report import build_incomplete_report, report_rows
-        report = build_incomplete_report()
+        from .report import build_incomplete_report, get_report, report_rows
+        report = get_report(build_incomplete_report, request.user)[0]   # what this user's screen shows
 
         fd, path = tempfile.mkstemp(suffix='.xlsx')
         os.close(fd)
@@ -2336,8 +2346,8 @@ class ClassCompletionView(APIView):
     required_action = 'view'
 
     def get(self, request):
-        from .report import build_class_completion, report_rows
-        data = build_class_completion(refresh=request.GET.get('refresh') == '1')
+        from .report import build_class_completion, get_report, report_rows
+        data, generated_at, can_refresh = get_report(build_class_completion, request.user, request.GET.get('refresh') == '1')
         try:
             page = max(int(request.GET.get('page', 1)), 1)
             size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
@@ -2351,6 +2361,8 @@ class ClassCompletionView(APIView):
             'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='all'),
             'classifications': data['classifications'],
             'classifications_total': data['classifications_total'],
+            'generated_at': generated_at,
+            'can_refresh': can_refresh,
         })
 
 
@@ -2363,8 +2375,8 @@ class ClassCompletionExcelExport(APIView):
     def get(self, request):
         import tempfile
         import xlsxwriter
-        from .report import build_class_completion, report_rows
-        data = build_class_completion()
+        from .report import build_class_completion, get_report, report_rows
+        data = get_report(build_class_completion, request.user)[0]   # what this user's screen shows
 
         fd, path = tempfile.mkstemp(suffix='.xlsx')
         os.close(fd)
@@ -2430,8 +2442,8 @@ class PlaceholderReportView(APIView):
     required_action = 'view'
 
     def get(self, request):
-        from .report import build_placeholder_report, report_rows
-        data = build_placeholder_report(refresh=request.GET.get('refresh') == '1')
+        from .report import build_placeholder_report, get_report, report_rows
+        data, generated_at, can_refresh = get_report(build_placeholder_report, request.user, request.GET.get('refresh') == '1')
         try:
             page = max(int(request.GET.get('page', 1)), 1)
             size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
@@ -2443,6 +2455,8 @@ class PlaceholderReportView(APIView):
             'total': data['summary_total'],
             'count': len(data['items']),
             'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='placeholder'),
+            'generated_at': generated_at,
+            'can_refresh': can_refresh,
         })
 
 
@@ -2455,8 +2469,8 @@ class PlaceholderReportExcelExport(APIView):
     def get(self, request):
         import tempfile
         import xlsxwriter
-        from .report import build_placeholder_report, report_rows
-        data = build_placeholder_report()
+        from .report import build_placeholder_report, get_report, report_rows
+        data = get_report(build_placeholder_report, request.user)[0]   # what this user's screen shows
 
         fd, path = tempfile.mkstemp(suffix='.xlsx')
         os.close(fd)
@@ -2510,8 +2524,8 @@ class SourceGapReportView(APIView):
     required_action = 'view'
 
     def get(self, request):
-        from .report import build_source_gap_report, report_rows
-        data = build_source_gap_report(refresh=request.GET.get('refresh') == '1')
+        from .report import build_source_gap_report, get_report, report_rows
+        data, generated_at, can_refresh = get_report(build_source_gap_report, request.user, request.GET.get('refresh') == '1')
         try:
             page = max(int(request.GET.get('page', 1)), 1)
             size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
@@ -2523,6 +2537,8 @@ class SourceGapReportView(APIView):
             'total': data['summary_total'],
             'count': len(data['items']),
             'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='source'),
+            'generated_at': generated_at,
+            'can_refresh': can_refresh,
         })
 
 
@@ -2535,8 +2551,8 @@ class SourceGapReportExcelExport(APIView):
     def get(self, request):
         import tempfile
         import xlsxwriter
-        from .report import build_source_gap_report, report_rows
-        data = build_source_gap_report()
+        from .report import build_source_gap_report, get_report, report_rows
+        data = get_report(build_source_gap_report, request.user)[0]   # what this user's screen shows
 
         fd, path = tempfile.mkstemp(suffix='.xlsx')
         os.close(fd)
@@ -2586,8 +2602,8 @@ class ExactDuplicateReportView(APIView):
     required_action = 'view'
 
     def get(self, request):
-        from .report import build_exact_duplicate_report, report_rows
-        data = build_exact_duplicate_report(refresh=request.GET.get('refresh') == '1')
+        from .report import build_exact_duplicate_report, get_report, report_rows
+        data, generated_at, can_refresh = get_report(build_exact_duplicate_report, request.user, request.GET.get('refresh') == '1')
         try:
             page = max(int(request.GET.get('page', 1)), 1)
             size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
@@ -2599,6 +2615,8 @@ class ExactDuplicateReportView(APIView):
             'total': data['summary_total'],
             'count': len(data['items']),
             'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='duplicate'),
+            'generated_at': generated_at,
+            'can_refresh': can_refresh,
         })
 
 
@@ -2611,8 +2629,8 @@ class ExactDuplicateReportExcelExport(APIView):
     def get(self, request):
         import tempfile
         import xlsxwriter
-        from .report import build_exact_duplicate_report, report_rows
-        data = build_exact_duplicate_report()
+        from .report import build_exact_duplicate_report, get_report, report_rows
+        data = get_report(build_exact_duplicate_report, request.user)[0]   # what this user's screen shows
 
         fd, path = tempfile.mkstemp(suffix='.xlsx')
         os.close(fd)
@@ -2664,8 +2682,8 @@ class AttributeDuplicateReportView(APIView):
     required_action = 'view'
 
     def get(self, request):
-        from .report import build_attribute_duplicate_report, report_rows
-        data = build_attribute_duplicate_report(refresh=request.GET.get('refresh') == '1')
+        from .report import build_attribute_duplicate_report, get_report, report_rows
+        data, generated_at, can_refresh = get_report(build_attribute_duplicate_report, request.user, request.GET.get('refresh') == '1')
         try:
             page = max(int(request.GET.get('page', 1)), 1)
             size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
@@ -2677,6 +2695,8 @@ class AttributeDuplicateReportView(APIView):
             'total': data['summary_total'],
             'count': len(data['items']),
             'results': report_rows(chunk, data['mandatory'], data['placeholders'], missing_scope='duplicate'),
+            'generated_at': generated_at,
+            'can_refresh': can_refresh,
         })
 
 
@@ -2692,8 +2712,8 @@ class AttributeDuplicateReportExcelExport(APIView):
     def get(self, request):
         import tempfile
         import xlsxwriter
-        from .report import build_attribute_duplicate_report, item_details
-        data = build_attribute_duplicate_report()
+        from .report import build_attribute_duplicate_report, get_report, item_details
+        data = get_report(build_attribute_duplicate_report, request.user)[0]   # what this user's screen shows
 
         fd, path = tempfile.mkstemp(suffix='.xlsx')
         os.close(fd)
@@ -2747,8 +2767,8 @@ class ValueAdditionReportView(APIView):
     required_action = 'view'
 
     def get(self, request):
-        from .report import build_value_addition_report, value_addition_rows
-        data = build_value_addition_report(refresh=request.GET.get('refresh') == '1')
+        from .report import build_value_addition_report, get_report, value_addition_rows
+        data, generated_at, can_refresh = get_report(build_value_addition_report, request.user, request.GET.get('refresh') == '1')
         try:
             page = max(int(request.GET.get('page', 1)), 1)
             size = min(max(int(request.GET.get('page_size', 10)), 1), 100)
@@ -2761,6 +2781,8 @@ class ValueAdditionReportView(APIView):
             'total': data['summary_total'],
             'count': len(rows),
             'results': rows[(page - 1) * size: page * size],
+            'generated_at': generated_at,
+            'can_refresh': can_refresh,
         })
 
 
@@ -2774,9 +2796,9 @@ class ValueAdditionReportExcelExport(APIView):
         import tempfile
         import xlsxwriter
         from django.utils import timezone as dj_timezone
-        from .report import build_value_addition_report, value_addition_rows
+        from .report import build_value_addition_report, get_report, value_addition_rows
         discipline = request.GET.get('discipline')
-        data = build_value_addition_report()
+        data = get_report(build_value_addition_report, request.user)[0]   # what this user's screen shows
         materials, records = value_addition_rows(data, discipline)
         if discipline is None:
             summary = data['summary'] + [data['summary_total']]

@@ -194,7 +194,12 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
 }
 
 .im2-muted { color: $muted; font-size: 12px; }
-.im2-value-count { color: #9ca3af; margin-left: 4px; }   // Value dropdown: number of Material Numbers
+// Value dropdown option: value on the left, number of Material Numbers in a right-aligned column.
+// width 0 + min-width 100%: the row is always exactly as wide as the list, so a long value is shortened (…, full
+// text in its tooltip) instead of pushing the count out of view
+.im2-value-option { display: flex; align-items: center; gap: 16px; width: 0; min-width: 100%; }
+.im2-value-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im2-value-count { flex: none; color: #9ca3af; text-align: right; font-variant-numeric: tabular-nums; }
 // Attributes header: "X of Y filled" count as a rounded orange badge, white text (same look as .im2-count)
 .im2-muted.im2-fill-count {
   display: inline-block;

@@ -1,4 +1,6 @@
 """Tests for the Report screen builds (library/report.py): results, and when a kept report is reused."""
+import shutil
+import tempfile
 from unittest import mock
 
 from django.test import TestCase
@@ -17,6 +19,11 @@ class ReportTestCase(TestCase):
     """Class 1001 has TYPE (mandatory), SIZE and ADDITIONAL INFORMATION-1 (mandatory, always excluded)."""
 
     def setUp(self):
+        media = tempfile.mkdtemp()   # published reports go here, never to the real media folder
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        settings = self.settings(MEDIA_ROOT=media)
+        settings.enable()
+        self.addCleanup(settings.disable)
         self.type, self.size, self.info, self.other = (
             AttributeMaster.objects.create(attribute_value=v)
             for v in ('TYPE', 'SIZE', 'ADDITIONAL INFORMATION-1', 'NOT IN MATRIX'))
@@ -191,6 +198,53 @@ class ReportReuseTests(ReportTestCase):
         self.assertEqual(report._existing_record_templates(), before)
         self.existing('M2')
         self.assertNotEqual(report._existing_record_templates(), before)
+
+
+class SharedReportTests(ReportTestCase):
+    """The Admin's build is published; other users get that copy without a rebuild."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Role
+        self.admin = User.objects.create_superuser('admin1', password='x')
+        role = Role.objects.create(name='Shared Report Tester', is_admin=False)
+        self.user = User.objects.create_user('user1', password='x')
+        self.user.role = role
+        self.user.save()
+        self.builds = []
+        self.build = report._cached_report(ItemSource)(
+            lambda refresh: self.builds.append(refresh) or {'n': len(self.builds)})
+        self.build.__name__ = f'test_build_{id(self)}'
+
+    def test_other_user_gets_admin_copy_without_rebuild(self):
+        data, generated_at, can_refresh = report.get_report(self.build, self.admin, refresh=True)
+        self.assertEqual((data, can_refresh), ({'n': 1}, True))
+        report._snapshot_memory.clear()   # as another server process: read from the file
+        self.assertEqual(report.get_report(self.build, self.user, refresh=True), ({'n': 1}, generated_at, False))
+        self.assertEqual(self.builds, [True])   # refresh ignored for other users
+
+    def test_admin_refresh_publishes_again(self):
+        report.get_report(self.build, self.admin, refresh=True)
+        report.get_report(self.build, self.admin, refresh=True)
+        self.assertEqual(report.get_report(self.build, self.user)[0], {'n': 2})
+
+    def test_published_once_per_build(self):
+        with mock.patch.object(report, 'publish_report', wraps=report.publish_report) as publish:
+            report.get_report(self.build, self.admin, refresh=True)
+            report.get_report(self.build, self.admin)   # paging: same build
+        self.assertEqual(publish.call_count, 1)
+
+    def test_before_admin_generated_falls_back_to_kept_report(self):
+        data, _, can_refresh = report.get_report(self.build, self.user, refresh=True)
+        self.assertEqual((data, can_refresh, self.builds), ({'n': 1}, False, [False]))
+        self.assertIsNone(report.load_published(self.build.__name__))   # only the Admin publishes
+
+    def test_endpoint_flags(self):
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        r = client.get('/api/report/', {'refresh': '1'})
+        self.assertTrue(r.data['can_refresh'])
+        self.assertIsNotNone(r.data['generated_at'])
 
 
 class DataVersionTests(TestCase):

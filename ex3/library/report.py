@@ -12,12 +12,20 @@ has one, otherwise the Existing record (ClassificationValue); items with neither
 Read-only: nothing here writes to the database.
 """
 import functools
+import gzip
+import logging
+import os
+import pickle
+import tempfile
 import threading
 import time
 from collections import defaultdict
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import connection
+from django.utils import timezone
 from django.db.models import F, Q
 from django.db.models.functions import Trim, Upper
 
@@ -34,6 +42,8 @@ PLACEHOLDER_VALUES = ['---', 'NA', 'N/A', 'TBD', '.', '0', 'NIL', 'UNKNOWN']
 EXCLUDED_ATTRIBUTE_PREFIX = 'ADDITIONAL INFORMATION'
 
 ENRICHED, EXISTING, NONE = 'Enriched', 'Existing', 'Not classified'
+
+logger = logging.getLogger(__name__)
 
 # Building a report reads every attribute row (millions on large databases), while the screen asks for
 # it again on every page change / tab switch. So each built report is kept in memory:
@@ -70,7 +80,7 @@ def _cached_report(*models):
     """Keep the built report in memory (see REPORT_CACHE_SECONDS). models: every table it reads."""
     def decorate(func):
         lock = threading.Lock()
-        state = {'data': None, 'built_at': 0.0, 'version': None}
+        state = {'data': None, 'built_at': 0.0, 'version': None, 'generated_at': None, 'published_at': None}
 
         def reusable(refresh, requested_at):
             if state['data'] is None:
@@ -81,16 +91,119 @@ def _cached_report(*models):
             return (time.monotonic() - state['built_at'] < REPORT_CACHE_SECONDS
                     or (state['version'] is not None and state['version'] == _data_version(models)))
 
-        @functools.wraps(func)
-        def wrapper(refresh=False):
+        def build(refresh=False, publish=False):
+            """(data, generated_at); publish: also save this build as the shared report (once per build)."""
             requested_at = time.monotonic()
             with lock:
                 if not reusable(refresh, requested_at):
                     version = _data_version(models)  # before reading: a change during the build is noticed later
-                    state.update(data=func(refresh), built_at=time.monotonic(), version=version)
-                return state['data']
+                    state.update(data=func(refresh), built_at=time.monotonic(), version=version,
+                                 generated_at=timezone.now())
+                data, generated_at, built_at = state['data'], state['generated_at'], state['built_at']
+                to_publish = publish and state['published_at'] != built_at
+                if to_publish:
+                    state['published_at'] = built_at
+            if to_publish:   # outside the lock: other requests for this report do not wait for the file
+                try:
+                    publish_report(wrapper.__name__, data, generated_at)
+                except Exception:
+                    logger.exception('Could not publish report %s', wrapper.__name__)
+                    with lock:
+                        if state['published_at'] == built_at:
+                            state['published_at'] = None   # try again on the next Admin request
+            return data, generated_at
+
+        @functools.wraps(func)
+        def wrapper(refresh=False):
+            return build(refresh)[0]
+        wrapper.build = build
         return wrapper
     return decorate
+
+
+# ---------- Shared (published) report ----------
+# The Admin's build of each report is saved as a file (MEDIA_ROOT/report_snapshots/<builder>.pkl.gz): every
+# other user is served that copy, so they see exactly the Admin's report straight away, without a rebuild.
+# A file is shared by all server processes and survives a restart. Only this module writes these files.
+SNAPSHOT_FOLDER = 'report_snapshots'
+_snapshot_memory = {}   # path -> ((mtime_ns, size), data, generated_at): read each file once per process
+_snapshot_locks = defaultdict(threading.Lock)
+_snapshot_locks_guard = threading.Lock()
+
+
+def _snapshot_path(name):
+    return Path(settings.MEDIA_ROOT) / SNAPSHOT_FOLDER / f'{name}.pkl.gz'
+
+
+def _snapshot_lock(path):
+    with _snapshot_locks_guard:
+        return _snapshot_locks[str(path)]
+
+
+def publish_report(name, data, generated_at):
+    """Save a built report as the shared copy (temporary file + rename: readers never see half a file)."""
+    path = _snapshot_path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'wb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', compresslevel=1) as f:
+            pickle.dump({'generated_at': generated_at, 'data': data}, f, protocol=pickle.HIGHEST_PROTOCOL)
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:   # Windows: a reader still has the old file open
+                if attempt == 4:
+                    raise
+                time.sleep(0.2)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    st = path.stat()
+    with _snapshot_lock(path):
+        _snapshot_memory[str(path)] = ((st.st_mtime_ns, st.st_size), data, generated_at)
+
+
+def load_published(name):
+    """(data, generated_at) of the shared copy, or None when the Admin has not generated it yet."""
+    path = _snapshot_path(name)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (st.st_mtime_ns, st.st_size)
+    with _snapshot_lock(path):
+        hit = _snapshot_memory.get(str(path))
+        if hit and hit[0] == key:
+            return hit[1], hit[2]
+        try:
+            with gzip.open(path, 'rb') as f:
+                saved = pickle.load(f)
+        except Exception:
+            logger.exception('Could not read published report %s', name)
+            return None
+        _snapshot_memory[str(path)] = (key, saved['data'], saved['generated_at'])
+        return saved['data'], saved['generated_at']
+
+
+def get_report(builder, user, refresh=False):
+    """
+    The report a user sees: (data, generated_at, can_refresh).
+    Admin: built as before (refresh = rebuild from the database) and published for everyone.
+    Others: the Admin's published copy, never rebuilt (refresh is ignored); before the Admin has generated it,
+    the kept report as before.
+    """
+    from core.permissions import user_is_admin
+    if user_is_admin(user):
+        data, generated_at = builder.build(refresh, publish=True)
+        return data, generated_at, True
+    published = load_published(builder.__name__)
+    if published is None:
+        published = builder.build(False)
+    return published[0], published[1], False
 
 
 def _shared_part(*models):

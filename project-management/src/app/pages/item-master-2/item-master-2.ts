@@ -3,6 +3,7 @@ import { Location } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { HttpParams } from '@angular/common/http';
 import { Subscription, catchError, concatMap, forkJoin, from, map, of, takeWhile } from 'rxjs';
+import { AutoComplete } from 'primeng/autocomplete';
 import { ProgressSpinner } from 'primeng/progressspinner';
 import { TabsModule } from 'primeng/tabs';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
@@ -782,45 +783,138 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
     this.resetValidation();
   }
 
-  // ---------- Value dropdown: values already stored for this attribute in the selected class ----------
+  // ---------- Value dropdown: stored values of the attribute in the selected class; typing searches Value Master ----------
 
   /** Last list loaded from the server, and the class + attribute it belongs to. */
   private storedValues: { key: string; values: ValueModel[] } | null = null;
-  private storedValuesSeq = 0;
+  private storedValuesSeq = 0;   // an older answer (other attribute / material / search text) is ignored
+  private readonly valueSearchPageSize = 100;
+
+  private storedValuesKey(row: any): string {
+    return `${this.formData.template_id}|${this.attrId(row)}`;
+  }
+
+  /** Values that Material Numbers of the selected class already have for this attribute, with their count. */
+  private loadStoredValues(row: any) {
+    const key = this.storedValuesKey(row);
+    const seq = this.storedValuesSeq;
+    const params = new HttpParams().set('template_id', this.formData.template_id).set('attribute_id', this.attrId(row));
+    return this.apiService.findSingle<ValueModel[]>('attribute-value-counts', params).pipe(
+      map(values => {
+        if (seq === this.storedValuesSeq) this.storedValues = { key, values };
+        return values;
+      }));
+  }
 
   /**
-   * Replaces the Value Master search of the base page: only values that Material Numbers of the selected class
-   * already have for this attribute, with their count. Opening the dropdown loads the list again, so the counts
-   * are current; typing filters the loaded list (description or abbreviation).
+   * Value dropdown (replaces the search of the base page).
+   * No text: only the stored values of this attribute, loaded again on every opening so the counts are current.
+   * Text: every matching record of the complete Value Master (description or abbreviation), first page; more pages
+   * load on scroll (loadMoreValues). The count always means "Material Numbers of the selected class with this value
+   * for this attribute", so it is 0 for a value that is not used there.
    */
   override searchValues(event: any, row: any): void {
-    const query = (event.query || '').trim().toLowerCase();
-    const templateId = this.formData.template_id;
-    const key = `${templateId}|${this.attrId(row)}`;
-    const seq = ++this.storedValuesSeq;   // an older answer (other attribute / material) is ignored
-    const show = (values: ValueModel[]) => {
-      row.filteredValues = !query ? [...values] : values.filter(v =>
-        (v.item_value_description || '').toLowerCase().includes(query) ||
-        (v.item_value_abbreviation || '').toLowerCase().includes(query));
+    const query = (event.query || '').trim();
+    const seq = ++this.storedValuesSeq;
+    row._valueQuery = query;
+    row._valueNextPage = null;   // the stored values are one complete list
+    row._valueLoading = false;
+
+    if (!this.formData.template_id) { row.filteredValues = []; return; }
+
+    const onError = (err: any) => {
+      if (seq !== this.storedValuesSeq) return;
+      row.filteredValues = [];
+      this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Value Search Failed');
     };
 
-    if (!templateId) { show([]); return; }
-    if (query && this.storedValues?.key === key) { show(this.storedValues.values); return; }
+    if (!query) {
+      this.loadStoredValues(row).subscribe({
+        next: values => {
+          if (seq !== this.storedValuesSeq) return;
+          this.rememberValues(values);
+          row.filteredValues = [...values];
+        },
+        error: onError,
+      });
+      return;
+    }
 
-    const params = new HttpParams().set('template_id', templateId).set('attribute_id', this.attrId(row));
-    this.apiService.findSingle<ValueModel[]>('attribute-value-counts', params).subscribe({
-      next: values => {
+    // the stored values give the counts; loaded here only when the user types without opening the list first
+    const stored = this.storedValues?.key === this.storedValuesKey(row)
+      ? of(this.storedValues.values) : this.loadStoredValues(row);
+    forkJoin([stored, this.valueSearchPage(query, 1)]).subscribe({
+      next: ([values, res]) => {
         if (seq !== this.storedValuesSeq) return;
-        this.storedValues = { key, values };
-        this.rememberValues(values);
-        show(values);
+        row.filteredValues = this.withCounts(res?.results, values, []);
+        row._valueNextPage = res?.next ? 2 : null;
+        this.rememberValues(row.filteredValues);
+      },
+      error: onError,
+    });
+  }
+
+  /** Next page of the Value Master search when the user scrolls near the end of the list. */
+  override loadMoreValues(event: any, row: any): void {
+    const loaded = row.filteredValues?.length || 0;
+    if (!row._valueNextPage || row._valueLoading || (event?.last ?? 0) < loaded - 10) return;
+
+    const seq = this.storedValuesSeq;
+    const page = row._valueNextPage;
+    row._valueLoading = true;
+    this.valueSearchPage(row._valueQuery, page).subscribe({
+      next: res => {
+        if (seq !== this.storedValuesSeq) return;
+        const more = this.withCounts(res?.results, this.storedValues?.values || [], row.filteredValues);
+        row._valueNextPage = res?.next ? page + 1 : null;
+        row._valueLoading = false;
+        if (more.length) {
+          row.filteredValues = [...row.filteredValues, ...more];
+          this.rememberValues(more);
+        } else {
+          this.loadMoreValues(event, row);   // only duplicates on this page: the list did not grow, go on
+        }
       },
       error: err => {
         if (seq !== this.storedValuesSeq) return;
-        show([]);
+        row._valueLoading = false;
         this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Value Search Failed');
       },
     });
+  }
+
+  /** Text cleared: p-autoComplete closes its list (after delay / 2), then it opens again with the stored values. */
+  onValueCleared(autoComplete: AutoComplete): void {
+    ++this.storedValuesSeq;   // a search still running must not fill the list
+    setTimeout(() => {
+      const input = autoComplete.inputEL?.nativeElement;
+      if (input && !input.value && document.activeElement === input) autoComplete.search(null, '', 'dropdown');
+    }, autoComplete.delay);
+  }
+
+  private valueSearchPage(query: string, page: number) {
+    return this.apiService.getAllWithPage<ValueModel>('attribute-value-search', page, this.valueSearchPageSize, query);
+  }
+
+  /**
+   * Value Master records as dropdown options. Value Master holds duplicates: the same description + abbreviation is
+   * one option (also when already in "shown"). A stored value is used as it is, with its count and record id.
+   */
+  private withCounts(records: ValueModel[] | undefined, stored: ValueModel[], shown: ValueModel[]): ValueModel[] {
+    const textKey = (v: ValueModel) => JSON.stringify([v.item_value_description || '', v.item_value_abbreviation || '']);
+    const storedByText = new Map(stored.map(v => [textKey(v), v]));
+    const seen = new Set(shown.map(textKey));
+    const options: ValueModel[] = [];
+    for (const r of records || []) {
+      const key = textKey(r);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push(storedByText.get(key) ?? {
+        id: r.id, item_value_description: r.item_value_description,
+        item_value_abbreviation: r.item_value_abbreviation, material_count: 0,
+      });
+    }
+    return options;
   }
 
   /** Same as the base pick; a value the user picks is theirs, so the "AI" tag goes. */

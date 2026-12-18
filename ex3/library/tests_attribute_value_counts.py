@@ -9,6 +9,7 @@ from library.models import (
 )
 
 URL = '/api/attribute-value-counts/'
+SEARCH_URL = '/api/attribute-value-search/'
 
 
 class AttributeValueCountsTests(TestCase):
@@ -107,3 +108,52 @@ class AttributeValueCountsTests(TestCase):
         page, _ = Page.objects.get_or_create(route='item-master-2', defaults={'name': 'x'})
         RolePermission.objects.create(role=role, page=page, can_view=True)
         self.assertEqual(self.get(1001, self.type.id, User.objects.get(pk=viewer.pk)).status_code, 200)
+
+
+class AttributeValueSearchTests(TestCase):
+    """attribute-value-search/: typing in the Value dropdown searches the complete Value Master."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('admin1', password='x')
+        for description, abbreviation in (('10MM', '10MM'), ('M10 BOLT', 'M10'), ('TEN', 'X10'), ('BODY', 'BODY')):
+            ValueMaster.objects.create(item_value_description=description, item_value_abbreviation=abbreviation)
+
+    def client_for(self, user):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client
+
+    def search(self, user=None, **params):
+        return self.client_for(user or self.admin).get(SEARCH_URL, {'page': 1, **params})
+
+    def test_finds_values_no_attribute_uses_by_description_or_abbreviation(self):
+        r = self.search(search='10')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([v['item_value_description'] for v in r.data['results']], ['10MM', 'M10 BOLT', 'TEN'])
+
+    def test_paged(self):
+        first = self.search(search='10', page_size=2)
+        self.assertEqual((first.data['count'], len(first.data['results'])), (3, 2))
+        self.assertIsNotNone(first.data['next'])
+        second = self.search(search='10', page_size=2, page=2)
+        self.assertEqual([v['item_value_description'] for v in second.data['results']], ['TEN'])
+        self.assertIsNone(second.data['next'])
+
+    def test_needs_view_permission_of_this_screen_only(self):
+        self.assertEqual(APIClient().get(SEARCH_URL, {'page': 1}).status_code, 401)
+        role = Role.objects.create(name='limited')
+        viewer = User.objects.create_user('viewer', password='x', role=role)
+        self.assertEqual(self.search(viewer, search='10').status_code, 403)
+        page, _ = Page.objects.get_or_create(route='item-master-2', defaults={'name': 'x'})
+        RolePermission.objects.create(role=role, page=page, can_view=True)
+        viewer = User.objects.get(pk=viewer.pk)
+        self.assertEqual(self.search(viewer, search='10').status_code, 200)
+        self.assertEqual(self.client_for(viewer).get('/api/value-master/', {'page': 1}).status_code, 403)
+
+    def test_read_only(self):
+        client = self.client_for(self.admin)
+        url = f'{SEARCH_URL}{ValueMaster.objects.first().pk}/'
+        body = {'item_value_description': 'NEW', 'item_value_abbreviation': 'NEW'}
+        self.assertEqual(client.post(SEARCH_URL, body, format='json').status_code, 405)
+        self.assertEqual(client.patch(url, body, format='json').status_code, 405)
+        self.assertEqual(client.delete(url).status_code, 405)

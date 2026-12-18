@@ -1,6 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import AttributeValueCountsAPIView, AttributeVerifyAPIView, MpnConfirmAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
+from .views import AttributeValueCountsAPIView, AttributeValueSearchViewSet, AttributeVerifyAPIView, MpnConfirmAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
 from .edit_lock import MaterialEditLockAPIView
 from .views import ClassDropdownAPIView, ItemMasterAttachmentAPIView
 from .views import AttributeDuplicateReportExcelExport, AttributeDuplicateReportView, AttributeMaster1ViewSet, AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassificationMaster1ViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClassificationValue1ViewSet, ClearUploadFilesView, DataSourceMaster1ViewSet, DataSourceMasterViewSet, DisciplineMaster1ViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSource1ViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerDetails1ViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, ManufacturerReferenceDetails1ViewSet, MaterialGroup1ViewSet, MaterialGroupViewSet, ModifierMaster1ViewSet, ModifierMasterViewSet, NounMaster1ViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomMaster1ViewSet, UomViewSet , ValueAdditionReportExcelExport, ValueAdditionReportView,AttributeValuesUnitsViewSet, ValueMaster1ViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
@@ -21,6 +21,7 @@ router.register(r'discipline-1', DisciplineMaster1ViewSet, basename='discipline-
 router.register(r'item-category', ItemCategoryMasterViewSet)
 router.register(r'value-master', ValueMasterViewSet)
 router.register(r'value-master-1', ValueMaster1ViewSet, basename='value-master-1')
+router.register(r'attribute-value-search', AttributeValueSearchViewSet, basename='attribute-value-search')
 router.register(r'manufacturer-reference', ManufacturerReferenceDetailsViewSet)
 router.register(r'manufacturer-reference-1', ManufacturerReferenceDetails1ViewSet, basename='manufacturer-reference-1')
 router.register(r'project-configuration', ProjectConfigurationViewSet)

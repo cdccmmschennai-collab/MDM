@@ -1,9 +1,11 @@
-import { Component, ViewChild } from '@angular/core';
+import { Component, HostListener, OnDestroy, ViewChild } from '@angular/core';
 import { saveAs } from 'file-saver';
 import { Subscription } from 'rxjs';
 import { TabsModule } from 'primeng/tabs';
 import { SharedModule } from '../../shared/shared-module';
 import { ApiService } from '../../services/apiservice';
+import { AuthService } from '../../services/auth.service';
+import { ReportSession, ReportSnapshot, ReportTablePage } from '../../services/report-session';
 import { KpiCard } from './kpi-card/kpi-card';
 import { ReportCharts } from './report-charts/report-charts';
 
@@ -19,6 +21,22 @@ interface ReportTabMeta {
   groupsLabel?: string;
 }
 
+/** Component fields holding each details table's data (and its report's summary): what is kept for the session. */
+const TABLE_FIELDS: { [table: string]: { rows: string; data: string[] } } = {
+  'mandatory': { rows: 'rowsize', data: ['summary', 'total', 'pageData', 'totalRecords', 'expandedRows'] },
+  'class': { rows: 'classRowsize',
+    data: ['classSummary', 'classTotal', 'classPageData', 'classTotalRecords', 'classExpandedRows'] },
+  'placeholder': { rows: 'phRowsize', data: ['phSummary', 'phTotal', 'phPageData', 'phTotalRecords', 'phExpandedRows'] },
+  'source-gap': { rows: 'sgRowsize', data: ['sgSummary', 'sgTotal', 'sgPageData', 'sgTotalRecords', 'sgExpandedRows'] },
+  'exact-duplicate': { rows: 'dupRowsize',
+    data: ['dupSummary', 'dupTotal', 'dupPageData', 'dupTotalRecords', 'dupExpandedRows'] },
+  'attribute-duplicate': { rows: 'attrDupRowsize',
+    data: ['attrDupSummary', 'attrDupTotal', 'attrDupPageData', 'attrDupTotalRecords', 'attrDupExpandedRows'] },
+  'value-addition': { rows: 'vaMaterialRows',
+    data: ['vaSummary', 'vaTotal', 'vaMaterials', 'vaMaterialCount', 'vaExpandedRows'] },
+  'value-addition-attributes': { rows: 'vaAttributeRows', data: ['vaAttributes', 'vaAttributeCount'] },
+};
+
 /**
  * Report screen, two independent reports (tabs), each with its own Excel download:
  *  1. Mandatory Field Completion: items whose mandatory attributes (Classification Master
@@ -31,6 +49,11 @@ interface ReportTabMeta {
  *
  * Dashboard (header, filter bar, KPI cards, charts) is presentation only: it is computed from the
  * same API responses the tabs already load (summary rows + total row), no extra API calls.
+ *
+ * Each report is loaded once per login session, when its tab is first opened (rebuilt from the database, like
+ * Refresh, so it never starts with the server's older copy), and then stays as loaded until logout:
+ * moving between screens keeps the page itself (KeepAliveRouteStrategy); closing its header tab or refreshing the
+ * browser restores the data from ReportSession. Refresh, paging and the Value Edition filter still ask the server.
  */
 @Component({
   selector: 'app-report',
@@ -38,7 +61,7 @@ interface ReportTabMeta {
   templateUrl: './report.html',
   styleUrl: './report.scss',
 })
-export class Report {
+export class Report implements OnDestroy {
 
   summary: any[] = [];
   total: any = null;
@@ -51,13 +74,66 @@ export class Report {
   expandedRows: { [key: string]: boolean } = {};
   @ViewChild('dt') table: any;
 
-  constructor(protected apiService: ApiService) { }
+  constructor(protected apiService: ApiService, private authService: AuthService, private session: ReportSession) {
+    this.restoreSession();
+  }
+
+  // ---------- loaded data kept until logout (see ReportSession) ----------
+
+  /** Page of each details table whose data was restored; its table does not load again when it is created. */
+  restored: { [table: string]: ReportTablePage } = {};
+  /** Page each details table's current rows belong to (set when they arrive, not when they are requested). */
+  private loadedPage: { [table: string]: ReportTablePage } = {};
+
+  /** Header tab closed. */
+  ngOnDestroy() {
+    this.saveSession();
+  }
+
+  /** Also before a browser refresh, which does not destroy the page. */
+  @HostListener('window:pagehide')
+  saveSession() {
+    if (!this.authService.isLoggedIn()) return;   // logging out: nothing is kept
+    const pages = { ...this.loadedPage };
+    const va = ['value-addition', 'value-addition-attributes'];
+    if (this.vaLoading || this.vaAttributesLoading
+      || va.some(t => !pages[t] || pages[t].discipline !== this.selectedDiscipline)) {
+      va.forEach(t => delete pages[t]);   // not (completely) loaded for the selected Discipline: load it next time
+    }
+    const loadedAt: ReportSnapshot['loadedAt'] = {};
+    const tables: ReportSnapshot['tables'] = {};
+    for (const table of Object.keys(pages)) {
+      if (this.loadedAt[table]) loadedAt[table] = this.loadedAt[table].toISOString();
+      tables[table] = { page: pages[table],
+        fields: Object.fromEntries(TABLE_FIELDS[table].data.map(name => [name, (this as any)[name]])) };
+    }
+    this.session.save({ activeTab: this.activeTab, duplicateTab: this.duplicateTab,
+      selectedDiscipline: this.selectedDiscipline, canRefresh: this.canRefresh, loadedAt, tables });
+  }
+
+  private restoreSession() {
+    const saved = this.session.load();
+    if (!saved) return;
+    this.activeTab = saved.activeTab;
+    this.duplicateTab = saved.duplicateTab;
+    this.selectedDiscipline = saved.selectedDiscipline;
+    if (saved.canRefresh !== undefined) this.canRefresh = saved.canRefresh;
+    for (const [table, { page, fields }] of Object.entries(saved.tables)) {
+      if (!TABLE_FIELDS[table]) continue;
+      Object.assign(this, fields, { [TABLE_FIELDS[table].rows]: page.rows });
+      this.restored[table] = this.loadedPage[table] = page;
+      if (saved.loadedAt[table]) this.loadedAt[table] = new Date(saved.loadedAt[table]);
+    }
+    this.vaRequested = this.restored['value-addition']?.discipline;
+    this.rebuildDashboard();
+    if (this.activeTab === 'value-addition') this.openValueAddition();   // left while it was still loading
+  }
 
   // Lazy table: first load and every page change
   loadLazy(event: any) {
     const page = (event.first / (event.rows || this.rowsize)) + 1;
     this.rowsize = event.rows || this.rowsize;
-    this.loadPage(page);
+    this.loadPage(page, !this.loadedPage['mandatory']);   // first load of the session: latest data
   }
 
   refresh() {
@@ -66,6 +142,7 @@ export class Report {
   }
 
   private loadPage(page: number, refresh = false) {
+    const rows = this.rowsize;
     this.loading = true;
     this.apiErrorMessage = '';
     this.apiService.getReport(page, this.rowsize, refresh).subscribe({
@@ -76,7 +153,8 @@ export class Report {
         this.totalRecords = res.count;
         this.expandedRows = {};
         this.loading = false;
-        this.dataLoaded('mandatory');
+        this.loadedPage['mandatory'] = { first: (page - 1) * rows, rows };
+        this.dataLoaded('mandatory', res);
       },
       error: (err) => {
         this.loading = false;
@@ -109,14 +187,14 @@ export class Report {
     this.activeTab = value;
     if (this.duplicateTabs.some(t => t.value === value)) this.duplicateTab = value as string;
     this.rebuildDashboard();
-    if (value === 'value-addition') this.loadValueAddition(true);   // latest counts each time it is opened
+    if (value === 'value-addition') this.openValueAddition();
   }
 
   // Lazy table: first load (when the tab's table is first shown) and every page change
   loadClassLazy(event: any) {
     const page = (event.first / (event.rows || this.classRowsize)) + 1;
     this.classRowsize = event.rows || this.classRowsize;
-    this.loadClassPage(page);
+    this.loadClassPage(page, !this.loadedPage['class']);   // first load of the session: latest data
   }
 
   refreshClass() {
@@ -125,6 +203,7 @@ export class Report {
   }
 
   private loadClassPage(page: number, refresh = false) {
+    const rows = this.classRowsize;
     this.classLoading = true;
     this.apiErrorMessage = '';
     this.apiService.getClassCompletion(page, this.classRowsize, refresh).subscribe({
@@ -135,7 +214,8 @@ export class Report {
         this.classTotalRecords = res.count;
         this.classExpandedRows = {};
         this.classLoading = false;
-        this.dataLoaded('class');
+        this.loadedPage['class'] = { first: (page - 1) * rows, rows };
+        this.dataLoaded('class', res);
       },
       error: (err) => {
         this.classLoading = false;
@@ -166,7 +246,7 @@ export class Report {
   loadPhLazy(event: any) {
     const page = (event.first / (event.rows || this.phRowsize)) + 1;
     this.phRowsize = event.rows || this.phRowsize;
-    this.loadPhPage(page);
+    this.loadPhPage(page, !this.loadedPage['placeholder']);   // first load of the session: latest data
   }
 
   refreshPh() {
@@ -175,6 +255,7 @@ export class Report {
   }
 
   private loadPhPage(page: number, refresh = false) {
+    const rows = this.phRowsize;
     this.phLoading = true;
     this.apiErrorMessage = '';
     this.apiService.getPlaceholderReport(page, this.phRowsize, refresh).subscribe({
@@ -185,7 +266,8 @@ export class Report {
         this.phTotalRecords = res.count;
         this.phExpandedRows = {};
         this.phLoading = false;
-        this.dataLoaded('placeholder');
+        this.loadedPage['placeholder'] = { first: (page - 1) * rows, rows };
+        this.dataLoaded('placeholder', res);
       },
       error: (err) => {
         this.phLoading = false;
@@ -216,7 +298,7 @@ export class Report {
   loadSgLazy(event: any) {
     const page = (event.first / (event.rows || this.sgRowsize)) + 1;
     this.sgRowsize = event.rows || this.sgRowsize;
-    this.loadSgPage(page);
+    this.loadSgPage(page, !this.loadedPage['source-gap']);   // first load of the session: latest data
   }
 
   refreshSg() {
@@ -225,6 +307,7 @@ export class Report {
   }
 
   private loadSgPage(page: number, refresh = false) {
+    const rows = this.sgRowsize;
     this.sgLoading = true;
     this.apiErrorMessage = '';
     this.apiService.getSourceGapReport(page, this.sgRowsize, refresh).subscribe({
@@ -235,7 +318,8 @@ export class Report {
         this.sgTotalRecords = res.count;
         this.sgExpandedRows = {};
         this.sgLoading = false;
-        this.dataLoaded('source-gap');
+        this.loadedPage['source-gap'] = { first: (page - 1) * rows, rows };
+        this.dataLoaded('source-gap', res);
       },
       error: (err) => {
         this.sgLoading = false;
@@ -266,7 +350,7 @@ export class Report {
   loadDupLazy(event: any) {
     const page = (event.first / (event.rows || this.dupRowsize)) + 1;
     this.dupRowsize = event.rows || this.dupRowsize;
-    this.loadDupPage(page);
+    this.loadDupPage(page, !this.loadedPage['exact-duplicate']);   // first load of the session: latest data
   }
 
   refreshDup() {
@@ -275,6 +359,7 @@ export class Report {
   }
 
   private loadDupPage(page: number, refresh = false) {
+    const rows = this.dupRowsize;
     this.dupLoading = true;
     this.apiErrorMessage = '';
     this.apiService.getExactDuplicateReport(page, this.dupRowsize, refresh).subscribe({
@@ -285,7 +370,8 @@ export class Report {
         this.dupTotalRecords = res.count;
         this.dupExpandedRows = {};
         this.dupLoading = false;
-        this.dataLoaded('exact-duplicate');
+        this.loadedPage['exact-duplicate'] = { first: (page - 1) * rows, rows };
+        this.dataLoaded('exact-duplicate', res);
       },
       error: (err) => {
         this.dupLoading = false;
@@ -316,7 +402,7 @@ export class Report {
   loadAttrDupLazy(event: any) {
     const page = (event.first / (event.rows || this.attrDupRowsize)) + 1;
     this.attrDupRowsize = event.rows || this.attrDupRowsize;
-    this.loadAttrDupPage(page);
+    this.loadAttrDupPage(page, !this.loadedPage['attribute-duplicate']);   // first load of the session: latest data
   }
 
   refreshAttrDup() {
@@ -325,6 +411,7 @@ export class Report {
   }
 
   private loadAttrDupPage(page: number, refresh = false) {
+    const rows = this.attrDupRowsize;
     this.attrDupLoading = true;
     this.apiErrorMessage = '';
     this.apiService.getAttributeDuplicateReport(page, this.attrDupRowsize, refresh).subscribe({
@@ -335,7 +422,8 @@ export class Report {
         this.attrDupTotalRecords = res.count;
         this.attrDupExpandedRows = {};
         this.attrDupLoading = false;
-        this.dataLoaded('attribute-duplicate');
+        this.loadedPage['attribute-duplicate'] = { first: (page - 1) * rows, rows };
+        this.dataLoaded('attribute-duplicate', res);
       },
       error: (err) => {
         this.attrDupLoading = false;
@@ -370,8 +458,20 @@ export class Report {
   @ViewChild('dtVaMaterials') vaMaterialsTable: any;
   @ViewChild('dtVaAttributes') vaAttributesTable: any;
 
-  /** Both tables from page 1: tab opened / Refresh (refresh = rebuild on the server), Discipline changed. */
+  /** Discipline of the last request (null = all); undefined = never loaded, or the last request failed. */
+  private vaRequested: string | null | undefined;
+
+  /** Tab opened: latest counts the first time, then kept; only another Discipline (server-side filter) loads again. */
+  private openValueAddition() {
+    if (this.vaRequested === undefined) this.loadValueAddition(true);
+    else if (this.vaRequested !== this.selectedDiscipline) this.loadValueAddition();
+  }
+
+  /** Both tables from page 1: tab first opened / Refresh (refresh = rebuild on the server), Discipline changed. */
   loadValueAddition(refresh = false) {
+    this.restored = { ...this.restored };   // tables not created yet must start on page 1 too
+    delete this.restored['value-addition'];
+    delete this.restored['value-addition-attributes'];
     if (this.vaMaterialsTable) this.vaMaterialsTable.first = 0;
     if (this.vaAttributesTable) this.vaAttributesTable.first = 0;
     this.vaAttributesSub?.unsubscribe();
@@ -394,6 +494,8 @@ export class Report {
     this.vaLoading = true;
     this.apiErrorMessage = '';
     this.vaMaterialsSub?.unsubscribe();   // only the latest page / filter counts
+    const rows = this.vaMaterialRows;
+    const discipline = this.vaRequested = this.selectedDiscipline;
     this.vaMaterialsSub = this.apiService.getValueAdditionReport('materials', this.selectedDiscipline, page,
       this.vaMaterialRows, refresh).subscribe({
       next: (res: any) => {
@@ -403,12 +505,14 @@ export class Report {
         this.vaMaterialCount = res.count;
         this.vaExpandedRows = {};
         this.vaLoading = false;
-        this.dataLoaded('value-addition');
+        this.loadedPage['value-addition'] = { first: (page - 1) * rows, rows, discipline };
+        this.dataLoaded('value-addition', res);
         done?.();
       },
       error: (err) => {
         this.vaLoading = false;
         this.vaAttributesLoading = false;
+        this.vaRequested = undefined;
         this.apiErrorMessage = err.error?.message || err.error?.detail || 'Failed to load the Value Edition report.';
       }
     });
@@ -417,14 +521,18 @@ export class Report {
   private loadVaAttributesPage(page: number) {
     this.vaAttributesLoading = true;
     this.vaAttributesSub?.unsubscribe();
+    const rows = this.vaAttributeRows;
+    const discipline = this.selectedDiscipline;
     this.vaAttributesSub = this.apiService.getValueAdditionReport('attributes', this.selectedDiscipline, page,
       this.vaAttributeRows).subscribe({
       next: (res: any) => {
         this.vaAttributes = res.results;
         this.vaAttributeCount = res.count;
+        this.loadedPage['value-addition-attributes'] = { first: (page - 1) * rows, rows, discipline };
         this.vaAttributesLoading = false;
       },
       error: (err) => {
+        this.vaRequested = undefined;
         this.vaAttributesLoading = false;
         this.apiErrorMessage = err.error?.message || err.error?.detail || 'Failed to load the Value Edition report.';
       }
@@ -504,8 +612,13 @@ export class Report {
 
   get activeState() { return this.tabState(this.activeMeta.value); }
 
-  private dataLoaded(tab: string) {
-    this.loadedAt[tab] = new Date();
+  /** false: the shared report generated by the Admin is shown read-only (no Refresh); set by the server. */
+  canRefresh = true;
+
+  private dataLoaded(tab: string, res?: any) {
+    // when the shown report was generated (for other users: the Admin's build); else when it arrived
+    this.loadedAt[tab] = res?.generated_at ? new Date(res.generated_at) : new Date();
+    if (typeof res?.can_refresh === 'boolean') this.canRefresh = res.can_refresh;
     this.rebuildDashboard();
   }
 

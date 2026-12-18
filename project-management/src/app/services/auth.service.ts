@@ -5,6 +5,7 @@ import type { IPublicClientApplication } from '@azure/msal-browser';
 import {environment } from '../../environments/environment'
 import { Router } from '@angular/router';
 import { PermissionService } from './permission.service';
+import { ReportSession } from './report-session';
 
 
 const API_LOGIN = environment.apiUrl+'token/';
@@ -24,7 +25,8 @@ export class AuthService {
   private accessTokenSubject = new BehaviorSubject<string | null>(sessionStorage.getItem('access_token'));
   public accessToken$ = this.accessTokenSubject.asObservable();
 
-  constructor(private http: HttpClient, private router: Router, private permissions: PermissionService) {}
+  constructor(private http: HttpClient, private router: Router, private permissions: PermissionService,
+    private reportSession: ReportSession) {}
 
   /** Logged-in user's profile (GET /api/me/): username, names, role, last_login. */
   me(): Observable<any> {
@@ -40,6 +42,7 @@ export class AuthService {
   /** Same session start for password and Microsoft sign-in. */
   private storeTokens(tokens: { access: string; refresh: string }): void {
     this.permissions.clear(); // new user -> reload role permissions
+    this.reportSession.clear(); // new session -> Report loads the latest data
     sessionStorage.setItem('access_token', tokens.access);
     sessionStorage.setItem('refresh_token', tokens.refresh);
     this.accessTokenSubject.next(tokens.access);
@@ -112,6 +115,7 @@ export class AuthService {
     sessionStorage.removeItem('refresh_token');    
     this.accessTokenSubject.next(null);
     this.permissions.clear();
+    this.reportSession.clear();
     sessionStorage.clear();
     this.router.navigate(['/login']);
   }
