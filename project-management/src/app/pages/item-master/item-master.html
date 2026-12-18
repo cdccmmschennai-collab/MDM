@@ -22,6 +22,9 @@
                 <form #pageForm="ngForm" (ngSubmit)="onSubmit(pageForm)" novalidate autocomplete="off">
                     <div class="p-formgrid p-grid  p-fluid">
                         <div class="p-field p-col-12">
+                            <!-- approval workflow: own draft loaded / waiting for approval / rejected (none in 'direct' mode) -->
+                            <p-message *ngIf="workflowNote" [severity]="workflowNote.tone === 'danger' ? 'error' : workflowNote.tone"
+                                styleClass="mb-2">{{ workflowNote.text }}</p-message>
                             <p-message *ngIf="(pageForm.submitted && pageForm.invalid) || apiErrorMessage"
                                 severity="error" icon="pi pi-times-circle" styleClass="mb-2" escape="false">
                                 {{apiErrorMessage ? apiErrorMessage : 'Please correct the errors before
@@ -779,8 +782,10 @@
                                     </label>
                                 </div>
 
-                                <button appCan="create,edit" type="button" pButton label="Save" icon="pi pi-save"
+                                <!-- approval workflow ('request' mode): Save keeps a draft for the Team Leader -->
+                                <button appCan="create,edit" type="button" pButton [label]="usesApproval ? 'Save Draft' : 'Save'" icon="pi pi-save"
                                     class="p-button-secondary ml-2" severity="secondary" [raised]="true"
+                                    [disabled]="workflowReadOnly"
                                     (click)="saveEnrichedData()"></button>
                             </div>
 

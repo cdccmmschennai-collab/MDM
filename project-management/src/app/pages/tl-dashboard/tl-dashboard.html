@@ -1,0 +1,139 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-check-square text-primary me-2"></i>
+          <h5 class="mb-0 page-title">TL Approvals <span class="tl-team" *ngIf="teamLabel">· {{ teamLabel }}</span></h5>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2">
+
+      <div class="tl-error" *ngIf="error"><i class="pi pi-times-circle"></i> {{ error }}</div>
+
+      <!-- ---------- tiles: counts only (the status tabs above the table filter the list) ---------- -->
+      <div class="tl-tiles" *ngIf="summary">
+        <div class="tl-tile tl-tile-pending">
+          <span class="tl-tile-value">{{ summary.pending }}</span>
+          <span class="tl-tile-label">Pending approval</span>
+        </div>
+        <div class="tl-tile tl-tile-approved">
+          <span class="tl-tile-value">{{ summary.approved }}</span>
+          <span class="tl-tile-label">Approved (last {{ summary.window_days }} days)</span>
+        </div>
+        <div class="tl-tile tl-tile-rejected">
+          <span class="tl-tile-value">{{ summary.rejected }}</span>
+          <span class="tl-tile-label">Rejected, awaiting correction</span>
+        </div>
+      </div>
+
+      <div class="tl-note" *ngIf="summary && !summary.teams.length">
+        <i class="pi pi-info-circle"></i> You are not the Team Leader of any active team yet.
+      </div>
+
+      <div class="tl-new" *ngIf="newArrivals">
+        <i class="pi pi-bell"></i> New requests have been submitted.
+        <button pButton type="button" size="small" label="Refresh" icon="pi pi-refresh" (click)="reload()"></button>
+      </div>
+
+      <p-card>
+        <!-- ---------- filters ---------- -->
+        <div class="tl-toolbar">
+          <!-- status tabs: compact, first in the filter row (before Team) -->
+          <div class="tl-filter">
+            <label>Status</label>
+            <div class="tl-tabs" role="tablist" aria-label="Request status">
+              <button *ngFor="let t of tabs" type="button" role="tab" class="tl-tab" [class.active]="tab === t.value"
+                [attr.aria-selected]="tab === t.value" (click)="selectTab(t.value)">{{ t.label }}</button>
+            </div>
+          </div>
+          <div class="tl-filter" *ngIf="multiTeam">
+            <label>Team</label>
+            <p-select [options]="summary?.teams ?? []" optionLabel="code" optionValue="id" [(ngModel)]="teamFilter"
+              [showClear]="true" placeholder="All teams" (onChange)="reload()"></p-select>
+          </div>
+          <div class="tl-filter">
+            <label>Search</label>
+            <input pInputText type="text" [(ngModel)]="search" placeholder="Material code, name or employee"
+              (keyup.enter)="reload()" />
+          </div>
+          <div class="tl-filter">
+            <label>Submitted from</label>
+            <input pInputText type="date" [(ngModel)]="dateFrom" [max]="dateTo" />
+          </div>
+          <div class="tl-filter">
+            <label>To</label>
+            <input pInputText type="date" [(ngModel)]="dateTo" [min]="dateFrom" />
+          </div>
+          <div class="tl-actions">
+            <button pButton type="button" label="Search" icon="pi pi-search" (click)="reload()"></button>
+            <button pButton type="button" label="Clear" icon="pi pi-filter-slash" severity="secondary" [outlined]="true"
+              (click)="clearFilters()"></button>
+          </div>
+        </div>
+
+        <!-- ---------- requests ---------- -->
+        <p-table [value]="rows" [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [totalRecords]="total"
+          [paginator]="true" [rows]="pageSize" [first]="first" [rowsPerPageOptions]="[25, 50, 100]"
+          [loading]="loading" dataKey="id" showGridlines
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords} requests" [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th>Employee Name</th>
+              <th>Material Code</th>
+              <th>Material Name</th>
+              <th *ngIf="multiTeam || summary?.teams?.length === 0">Team</th>
+              <th>Submission Date</th>
+              <th>Approval Status</th>
+              <th style="width: 1%">Actions</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-row>
+            <tr>
+              <td>{{ row.employee_name }}</td>
+              <td><a href="javascript:void(0)" (click)="open(row)">{{ row.material_code }}</a></td>
+              <td>{{ row.material_name }}</td>
+              <td *ngIf="multiTeam || summary?.teams?.length === 0">{{ row.team_code }}</td>
+              <td>
+                {{ fmt(row.submitted_at) }}
+                <span class="tl-rev" *ngIf="row.revision > 1" title="Resubmitted after rejection">Rev {{ row.revision }}</span>
+              </td>
+              <td>
+                <p-tag [value]="row.status === 'SUBMITTED' ? 'Pending' : row.status_label" [severity]="severity(row.status)"></p-tag>
+                <div class="tl-by" *ngIf="row.reviewer_name">{{ row.reviewer_name }} · {{ fmt(row.decided_at) }}</div>
+              </td>
+              <td class="tl-row-actions">
+                <button pButton type="button" size="small" icon="pi pi-eye" label="Review" [outlined]="true"
+                  (click)="open(row)"></button>
+                <ng-container *ngIf="row.status === 'SUBMITTED'">
+                  <button pButton type="button" size="small" icon="pi pi-check" label="Approve" severity="success"
+                    (click)="open(row, 'approve')"></button>
+                  <button pButton type="button" size="small" icon="pi pi-times" label="Reject" severity="danger"
+                    [outlined]="true" (click)="open(row, 'reject')"></button>
+                </ng-container>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="7" class="tl-empty">
+              {{ tab === 'SUBMITTED' ? 'No requests waiting for your approval.' : 'No requests found.' }}
+            </td></tr>
+          </ng-template>
+        </p-table>
+      </p-card>
+    </div>
+
+    <!-- ---------- review: changes, history, Approve / Reject ---------- -->
+    <p-dialog styleClass="wf-scope" [(visible)]="reviewOpen" [modal]="true" [style]="{ width: 'min(1000px, 96vw)' }" [draggable]="false"
+      header="Review material change" [dismissableMask]="true" (onHide)="reviewId = null">
+      <app-request-review *ngIf="reviewId" [requestId]="reviewId" [action]="reviewAction"
+        (decided)="onDecided()"></app-request-review>
+    </p-dialog>
+  </div>
+
+</app-page-layout>

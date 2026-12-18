@@ -1,0 +1,23 @@
+from django.urls import path
+from rest_framework.routers import SimpleRouter
+
+from .views import (
+    HistoryView, MyRequestsView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
+    TeamViewSet, TLRequestsView, TLSummaryView, WorkflowMeView,
+)
+
+router = SimpleRouter()
+router.register(r'teams', TeamViewSet, basename='workflow-teams')
+
+urlpatterns = [
+    path('me/', WorkflowMeView.as_view()),
+    path('my-requests/', MyRequestsView.as_view()),
+    path('requests/open/', OpenRequestView.as_view()),
+    path('requests/save/', SaveRequestView.as_view()),
+    path('requests/<int:pk>/', RequestDetailView.as_view()),
+    path('requests/<int:pk>/<str:verb>/', RequestActionView.as_view()),
+    path('tl/summary/', TLSummaryView.as_view()),
+    path('tl/requests/', TLRequestsView.as_view()),
+    path('history/', HistoryView.as_view()),
+    path('history/export/', HistoryView.as_view(), {'export': True}),
+] + router.urls

@@ -1,0 +1,10 @@
+.mr-team { background: #eef4ff; border-left: 3px solid #3b82f6; padding: 0.5rem 0.75rem; border-radius: 4px; margin-bottom: 0.75rem; }
+.mr-mode { color: #6b7280; }
+.mr-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+:host ::ng-deep .mr-select { min-width: 260px; }
+.mr-actions { white-space: nowrap; display: flex; gap: 0.35rem; }
+.mr-by { font-size: 0.75rem; color: #6b7280; margin-top: 0.15rem; }
+.mr-remarks { max-width: 320px; white-space: pre-wrap; }
+.mr-rejected { color: #b42318; }
+.mr-empty { text-align: center; color: #6b7280; padding: 1.5rem; }
+label { display: block; margin-bottom: 0.25rem; }

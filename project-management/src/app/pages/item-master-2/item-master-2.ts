@@ -941,6 +941,7 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
   saveDraft(): void {
     if (!this.beginEdit()) return;
     this.isComplete = false;
+    this.workflowSubmit = false;   // approval workflow: draft only
     this.saveEnrichedData();
     this.resetValidation();
   }
@@ -953,6 +954,7 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
       return;
     }
     this.isComplete = true;
+    this.workflowSubmit = true;    // approval workflow: also send to the Team Leader (ignored in 'direct' mode)
     this.saveEnrichedData();
     this.resetValidation();
   }

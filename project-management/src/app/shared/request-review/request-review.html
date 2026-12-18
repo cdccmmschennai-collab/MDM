@@ -1,0 +1,128 @@
+<div class="rr" *ngIf="loading">
+  <i class="pi pi-spin pi-spinner"></i> Loading request…
+</div>
+<div class="rr rr-error" *ngIf="loadError">
+  <i class="pi pi-times-circle"></i> {{ loadError }}
+</div>
+
+<div class="rr" *ngIf="detail as d">
+  <!-- ---------- summary ---------- -->
+  <div class="rr-summary">
+    <div>
+      <div class="rr-title">{{ d.material_code }} · {{ d.material_name }}</div>
+      <div class="rr-sub" *ngIf="d.current_material_name && d.current_material_name !== d.material_name">
+        Currently: {{ d.current_material_name }}
+      </div>
+    </div>
+    <p-tag [value]="d.status_label" [severity]="severity(d.status)"></p-tag>
+  </div>
+  <div class="rr-facts">
+    <span><b>Employee</b> {{ d.employee_name }}</span>
+    <span *ngIf="d.team_code"><b>Team</b> {{ d.team_code }}</span>
+    <span *ngIf="d.submitted_at"><b>Submitted</b> {{ fmt(d.submitted_at) }}</span>
+    <span *ngIf="d.revision > 1"><b>Revision</b> {{ d.revision }}</span>
+    <span *ngIf="d.reviewer_name"><b>{{ d.status === 'REJECTED' ? 'Rejected by' : 'Decided by' }}</b>
+      {{ d.reviewer_name }} · {{ fmt(d.decided_at) }}</span>
+  </div>
+
+  <div class="rr-note rr-note-danger" *ngIf="d.status === 'REJECTED' && d.remarks">
+    <i class="pi pi-comment"></i> <b>Rejection remarks:</b> {{ d.remarks }}
+  </div>
+  <div class="rr-note" *ngIf="d.status === 'APPROVED' && d.remarks">
+    <i class="pi pi-comment"></i> <b>Approval remarks:</b> {{ d.remarks }}
+  </div>
+  <div class="rr-note rr-note-warn" *ngIf="d.stale && d.status === 'SUBMITTED'">
+    <i class="pi pi-exclamation-triangle"></i>
+    The material record was changed by someone else after this request was started. Approving will overwrite
+    those changes with this request.
+  </div>
+  <div class="rr-note" *ngIf="d.diff.is_new_enrichment">
+    <i class="pi pi-info-circle"></i> This material is not enriched yet: approving creates its enriched record.
+  </div>
+  <div class="rr-note" *ngIf="d.diff.mark_completed">
+    <i class="pi pi-check-circle"></i> The employee marked the enrichment as complete.
+  </div>
+
+  <!-- ---------- changes ---------- -->
+  <div class="rr-section-head">
+    <h6>Changes <span class="rr-count">{{ d.diff.changed_count }}</span></h6>
+    <label class="rr-toggle">
+      <p-checkbox [(ngModel)]="showUnchanged" [binary]="true"></p-checkbox> Show unchanged
+    </label>
+  </div>
+
+  <table class="rr-table" *ngIf="headerRows.length">
+    <thead><tr><th>Field</th><th>Current</th><th>Proposed</th></tr></thead>
+    <tbody>
+      <tr *ngFor="let r of headerRows" [class.rr-changed]="r.changed">
+        <td class="rr-label">{{ r.label }}</td>
+        <td class="rr-old">{{ r.current || '—' }}</td>
+        <td class="rr-new">{{ r.proposed || '—' }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h6 class="rr-h">Attributes</h6>
+  <table class="rr-table" *ngIf="attributeRows.length; else noAttr">
+    <thead><tr><th>Attribute</th><th>Current value</th><th>Proposed value</th><th></th></tr></thead>
+    <tbody>
+      <tr *ngFor="let a of attributeRows" [class.rr-changed]="a.change !== 'same'">
+        <td class="rr-label">{{ a.attribute }}</td>
+        <td class="rr-old">{{ a.current || '—' }}</td>
+        <td class="rr-new">
+          {{ a.proposed || '—' }}
+          <a *ngIf="a.proposed_url && a.proposed_url !== a.current_url" [href]="a.proposed_url" target="_blank"
+             rel="noopener" class="rr-link" title="Source"><i class="pi pi-external-link"></i></a>
+        </td>
+        <td><p-tag [value]="changeLabel(a.change)" [severity]="changeSeverity(a.change)"></p-tag></td>
+      </tr>
+    </tbody>
+  </table>
+  <ng-template #noAttr><div class="rr-empty">No attribute changes.</div></ng-template>
+
+  <h6 class="rr-h">Manufacturer references</h6>
+  <table class="rr-table" *ngIf="manufacturerRows.length; else noMf">
+    <thead><tr><th>Manufacturer</th><th>Part number</th><th>Details</th><th></th></tr></thead>
+    <tbody>
+      <tr *ngFor="let m of manufacturerRows" [class.rr-changed]="m.change !== 'same'">
+        <td class="rr-label">{{ m.manufacturer || '—' }}</td>
+        <td>{{ m.part_number || '—' }}</td>
+        <td>
+          <div *ngFor="let f of m.field_changes" class="rr-small">
+            {{ f.label }}: <span class="rr-old">{{ f.current || '—' }}</span> → <span class="rr-new">{{ f.proposed || '—' }}</span>
+          </div>
+        </td>
+        <td><p-tag [value]="changeLabel(m.change)" [severity]="changeSeverity(m.change)"></p-tag></td>
+      </tr>
+    </tbody>
+  </table>
+  <ng-template #noMf><div class="rr-empty">No manufacturer reference changes.</div></ng-template>
+
+  <!-- ---------- history ---------- -->
+  <h6 class="rr-h">History</h6>
+  <ol class="rr-timeline">
+    <li *ngFor="let e of d.events">
+      <span class="rr-when">{{ fmt(e.at) }}</span>
+      <b>{{ e.action_label }}</b> by {{ e.actor_name }}
+      <div class="rr-small" *ngIf="e.remarks">“{{ e.remarks }}”</div>
+    </li>
+  </ol>
+
+  <!-- ---------- decision (the request's TL / Admin, while Submitted) ---------- -->
+  <div class="rr-decide" *ngIf="d.can_review">
+    <label for="rr-remarks">Remarks <span class="rr-muted">(required to reject)</span></label>
+    <textarea id="rr-remarks" pTextarea rows="3" [(ngModel)]="remarks" maxlength="2000"
+      [placeholder]="pendingAction === 'reject' ? 'Reason for rejection – the employee will see this' : 'Optional remarks'"></textarea>
+    <div class="rr-note rr-note-warn" *ngIf="confirmStale">
+      <i class="pi pi-exclamation-triangle"></i> The record changed after this request was started.
+      Click <b>Approve anyway</b> to overwrite it, or reject so the employee can review the latest data.
+    </div>
+    <div class="rr-actions">
+      <button pButton type="button" severity="danger" icon="pi pi-times" label="Reject" [outlined]="pendingAction !== 'reject'"
+        [disabled]="busy" (click)="reject()"></button>
+      <button pButton type="button" severity="success" icon="pi pi-check"
+        [label]="confirmStale ? 'Approve anyway' : 'Approve'" [outlined]="pendingAction === 'reject'"
+        [disabled]="busy" (click)="approve(confirmStale)"></button>
+    </div>
+  </div>
+</div>

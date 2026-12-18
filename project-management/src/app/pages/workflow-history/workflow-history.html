@@ -1,0 +1,87 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-history text-primary me-2"></i>
+          <h5 class="mb-0 page-title">Workflow History</h5>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2">
+      <p-card>
+        <div class="wh-toolbar">
+          <div class="wh-filter" *ngIf="teams.length > 1">
+            <label>Team</label>
+            <p-select [options]="teams" optionLabel="code" optionValue="id" [(ngModel)]="team" [showClear]="true"
+              placeholder="All teams"></p-select>
+          </div>
+          <div class="wh-filter">
+            <label>Action</label>
+            <p-select [options]="actions" optionLabel="label" optionValue="value" [(ngModel)]="action" [showClear]="true"
+              placeholder="All actions" styleClass="wh-select"></p-select>
+          </div>
+          <div class="wh-filter">
+            <label>Material Code</label>
+            <input pInputText [(ngModel)]="itemCode" (keyup.enter)="search()" />
+          </div>
+          <div class="wh-filter">
+            <label>From</label>
+            <input pInputText type="date" [(ngModel)]="dateFrom" [max]="dateTo" />
+          </div>
+          <div class="wh-filter">
+            <label>To</label>
+            <input pInputText type="date" [(ngModel)]="dateTo" [min]="dateFrom" />
+          </div>
+          <div class="wh-actions">
+            <button pButton type="button" label="Search" icon="pi pi-search" (click)="search()"></button>
+            <button pButton type="button" label="Reset" icon="pi pi-refresh" severity="secondary" [outlined]="true"
+              (click)="reset()"></button>
+            <button pButton type="button" label="Export Excel" icon="pi pi-download" severity="secondary"
+              [disabled]="!total" (click)="exportExcel()"></button>
+          </div>
+        </div>
+
+        <p-table [value]="rows" [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [totalRecords]="total"
+          [paginator]="true" [rows]="pageSize" [first]="first" [rowsPerPageOptions]="[50, 100, 200]"
+          [loading]="loading" dataKey="id" showGridlines
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords} events" [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th>Date</th>
+              <th>Team</th>
+              <th>Material Code</th>
+              <th>Action</th>
+              <th>By</th>
+              <th>User</th>
+              <th>Status</th>
+              <th>Remarks</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-e>
+            <tr>
+              <td class="wh-nowrap">{{ fmt(e.at) }}</td>
+              <td>{{ e.team_code }}</td>
+              <td>{{ e.material_code }}</td>
+              <td><span class="wh-action" [ngClass]="actionClass(e.action)">{{ e.action_label }}</span></td>
+              <td>{{ e.actor_name }}</td>
+              <td>{{ e.subject_name }}</td>
+              <td class="wh-nowrap">
+                <ng-container *ngIf="e.to_status">{{ e.from_status || '—' }} → {{ e.to_status }}</ng-container>
+              </td>
+              <td class="wh-remarks">{{ e.remarks }}</td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="8" class="wh-empty">No workflow activity in this period.</td></tr>
+          </ng-template>
+        </p-table>
+      </p-card>
+    </div>
+  </div>
+
+</app-page-layout>

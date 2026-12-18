@@ -15,6 +15,7 @@ import { Table } from 'primeng/table';
 import { tree } from '@primeuix/themes/aura/treeselect';
 import { ProgressSpinner } from "primeng/progressspinner";
 import { DataSource } from '../data-source/data-source';
+import { WorkflowMe, WorkflowService, formatDateTime } from '../../services/workflow.service';
 
 @Component({
   selector: 'app-item-master',
@@ -94,6 +95,27 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
   isComplete=false;
   isLoadingself=false;
   dataSourceList:DataSource[]=[];
+
+  // ---------- Employee -> Team Leader approval (services/workflow.service.ts, backend ex3/workflow) ----------
+  // mode 'direct' (admins, Team Leaders, or the workflow is off): everything below is inactive and saving works
+  // exactly as before. mode 'request': Save keeps a private draft, Submit sends it to the employee's Team Leader,
+  // and the employee's own draft / rejected change is loaded over the material when it is opened.
+
+  protected readonly workflow = inject(WorkflowService);
+  /** The user's workflow mode; null until loaded or when the backend has no workflow (= saves as before). */
+  workflowMe: WorkflowMe | null = null;
+  private readonly workflowMeSub = this.workflow.me().subscribe(me => this.workflowMe = me);
+  /** About this material's change request: own draft loaded, waiting for approval, rejected, someone else's ... */
+  workflowNote: { tone: 'info' | 'warn' | 'danger'; text: string } | null = null;
+  /** True while this material cannot be saved (own request waiting for approval, or another user's open request). */
+  workflowReadOnly = false;
+  /** Set by Material Enrichment Update's Submit: the saved change is also sent to the Team Leader. */
+  protected workflowSubmit = false;
+
+  /** Save / Submit go to the Team Leader instead of writing the material record. */
+  get usesApproval(): boolean {
+    return this.workflowMe?.mode === 'request';
+  }
 
   @ViewChild('enrichedAttributeTable') enrichedAttributeTable!: Table;
   @ViewChild('enrichedManfuactureTable') enrichedManufacturerReferenceTable!: Table;
@@ -331,7 +353,8 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
 
         // Ensure template bindings update after async data load
         try { this.cdr.detectChanges(); } catch (e) {}
-        this.afterEnrichmentLoaded();
+        // approval workflow: the employee's own draft goes over the record first (no-op in 'direct' mode)
+        this.loadWorkflowDraft(params.get('item_code'), params.get('template_id'), () => this.afterEnrichmentLoaded());
 
 
       },
@@ -622,6 +645,12 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
       ...this.saveExtras()
     };
 
+    // approval workflow: the change is kept as a draft / sent to the Team Leader, the record is not written
+    if (this.usesApproval) {
+      this.saveForApproval(enrichedData);
+      return;
+    }
+
     this.apiService.updateItemMaster<itemMasterFullDataModel>(`im-dropdown`, this.formData.id!, enrichedData).subscribe({
       next: () => {
         this.resetAttributes();
@@ -632,6 +661,87 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
 
       },
       error: (err) => this.errorHandlerService.handleAndAssign(err, msg => this.apiErrorMessage = msg, 'Save Failed'),
+    });
+  }
+
+  // ---------- approval workflow ----------
+
+  /**
+   * After a material has loaded: in 'request' mode, put the user's own open change (draft, submitted or
+   * rejected) over it and say so; note another user's open request. Then done(). 'direct' mode: just done().
+   */
+  protected loadWorkflowDraft(itemCode: string | null, templateId: string | null, done: () => void): void {
+    this.workflowNote = null;
+    this.workflowReadOnly = false;
+    this.workflow.me().subscribe(me => {
+      this.workflowMe = me;
+      if (me?.mode !== 'request' || !itemCode || !Number(templateId)) { done(); return; }
+      this.workflow.openRequest(itemCode, Number(templateId)).subscribe({
+        next: ({ request, other }) => {
+          const tl = me.team?.leader?.name || 'your Team Leader';
+          if (request) {
+            this.applyRequestPayload(request.payload);
+            if (request.status === 'REJECTED') {
+              this.workflowNote = { tone: 'danger', text: `Rejected by ${request.reviewer_name || tl}: "${request.remarks}". ` +
+                'Your change is loaded below: correct it and submit again.' };
+            } else if (request.status === 'SUBMITTED') {
+              this.workflowReadOnly = true;
+              this.workflowNote = { tone: 'warn', text: `Submitted to ${tl} on ${formatDateTime(request.submitted_at)}, ` +
+                'waiting for approval. Your submitted change is shown; it cannot be changed until it is approved or rejected.' };
+            } else {
+              this.workflowNote = { tone: 'info', text: `Your draft (saved ${formatDateTime(request.updated_at)}) is loaded. ` +
+                'Only you can see it until you submit it.' };
+            }
+          } else if (other) {
+            this.workflowReadOnly = true;
+            this.workflowNote = { tone: 'warn', text: `${other.author} has an open change request for this material ` +
+              `(${other.status_label}). Your changes cannot be saved until it is approved or withdrawn.` };
+          }
+          try { this.cdr.detectChanges(); } catch (e) {}
+          done();
+        },
+        error: () => done(),
+      });
+    });
+  }
+
+  /** Puts a saved change (body of a save: enriched_data, enriched_mf_data) on the enriched side of the form. */
+  private applyRequestPayload(payload: any): void {
+    const enriched = payload?.enriched_data || {};
+    if (Array.isArray(enriched.attributes)) this.enrished_attributeForm = cloneDeep(enriched.attributes);
+    const src: any = this.enrshed_item_source;
+    if (src) {
+      for (const k of ['short_desc', 'company_code', 'basic_text', 'internal_comments', 'inspection_text', 'po_text']) {
+        if (enriched[k] !== undefined) src[k] = enriched[k];
+      }
+    }
+    if (Array.isArray(payload?.enriched_mf_data)) {
+      this.enrished_manufacturer_reference = cloneDeep(payload.enriched_mf_data);
+      this.manu_index = 1;
+      this.enrished_manufacturer_reference.forEach(mf => mf.uuid = this.manu_index++);
+    }
+  }
+
+  /** 'request' mode save: draft (Save / Save Draft) or draft + submit to the Team Leader (Submit). */
+  private saveForApproval(body: itemMasterFullDataModel): void {
+    const submit = this.workflowSubmit;
+    this.workflowSubmit = false;
+    this.workflow.save(body, submit).subscribe({
+      next: () => {
+        // same as after a direct save
+        this.resetAttributes();
+        this.loadDropdowns();
+        this.resetCancadingDropdowns("n");
+        this.loadData();
+        const tl = this.workflowMe?.team?.leader?.name || 'your Team Leader';
+        if (submit) this.notify.success('Submitted for approval', `Sent to ${tl}. The material is updated when it is approved.`);
+        else this.notify.success('Draft saved', 'Only you can see it. Submit it when ready for approval.');
+      },
+      error: (err) => {
+        const msg = WorkflowService.message(err, 'Save failed.');
+        this.apiErrorMessage = msg;
+        this.notify.error(submit ? 'Submit Failed' : 'Save Failed', msg);
+      },
     });
   }
 

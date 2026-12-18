@@ -571,6 +571,12 @@ $shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
   i { color: $orange; font-size: 11px; margin-right: 2px; }
 }
 
+/* approval workflow note under the title (own draft / waiting for approval / rejected) */
+.im2-wf-note { padding: 3px 8px; border-radius: 4px; font-size: 12px; }
+.im2-wf-info { background: #eef4ff; color: #1e40af; i { color: #2563eb; } }
+.im2-wf-warn { background: #fff7e6; color: #92400e; i { color: #d97706; } }
+.im2-wf-danger { background: #fdecec; color: #991b1b; i { color: #dc2626; } }
+
 .im2-section {
   display: flex;
   flex-direction: column;

@@ -18,6 +18,11 @@
         </button>
       </div>
       <div class="im2-note" *ngIf="historyNote"><i class="pi pi-history"></i> {{ historyNote }}</div>
+      <!-- approval workflow: own draft loaded / waiting for approval / rejected (none in 'direct' mode) -->
+      <div class="im2-note im2-wf-note" *ngIf="workflowNote" [ngClass]="'im2-wf-' + workflowNote.tone">
+        <i class="pi" [ngClass]="workflowNote.tone === 'danger' ? 'pi-times-circle' : workflowNote.tone === 'warn' ? 'pi-clock' : 'pi-file-edit'"></i>
+        {{ workflowNote.text }}
+      </div>
     </div>
 
     <div class="im2-actions">
@@ -36,11 +41,12 @@
         title="Discard unsaved changes and reload the current record">
         <i class="pi pi-refresh"></i> Reset
       </button>
-      <button appCan="create,edit" type="button" class="im2-btn" (click)="saveDraft()" [disabled]="!hasItem">
+      <button appCan="create,edit" type="button" class="im2-btn" (click)="saveDraft()" [disabled]="!hasItem || workflowReadOnly">
         <i class="pi pi-save"></i> Save Draft
       </button>
-      <button appCan="create,edit" type="button" class="im2-btn im2-btn-primary" (click)="submitToQC()" [disabled]="!hasItem">
-        <i class="pi pi-send"></i> Submit to QC
+      <!-- approval workflow ('request' mode): Submit sends the change to the employee's Team Leader -->
+      <button appCan="create,edit" type="button" class="im2-btn im2-btn-primary" (click)="submitToQC()" [disabled]="!hasItem || workflowReadOnly">
+        <i class="pi pi-send"></i> {{ usesApproval ? 'Submit to TL' : 'Submit to QC' }}
       </button>
     </div>
   </div>

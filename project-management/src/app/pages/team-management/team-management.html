@@ -1,0 +1,82 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-sitemap text-primary me-2"></i>
+          <h5 class="mb-0 page-title">Team Management</h5>
+          <button pButton type="button" class="ms-auto" icon="pi pi-plus" label="New team" size="small"
+            (click)="newTeamOpen = true"></button>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2">
+      <p class="tm-help">
+        Each employee belongs to one team. Material changes they submit go to that team's Team Leader, who sees
+        them in <b>TL Approvals</b>. Setting a Team Leader is all it takes to give them that dashboard.
+      </p>
+
+      <div class="tm-grid">
+        <p-card *ngFor="let team of teams" [class.tm-inactive]="!team.is_active">
+          <div class="tm-head">
+            <div>
+              <div class="tm-code">{{ team.code }}</div>
+              <div class="tm-name">{{ team.name }}</div>
+            </div>
+            <div class="tm-badges">
+              <p-tag *ngIf="team.pending_count" severity="warn" [value]="team.pending_count + ' pending'"></p-tag>
+              <p-tag *ngIf="!team.is_active" severity="secondary" value="Inactive"></p-tag>
+            </div>
+          </div>
+
+          <label>Team Leader</label>
+          <p-select [options]="opts[team.id]?.leaders ?? []" optionLabel="label" optionValue="id" [ngModel]="team.leader?.id ?? null"
+            (ngModelChange)="setLeader(team, $event)" [filter]="true" filterBy="label" [showClear]="true"
+            placeholder="Select Team Leader" appendTo="body" styleClass="w-100"></p-select>
+
+          <label class="mt-3">Employees <span class="tm-count">{{ team.members.length }}</span></label>
+          <ul class="tm-members">
+            <li *ngFor="let m of team.members">
+              <span>{{ m.name }} <span class="tm-user">({{ m.username }})</span></span>
+              <button pButton type="button" icon="pi pi-times" size="small" [text]="true" severity="danger"
+                title="Remove from team" (click)="removeMember(team, m)"></button>
+            </li>
+            <li *ngIf="!team.members.length" class="tm-empty">No employees yet.</li>
+          </ul>
+
+          <div class="tm-add">
+            <p-multiselect [options]="opts[team.id]?.members ?? []" optionLabel="label" optionValue="id"
+              [(ngModel)]="toAdd[team.id]" [filter]="true" filterBy="label" placeholder="Add employees…"
+              appendTo="body" display="chip" styleClass="w-100"></p-multiselect>
+            <button pButton type="button" icon="pi pi-user-plus" label="Add" [disabled]="!toAdd[team.id]?.length"
+              (click)="addMembers(team)"></button>
+          </div>
+
+          <div class="tm-foot">
+            <button pButton type="button" size="small" [text]="true" severity="secondary"
+              [label]="team.is_active ? 'Deactivate team' : 'Activate team'" (click)="toggleActive(team)"></button>
+          </div>
+        </p-card>
+      </div>
+      <div *ngIf="loading" class="tm-empty"><i class="pi pi-spin pi-spinner"></i> Loading…</div>
+    </div>
+
+    <p-dialog styleClass="wf-scope" [(visible)]="newTeamOpen" header="New team" [modal]="true" [style]="{ width: '420px' }">
+      <label>Code</label>
+      <input pInputText [(ngModel)]="newCode" maxlength="10" placeholder="e.g. PIPE" class="w-100 mb-2" />
+      <label>Name</label>
+      <input pInputText [(ngModel)]="newName" maxlength="100" placeholder="e.g. Piping Team" class="w-100" />
+      <ng-template pTemplate="footer">
+        <button pButton type="button" label="Cancel" severity="secondary" [outlined]="true" (click)="newTeamOpen = false"></button>
+        <button pButton type="button" label="Create" icon="pi pi-check" [disabled]="!newCode.trim() || !newName.trim()"
+          (click)="createTeam()"></button>
+      </ng-template>
+    </p-dialog>
+    <p-confirmdialog styleClass="wf-scope" />
+  </div>
+
+</app-page-layout>

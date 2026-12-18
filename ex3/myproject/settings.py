@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     'core',
     'library',  
+    'workflow',   # Employee -> Team Leader approval of material changes
     'django_db_logger'
 
 ]
@@ -257,6 +258,11 @@ MPN_WEB_SEARCH = config('MPN_WEB_SEARCH', default=True, cast=bool)
 # number + manufacturer name -> Verified (fewer -> Partially Verified)
 MPN_MIN_DISTRIBUTOR_SITES = config('MPN_MIN_DISTRIBUTOR_SITES', default=3, cast=int)
 MPN_VERIFY_CACHE_DAYS = config('MPN_VERIFY_CACHE_DAYS', default=90, cast=int)
+
+# Employee -> Team Leader approval (workflow app). Off (default): saving a material works exactly as before and
+# the workflow screens can be set up (teams, TLs, members). On: only admins and Team Leaders save the material
+# record directly; employees Save Draft / Submit, and the record is updated when their TL approves.
+WORKFLOW_ENFORCED = config('WORKFLOW_ENFORCED', default=False, cast=bool)
 
 # Celery Config
 CELERY_BROKER_URL = 'redis://127.0.0.1:6379/0'

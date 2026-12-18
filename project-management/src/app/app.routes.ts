@@ -49,6 +49,10 @@ import { AdvancedSearch } from './pages/advanced-search/advanced-search';
 import { ItemAdvancedSearch } from './pages/item-advanced-search/item-advanced-search';
 import { LongTextSearch } from './pages/long-text-search/long-text-search';
 import { Report } from './pages/report/report';
+import { MyRequests } from './pages/my-requests/my-requests';
+import { TlDashboard } from './pages/tl-dashboard/tl-dashboard';
+import { TeamManagement } from './pages/team-management/team-management';
+import { WorkflowHistory } from './pages/workflow-history/workflow-history';
 
 export const routes: Routes = [
   { path: 'login', component: Login },
@@ -110,6 +114,11 @@ export const routes: Routes = [
       { path: 'user-management', component: UserManagement },
       { path: 'role-permissions', component: RolePermissions },
       { path: 'login-history', component: LoginHistory },
+      // Employee -> Team Leader approval of material changes (backend: ex3/workflow)
+      { path: 'my-requests', component: MyRequests },
+      { path: 'tl-dashboard', component: TlDashboard },
+      { path: 'team-management', component: TeamManagement },
+      { path: 'workflow-history', component: WorkflowHistory },
 
     ]
   },

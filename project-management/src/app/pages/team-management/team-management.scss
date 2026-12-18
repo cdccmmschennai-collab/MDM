@@ -1,0 +1,18 @@
+.tm-help { color: #4b5563; margin-bottom: 0.75rem; }
+.tm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; }
+.tm-inactive { opacity: 0.6; }
+.tm-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem; }
+.tm-code { font-size: 1.3rem; font-weight: 700; }
+.tm-name { color: #6b7280; }
+.tm-badges { display: flex; gap: 0.35rem; }
+.tm-count { background: #e5e7eb; border-radius: 999px; padding: 0 0.45rem; font-size: 0.8rem; }
+.tm-members { list-style: none; padding: 0; margin: 0.25rem 0 0.5rem; max-height: 260px; overflow: auto;
+  border: 1px solid #e5e7eb; border-radius: 6px; }
+.tm-members li { display: flex; justify-content: space-between; align-items: center; padding: 0.15rem 0.6rem; }
+.tm-members li + li { border-top: 1px solid #f3f4f6; }
+.tm-user { color: #9ca3af; font-size: 0.85rem; }
+.tm-empty { color: #6b7280; font-style: italic; padding: 0.5rem 0.6rem; }
+.tm-add { display: flex; gap: 0.5rem; align-items: flex-start; }
+.tm-add p-multiselect { flex: 1; min-width: 0; }
+.tm-foot { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+label { display: block; margin-bottom: 0.25rem; font-weight: 500; }

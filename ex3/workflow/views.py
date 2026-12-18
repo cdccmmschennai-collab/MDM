@@ -1,0 +1,355 @@
+"""
+API of the material change workflow, under /api/workflow/.
+
+Employee   GET  me/                                  workflow mode of the logged-in user (+ team, TL)
+           GET  my-requests/?status=                 own requests (drafts are visible to their author only)
+           GET  requests/open/?item_code=&template_id=   own open request for a material (+ who else has one)
+           POST requests/save/   {enriched_data, enriched_mf_data, isenrichedCompleted, submit}
+           POST requests/<id>/submit/ | withdraw/
+TL         GET  tl/summary/                          counts for the dashboard tiles / menu badge
+           GET  tl/requests/?status=&team=&search=&from=&to=&page=&page_size=
+           POST requests/<id>/approve/ {remarks, force} | reject/ {remarks}
+All        GET  requests/<id>/                       detail + diff + history (only requests the user may see)
+Admin      teams/ (list, create, update), teams/<id>/leader/, teams/<id>/members/, teams/users/
+Admin, TL  GET  history/?team=&action=&item_code=&user=&from=&to=   (+ history/export/)
+"""
+from datetime import timedelta
+from io import BytesIO
+
+from django.db.models import Count, Prefetch, Q
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from openpyxl import Workbook
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.models import User
+from core.permissions import IsAdminRole, user_is_admin
+
+from . import services
+from .diff import build_diff
+from .models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
+from .permissions import CanEditMaterials, IsTeamLeaderOrAdmin
+from .serializers import (EventSerializer, RequestDetailSerializer, RequestListSerializer, TeamSerializer)
+
+DECIDED_WINDOW_DAYS = 30      # Approved / Rejected tabs: last 30 days unless a date range is given
+MAX_PAGE_SIZE = 200
+
+
+def error(exc):
+    return Response({'error': exc.message, 'code': exc.code}, status=exc.status)
+
+
+def paginate(request, qs, serializer_class):
+    try:
+        page = max(1, int(request.query_params.get('page', 1)))
+        size = min(MAX_PAGE_SIZE, max(1, int(request.query_params.get('page_size', 25))))
+    except ValueError:
+        page, size = 1, 25
+    count = qs.count()
+    rows = qs[(page - 1) * size: page * size]
+    return Response({'count': count, 'page': page, 'page_size': size,
+                     'results': serializer_class(rows, many=True).data})
+
+
+def date_range(qs, request, field):
+    date_from = parse_date(request.query_params.get('from') or '')
+    date_to = parse_date(request.query_params.get('to') or '')
+    if date_from:
+        qs = qs.filter(**{f'{field}__date__gte': date_from})
+    if date_to:
+        qs = qs.filter(**{f'{field}__date__lte': date_to})
+    return qs, bool(date_from or date_to)
+
+
+def team_brief(team):
+    if not team:
+        return None
+    return {'id': team.id, 'code': team.code, 'name': team.name,
+            'leader': {'id': team.leader.id, 'name': services.display_name(team.leader)} if team.leader else None}
+
+
+# ---------------------------------------------------------------- employee
+
+class WorkflowMeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        led = list(services.led_teams(user))
+        return Response({
+            'enforced': services.enforced(),
+            # 'request' = Save / Submit go to the TL; 'direct' = saves write the material record as before
+            'mode': 'request' if services.uses_requests(user) else 'direct',
+            'is_admin': user_is_admin(user),
+            'is_team_leader': bool(led),
+            'led_teams': [{'id': t.id, 'code': t.code, 'name': t.name} for t in led],
+            'team': team_brief(services.user_team(user)),
+        })
+
+
+class MyRequestsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = MCR.objects.select_related('author', 'team', 'reviewer', 'item_code').filter(author=request.user)
+        st = (request.query_params.get('status') or '').upper()
+        if st == 'OPEN':
+            qs = qs.filter(status__in=MCR.OPEN)
+        elif st in dict(MCR.STATUS_CHOICES):
+            qs = qs.filter(status=st)
+        return paginate(request, qs.order_by('-updated_at'), RequestListSerializer)
+
+
+class OpenRequestView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        item_code = (request.query_params.get('item_code') or '').strip()
+        try:
+            template_id = int(request.query_params.get('template_id') or '')
+        except ValueError:
+            return Response({'error': 'item_code and template_id are required'}, status=status.HTTP_400_BAD_REQUEST)
+        mine, other = services.open_request_for(request.user, item_code, template_id)
+        return Response({
+            'request': RequestDetailSerializer(mine).data if mine else None,
+            'other': {'id': other.id, 'author': services.display_name(other.author), 'status': other.status,
+                      'status_label': other.get_status_display()} if other else None,
+        })
+
+
+class SaveRequestView(APIView):
+    permission_classes = [CanEditMaterials]
+
+    def post(self, request):
+        try:
+            req = services.save_draft(request.user, request.data, submit=bool(request.data.get('submit')))
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response(RequestListSerializer(req).data, status=status.HTTP_200_OK)
+
+
+# ---------------------------------------------------------------- one request
+
+class RequestDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        req = get_object_or_404(services.visible_requests(request.user), pk=pk)
+        data = RequestDetailSerializer(req).data
+        reviewer = services.can_review(request.user, req) and (
+            req.author_id != request.user.id or user_is_admin(request.user))
+        data.update({
+            'diff': build_diff(req),
+            'stale': req.status == MCR.SUBMITTED and services.is_stale(req),
+            'can_review': bool(reviewer and req.status == MCR.SUBMITTED),
+            'is_author': req.author_id == request.user.id,
+        })
+        return Response(data)
+
+
+class RequestActionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk, verb):
+        user, data = request.user, request.data
+        try:
+            if verb == 'submit':
+                if not CanEditMaterials().has_permission(request, self):
+                    return Response({'error': CanEditMaterials.message}, status=status.HTTP_403_FORBIDDEN)
+                req = services.submit(user, pk)
+            elif verb == 'withdraw':
+                req = services.withdraw(user, pk)
+            elif verb in ('approve', 'reject'):
+                if not IsTeamLeaderOrAdmin().has_permission(request, self):
+                    return Response({'error': 'Request not found.'}, status=status.HTTP_404_NOT_FOUND)
+                if verb == 'approve':
+                    req = services.approve(user, pk, remarks=(data.get('remarks') or '').strip(),
+                                           force=bool(data.get('force')))
+                else:
+                    req = services.reject(user, pk, data.get('remarks'))
+            else:
+                return Response({'error': 'Unknown action'}, status=status.HTTP_404_NOT_FOUND)
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response(RequestListSerializer(req).data)
+
+
+# ---------------------------------------------------------------- TL dashboard
+
+class TLSummaryView(APIView):
+    permission_classes = [IsTeamLeaderOrAdmin]
+
+    def get(self, request):
+        qs = services.tl_requests(request.user)
+        since = timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS)
+        counts = qs.aggregate(
+            pending=Count('id', filter=Q(status=MCR.SUBMITTED)),
+            approved=Count('id', filter=Q(status=MCR.APPROVED, decided_at__gte=since)),
+            rejected=Count('id', filter=Q(status=MCR.REJECTED)),
+        )
+        teams = Team.objects.filter(is_active=True) if user_is_admin(request.user) else services.led_teams(request.user)
+        latest = qs.filter(status=MCR.SUBMITTED).order_by('-submitted_at').values_list('submitted_at', flat=True).first()
+        return Response({
+            **counts,
+            'latest_submitted_at': latest,
+            'window_days': DECIDED_WINDOW_DAYS,
+            'teams': [team_brief(t) for t in teams.select_related('leader')],
+        })
+
+
+class TLRequestsView(APIView):
+    permission_classes = [IsTeamLeaderOrAdmin]
+
+    def get(self, request):
+        params = request.query_params
+        qs = services.tl_requests(request.user)
+        st = (params.get('status') or MCR.SUBMITTED).upper()
+        if st != 'ALL':
+            qs = qs.filter(status=st)
+        if (params.get('team') or '').isdigit():
+            qs = qs.filter(team_id=params['team'])
+        search = (params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(Q(item_code__material_code__icontains=search) | Q(item_code__short_desc__icontains=search)
+                           | Q(author__username__icontains=search) | Q(author__first_name__icontains=search)
+                           | Q(author__last_name__icontains=search))
+        qs, ranged = date_range(qs, request, 'submitted_at')
+        # finished requests: last DECIDED_WINDOW_DAYS days unless a date range is given
+        # (Pending and Rejected are still open, so they are always shown in full)
+        since = timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS)
+        if not ranged and st == MCR.APPROVED:
+            qs = qs.filter(decided_at__gte=since)
+        elif not ranged and st == MCR.WITHDRAWN:
+            qs = qs.filter(updated_at__gte=since)
+        order = 'submitted_at' if st == MCR.SUBMITTED else '-submitted_at'     # pending: oldest first
+        return paginate(request, qs.order_by(order, 'id'), RequestListSerializer)
+
+
+# ---------------------------------------------------------------- Admin: teams
+
+class TeamViewSet(viewsets.ViewSet):
+    permission_classes = [IsAdminRole]
+
+    @staticmethod
+    def _teams():
+        return (Team.objects.select_related('leader')
+                .prefetch_related(Prefetch('memberships', queryset=TeamMembership.objects.select_related('user')
+                                           .order_by('user__first_name', 'user__username')))
+                .annotate(pending_count=Count('requests', filter=Q(requests__status=MCR.SUBMITTED))))
+
+    def list(self, request):
+        return Response(TeamSerializer(self._teams(), many=True).data)
+
+    def retrieve(self, request, pk=None):
+        return Response(TeamSerializer(get_object_or_404(self._teams(), pk=pk)).data)
+
+    def create(self, request):
+        try:
+            team = services.create_team(request.user, request.data.get('code'), request.data.get('name'))
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response(TeamSerializer(self._teams().get(pk=team.pk)).data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, pk=None):
+        team = get_object_or_404(Team, pk=pk)
+        services.update_team(request.user, team, name=request.data.get('name'), is_active=request.data.get('is_active'))
+        return Response(TeamSerializer(self._teams().get(pk=team.pk)).data)
+
+    @action(detail=True, methods=['post'])
+    def leader(self, request, pk=None):
+        """{user_id} sets the Team Leader (null removes it). The TL's dashboard works at once."""
+        team = get_object_or_404(Team, pk=pk)
+        user_id = request.data.get('user_id')
+        user = get_object_or_404(User, pk=user_id) if user_id else None
+        try:
+            services.set_leader(request.user, team, user)
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response(TeamSerializer(self._teams().get(pk=team.pk)).data)
+
+    @action(detail=True, methods=['post'])
+    def members(self, request, pk=None):
+        """{user_ids: [...]} adds the users to the team (moving them from another team)."""
+        team = get_object_or_404(Team, pk=pk)
+        ids = request.data.get('user_ids') or []
+        if not isinstance(ids, list) or not all(str(i).isdigit() for i in ids):
+            return Response({'error': 'user_ids must be a list of ids'}, status=status.HTTP_400_BAD_REQUEST)
+        users = list(User.objects.filter(pk__in=ids))
+        if len(users) != len(set(map(int, ids))):
+            return Response({'error': 'Unknown user id'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            services.add_members(request.user, team, users)
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response(TeamSerializer(self._teams().get(pk=team.pk)).data)
+
+    @action(detail=True, methods=['delete'], url_path=r'members/(?P<user_id>\d+)')
+    def remove_member(self, request, pk=None, user_id=None):
+        team = get_object_or_404(Team, pk=pk)
+        try:
+            services.remove_member(request.user, team, get_object_or_404(User, pk=user_id))
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response(TeamSerializer(self._teams().get(pk=team.pk)).data)
+
+    @action(detail=False, methods=['get'])
+    def users(self, request):
+        """Active users with their current team / led team (for the member and TL pickers)."""
+        teams = {m.user_id: m.team.code for m in TeamMembership.objects.select_related('team')}
+        leads = {}
+        for t in Team.objects.exclude(leader=None):
+            leads.setdefault(t.leader_id, []).append(t.code)
+        users = User.objects.filter(is_active=True).select_related('role').order_by('first_name', 'username')
+        return Response([{
+            'id': u.id, 'username': u.username, 'name': services.display_name(u),
+            'role': u.role.name if u.role else None, 'team': teams.get(u.id), 'leads': leads.get(u.id, []),
+        } for u in users])
+
+
+# ---------------------------------------------------------------- history
+
+class HistoryView(APIView):
+    """Workflow history. Admin: everything. TL: events of the teams they lead."""
+    permission_classes = [IsTeamLeaderOrAdmin]
+    MAX_EXPORT = 20000
+
+    def queryset(self, request):
+        params = request.query_params
+        qs = WorkflowEvent.objects.select_related('actor', 'subject_user', 'team', 'request')
+        if not user_is_admin(request.user):
+            qs = qs.filter(team__in=services.led_teams(request.user)).exclude(to_status=MCR.DRAFT)
+        if (params.get('team') or '').isdigit():
+            qs = qs.filter(team_id=params['team'])
+        if params.get('action'):
+            qs = qs.filter(action=params['action'].upper())
+        if params.get('item_code'):
+            qs = qs.filter(request__item_code__material_code__icontains=params['item_code'].strip())
+        if (params.get('user') or '').isdigit():
+            qs = qs.filter(Q(actor_id=params['user']) | Q(request__author_id=params['user'])
+                           | Q(subject_user_id=params['user']))
+        qs, _ = date_range(qs, request, 'at')
+        return qs.order_by('-at', '-id')
+
+    def get(self, request, export=False):
+        qs = self.queryset(request)
+        if not export:
+            return paginate(request, qs, EventSerializer)
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Workflow History'
+        ws.append(['Date', 'Team', 'Material Code', 'Request', 'Action', 'By', 'User', 'From', 'To', 'Remarks'])
+        for e in EventSerializer(qs[:self.MAX_EXPORT], many=True).data:
+            ws.append([e['at'], e['team_code'], e['material_code'], e['request'], e['action_label'], e['actor_name'],
+                       e['subject_name'], e['from_status'], e['to_status'], e['remarks']])
+        out = BytesIO()
+        wb.save(out)
+        resp = HttpResponse(out.getvalue(),
+                            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        resp['Content-Disposition'] = 'attachment; filename="workflow_history.xlsx"'
+        return resp

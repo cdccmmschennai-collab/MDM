@@ -1149,54 +1149,34 @@ class ItemMasterDropdownAPIView(APIView):
     
     @staticmethod
     def _mark_completed(item_master, classification_id):
-        """Flag the item as enriched-complete: on its ClassificationValue when it has one,
-        and always on the ItemMaster row (the only flag for source-only items)."""
-        if classification_id:
-            ClassificationValue.objects.filter(id=classification_id).update(isCompleted=True)
-        ItemMaster.objects.filter(pk=item_master.pk).update(isCompleted=True)
+        """Flag the item as enriched-complete (see library/services/item_master_writer.py)."""
+        from .services.item_master_writer import mark_completed
+        mark_completed(item_master, classification_id)
 
     def put(self, request):
         enriched_data = request.data.get('enriched_data')
         enriched_mf_data = request.data.get('enriched_mf_data')
         isenrichedCompleted =request.data.get('isenrichedCompleted')
-        
-        
+
+
         if not enriched_data:
                 return Response({'error': 'enriched data and enrished manufacture reference are required'}, status=status.HTTP_400_BAD_REQUEST)
+        # Employee -> Team Leader approval (workflow app): with WORKFLOW_ENFORCED on, only admins and Team
+        # Leaders write the material record directly; employees use Save / Submit (workflow/requests/save/).
+        # With the flag off (default) nothing changes.
+        from workflow.services import direct_save_refusal
+        refusal = direct_save_refusal(request.user)
+        if refusal:
+            return Response({'error': refusal}, status=status.HTTP_403_FORBIDDEN)
         # another open copy of Material Enrichment Update is editing this material (edit_lock.py)
         from .edit_lock import save_conflict
         conflict = save_conflict(request, enriched_data.get('item_code'))
         if conflict:
             return conflict
-        enriched_data['manufacturerReferences'] = enriched_mf_data
-        master_id = enriched_data.get('id')
-
-        if master_id:
-            try:
-                instance = ItemMaster.objects.get(id=master_id)
-            except ItemMaster.DoesNotExist:
-                    return Response({'error': 'ItemMaster not found for given id'},status=status.HTTP_404_NOT_FOUND)
-            # Update existing record
-            serializer = ItemMasterSerializer(instance, data=enriched_data, partial=True)
-            serializer.attributes=enriched_data.get('attributes',[])
-            serializer.manufacturerReferences=enriched_data.get('manufacturerReferences',[])
-            if serializer.is_valid():
-                serializer.save(modified_by=request.user.id)
-                if isenrichedCompleted:
-                    self._mark_completed(serializer.instance, enriched_data.get('classification'))
-                return Response(serializer.data, status=status.HTTP_200_OK)
-            else:
-                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        # Create new record
-        serializer = ItemMasterSerializer(data=enriched_data)
-        serializer.is_valid(raise_exception=True)
-        serializer.save(created_by=request.user.id,modified_by=request.user.id)
-        if isenrichedCompleted:
-            self._mark_completed(serializer.instance, enriched_data.get('classification'))
-
-        
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        # create / update the record: library/services/item_master_writer.py (same code as before)
+        from .services.item_master_writer import save_enrichment
+        data, http_status = save_enrichment(enriched_data, enriched_mf_data, isenrichedCompleted, request.user.id)
+        return Response(data, status=http_status)
       
     
 class StartDownloadData(ModelRoutePermissionMixin, APIView):

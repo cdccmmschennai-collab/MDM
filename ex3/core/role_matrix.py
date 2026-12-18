@@ -50,6 +50,12 @@ PAGES = [
     ("user-management", "User Management"),
     ("role-permissions", "Role Permissions"),
     ("login-history", "Login History"),
+    # Employee -> Team Leader approval (workflow app). Access follows the team assignment, not these flags:
+    # a team's TL gets TL Approvals, a team member My Material Requests (workflow/menu.py); admins see all.
+    ("my-requests", "My Material Requests"),
+    ("tl-dashboard", "TL Approvals"),
+    ("team-management", "Team Management"),
+    ("workflow-history", "Workflow History"),
 ]
 
 SETUP = ["project-configuration", "data-source", "data-source-1", "template-master"]
@@ -64,6 +70,7 @@ CATALOGUE = [
 ]
 SEARCH = ["advanced-search", "item-search", "long-text-search", "report"]
 ADMINISTRATION = ["user-management", "role-permissions", "login-history"]
+WORKFLOW = ["my-requests", "tl-dashboard", "team-management", "workflow-history"]
 
 ADMIN_ROLE = "Admin"
 
@@ -72,24 +79,28 @@ ROLE_MATRIX = {
     ADMIN_ROLE: (True, {
         "SETUP": "VCEDX", "REFERENCE": "VCEDX", "CATALOGUE": "VCEDX",
         "SEARCH": "VX", "ADMINISTRATION": "VCEDX",
+        "WORKFLOW": "VCEDX",
     }),
     "Project Manager": (False, {
         "SETUP": "VCEDX", "REFERENCE": "VX", "CATALOGUE": "VX",
         "SEARCH": "VX", "ADMINISTRATION": "",
+        "WORKFLOW": "",
     }),
     "Team Leader": (False, {
         "SETUP": "V", "REFERENCE": "VCEX", "CATALOGUE": "VCEDX",
         "SEARCH": "VX", "ADMINISTRATION": "",
+        "WORKFLOW": "",
     }),
     "Catalogue Engineer": (False, {
         "SETUP": "V", "REFERENCE": "V", "CATALOGUE": "VCE",
         "SEARCH": "VX", "ADMINISTRATION": "",
+        "WORKFLOW": "",
     }),
 }
 
 GROUPS = {
     "SETUP": SETUP, "REFERENCE": REFERENCE, "CATALOGUE": CATALOGUE,
-    "SEARCH": SEARCH, "ADMINISTRATION": ADMINISTRATION,
+    "SEARCH": SEARCH, "ADMINISTRATION": ADMINISTRATION, "WORKFLOW": WORKFLOW,
 }
 
 FLAG_FIELDS = {

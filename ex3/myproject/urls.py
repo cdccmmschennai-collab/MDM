@@ -19,6 +19,7 @@ from django.urls import include, path
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/workflow/', include("workflow.urls")),   # Employee -> TL approval of material changes
     path('api/', include("library.urls")),
     path('',include("core.urls"))
 ]

@@ -39,6 +39,8 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boo
     ],
   },
   { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
+  // Employee -> Team Leader approval: shown only with at least one permitted screen (team members, TLs, admins)
+  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'team-management', 'workflow-history'] },
   // main header of its own (was under Project): opens the Report page directly
   { label: 'Report', icon: 'pi pi-chart-bar', routes: ['report'], direct: true },
 ];

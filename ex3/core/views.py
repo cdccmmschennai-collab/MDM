@@ -60,13 +60,17 @@ class UserMenuView(APIView):
             return Response([item(p, full) for p in sorted(Page.objects.all(), key=menu_key)])
 
         role_id = getattr(user, 'role_id', None)
-        if not role_id:
-            return Response([])
-
-        perms = (RolePermission.objects.filter(role_id=role_id, can_view=True)
-                 .select_related('page'))
-        perms = sorted(perms, key=lambda p: menu_key(p.page))
-        return Response([item(p.page, {f: getattr(p, f) for f in FLAGS}) for p in perms])
+        items = []
+        if role_id:
+            perms = (RolePermission.objects.filter(role_id=role_id, can_view=True)
+                     .select_related('page'))
+            perms = sorted(perms, key=lambda p: menu_key(p.page))
+            items = [item(p.page, {f: getattr(p, f) for f in FLAGS}) for p in perms]
+        # Workflow screens follow the team assignment, not the role: a team's Team Leader gets the TL Approvals
+        # dashboard, a team member gets My Material Requests (workflow/menu.py). Nothing is added otherwise.
+        from workflow.menu import extra_menu_items
+        items += extra_menu_items(user, {i['url'] for i in items}, item)
+        return Response(items)
 
 
 class MeView(APIView):

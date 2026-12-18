@@ -153,3 +153,52 @@ table {
     outline-offset: 2px;
   }
 }
+
+/* ---------- Workflow screens: orange buttons ----------
+   My Material Requests, TL Approvals, Team Management, Workflow History and the request review panel carry
+   the class wf-scope (page, dialogs, confirm dialogs). Same orange as the rest of the app (#f57c00).
+   - solid buttons (black in the Noir theme)          -> orange background, white text
+   - outlined / secondary / text buttons (white)      -> white background, orange border and text
+   Approve (success) and Reject / Withdraw / Remove (danger) keep their green / red. */
+.wf-scope {
+  .p-button:not(.p-button-success):not(.p-button-danger) {
+    border-radius: 6px;
+    font-weight: 500;
+
+    &:focus-visible {
+      outline: 2px solid #f57c00;
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+
+    // solid (primary): orange
+    &:not(.p-button-outlined):not(.p-button-text):not(.p-button-secondary):not(.p-button-link) {
+      background: #f57c00;
+      border: 1px solid #f57c00;
+      color: #fff;
+
+      &:not(:disabled):hover,
+      &:not(:disabled):active {
+        background: #e06f00;
+        border-color: #e06f00;
+        color: #fff;
+      }
+    }
+
+    // white (outlined, secondary, text): orange border and text
+    &.p-button-outlined,
+    &.p-button-text,
+    &.p-button-secondary {
+      background: #fff;
+      border: 1px solid #f57c00;
+      color: #f57c00;
+
+      &:not(:disabled):hover,
+      &:not(:disabled):active {
+        background: #fff3e6;
+        border-color: #e06f00;
+        color: #e06f00;
+      }
+    }
+  }
+}

@@ -1,0 +1,97 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-inbox text-primary me-2"></i>
+          <h5 class="mb-0 page-title">My Material Requests</h5>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2">
+
+      <div class="mr-team" *ngIf="me">
+        <ng-container *ngIf="me.team; else noTeam">
+          <i class="pi pi-users"></i> Team <b>{{ me.team.code }}</b> · Team Leader
+          <b>{{ me.team.leader?.name || 'not assigned yet' }}</b>
+        </ng-container>
+        <ng-template #noTeam>
+          <i class="pi pi-info-circle"></i> You are not assigned to a team yet. Ask the Admin to add you to your team
+          before submitting changes.
+        </ng-template>
+        <span class="mr-mode" *ngIf="me.mode === 'direct' && !me.enforced">
+          · Approval is not required yet: saves in Material Enrichment still update the record directly.
+        </span>
+      </div>
+
+      <p-card>
+        <div class="mr-toolbar">
+          <div>
+            <label>Status</label>
+            <p-select [options]="statusOptions" optionLabel="label" optionValue="value" [(ngModel)]="status"
+              (onChange)="reload()" styleClass="mr-select"></p-select>
+          </div>
+          <button pButton type="button" icon="pi pi-refresh" label="Refresh" severity="secondary" [outlined]="true"
+            (click)="load()"></button>
+        </div>
+
+        <p-table [value]="rows" [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [totalRecords]="total"
+          [paginator]="true" [rows]="pageSize" [first]="first" [rowsPerPageOptions]="[25, 50, 100]"
+          [loading]="loading" dataKey="id" showGridlines
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords}" [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th>Material Code</th>
+              <th>Material Name</th>
+              <th>Status</th>
+              <th>Last saved</th>
+              <th>Submitted</th>
+              <th>TL remarks</th>
+              <th style="width: 1%">Actions</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-row>
+            <tr>
+              <td>{{ row.material_code }}</td>
+              <td>{{ row.material_name }}</td>
+              <td>
+                <p-tag [value]="row.status === 'SUBMITTED' ? 'Waiting for approval' : row.status_label"
+                  [severity]="severity(row.status)"></p-tag>
+                <div class="mr-by" *ngIf="row.reviewer_name">{{ row.reviewer_name }} · {{ fmt(row.decided_at) }}</div>
+              </td>
+              <td>{{ fmt(row.updated_at) }}</td>
+              <td>{{ fmt(row.submitted_at) }}</td>
+              <td class="mr-remarks" [class.mr-rejected]="row.status === 'REJECTED'">{{ row.remarks }}</td>
+              <td class="mr-actions">
+                <button pButton type="button" size="small" icon="pi pi-eye" label="View" [outlined]="true"
+                  (click)="view(row)"></button>
+                <ng-container *ngIf="canChange(row)">
+                  <button pButton type="button" size="small" icon="pi pi-pencil" label="Edit" [outlined]="true"
+                    title="Open in Material Enrichment Update with your draft loaded" (click)="edit(row)"></button>
+                  <button pButton type="button" size="small" icon="pi pi-send"
+                    [label]="row.status === 'REJECTED' ? 'Resubmit' : 'Submit'" (click)="submit(row)"></button>
+                  <button pButton type="button" size="small" icon="pi pi-trash" severity="danger" [outlined]="true"
+                    title="Withdraw" (click)="withdraw(row)"></button>
+                </ng-container>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="7" class="mr-empty">No requests. Use Save Draft in Material Enrichment Update to start one.</td></tr>
+          </ng-template>
+        </p-table>
+      </p-card>
+    </div>
+
+    <p-dialog styleClass="wf-scope" [(visible)]="reviewOpen" [modal]="true" [style]="{ width: 'min(1000px, 96vw)' }" [draggable]="false"
+      header="Material change request" [dismissableMask]="true" (onHide)="reviewId = null">
+      <app-request-review *ngIf="reviewId" [requestId]="reviewId"></app-request-review>
+    </p-dialog>
+    <p-confirmdialog styleClass="wf-scope" />
+  </div>
+
+</app-page-layout>
