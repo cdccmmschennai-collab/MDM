@@ -181,9 +181,13 @@ class ManufacturerDetails1ViewSet(ManufacturerDetailsViewSet):
 
     def get_queryset(self):
         # one EXISTS sub-query per manufacturer: true as soon as one reference row has it
-        return super().get_queryset().annotate(
+        queryset = super().get_queryset().annotate(
             is_used=Exists(ManufacturerReferenceDetails.objects.filter(manufacturer_id=OuterRef('pk')))
         )
+        # the list shows only "Used" manufacturers; edit / delete of a single record still find every record
+        if self.action == 'list':
+            queryset = queryset.filter(is_used=True)
+        return queryset
 
 
 class ManufacturerProfileViewSet(UserTrackingModelViewSet):

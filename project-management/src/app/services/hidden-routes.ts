@@ -1,0 +1,26 @@
+/**
+ * Screens of the old "Master" menu (renamed "Master Old"), in menu order. The menu is hidden in the app:
+ * these screens show in no menu or header tab and are never the landing page. The pages, their routes and
+ * their permissions are unchanged (the current "Master" menu's screens are built on them).
+ */
+export const MASTER_OLD_ROUTES = [
+  'uoms', 'attributes', 'manufacturer-details', 'discipline', 'value-master',
+  'manufacturer-reference', 'noun-master', 'modifier-master', 'classification-value',
+  'classification-master', 'material-group', 'item-source', 'data-source',
+];
+
+/**
+ * Routes hidden from the menu only (matched by route, so renaming a page in the database does not bring it
+ * back); the backend menu and the pages themselves are unchanged.
+ * attributevalues = Attribute Values Units, item-category = Item Category, manufacturer-profile = Manufacturer
+ * Profile, template-master = Template Master, long-text-search = Long Text Search, plus the Master Old screens.
+ */
+export const HIDDEN_ROUTES = [
+  'attributevalues', 'manufacturer-profile', 'item-category', 'template-master', 'long-text-search',
+  ...MASTER_OLD_ROUTES,
+];
+
+/** True when the route (first URL segment) is hidden from the menu. */
+export function isHiddenRoute(route: string | null | undefined): boolean {
+  return HIDDEN_ROUTES.includes((route || '').trim().toLowerCase());
+}

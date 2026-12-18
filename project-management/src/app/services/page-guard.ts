@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, CanActivateChildFn, Router } from '@angular/router';
 import { map } from 'rxjs/operators';
 import { PermissionService } from './permission.service';
+import { isHiddenRoute } from './hidden-routes';
 
 /**
  * Blocks opening a screen (also by typing its URL) unless the user's role has View on it.
@@ -16,8 +17,10 @@ export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot
   return permissions.load().pipe(
     map(menu => {
       if (!route) {
-        // Landing page: send the user to their first allowed screen
-        return menu.length ? router.createUrlTree(['/', menu[0].url]) : router.createUrlTree(['/unauthorized']);
+        // Landing page: send the user to their first allowed screen shown in the menu
+        // (hidden screens, e.g. the Master Old ones, are skipped; the first allowed one if all are hidden)
+        const first = menu.find(m => !isHiddenRoute(m.url)) ?? menu[0];
+        return first ? router.createUrlTree(['/', first.url]) : router.createUrlTree(['/unauthorized']);
       }
       return permissions.can(route, 'view') ? true : router.createUrlTree(['/unauthorized']);
     }),

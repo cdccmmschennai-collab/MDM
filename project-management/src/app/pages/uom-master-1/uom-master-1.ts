@@ -21,7 +21,7 @@ import { Master1DeleteConfirm } from '../../shared/master1-delete-confirm/master
 })
 export class UomMaster1 extends Uom {
   override endpoint = 'uom-master-1';
-  override pageTitle = 'UOM Master 1';
+  override pageTitle = 'UOM Master';
 
   // UI-only state
   showFormDialog = false;

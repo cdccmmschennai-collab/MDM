@@ -256,3 +256,28 @@ class LoginHistoryTests(RoleTestBase):
         self.assertEqual(success['role_name'], 'Catalogue Engineer')
         failed = self.client_for('admin').get('/api/login-history/?status=failed').json()
         self.assertEqual([r['status'] for r in failed], ['failed'])
+
+
+class RenameMasterMenusMigrationTests(TestCase):
+    """0026: old Master screens -> '<name> (Old)', Master 1 screens lose the ' 1' (existing database)."""
+
+    def test_existing_names_are_renamed_and_reversible(self):
+        import importlib
+        from django.apps import apps as django_apps
+        from core.models import Page
+        migration = importlib.import_module('core.migrations.0026_rename_master_menus')
+        # names as they were before 0026
+        Page.objects.filter(route='uom-master-1').update(name='UOM Master 1')
+        Page.objects.filter(route='discipline-1').update(name='Discipline 1')
+        Page.objects.filter(route='uoms').update(name='UOM Master')
+        Page.objects.filter(route='discipline').update(name='Discipline')
+        migration.forwards(django_apps, None)
+        names = dict(Page.objects.filter(route__in=['uoms', 'uom-master-1', 'discipline', 'discipline-1', 'item-source-1'])
+                     .values_list('route', 'name'))
+        self.assertEqual(names, {'uoms': 'UOM Master (Old)', 'uom-master-1': 'UOM Master', 'discipline': 'Discipline (Old)',
+                                 'discipline-1': 'Discipline', 'item-source-1': 'Client Source Data'})
+        migration.forwards(django_apps, None)   # runs twice safely
+        self.assertEqual(Page.objects.get(route='uoms').name, 'UOM Master (Old)')
+        migration.backwards(django_apps, None)
+        self.assertEqual(Page.objects.get(route='uoms').name, 'UOM Master')
+        self.assertEqual(Page.objects.get(route='uom-master-1').name, 'UOM Master 1')

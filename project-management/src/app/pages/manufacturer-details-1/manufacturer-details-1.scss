@@ -196,9 +196,10 @@ $md1-content-width: 960px; // the "Existing Manufacturers" box: centred, narrowe
   border-radius: 6px;
   background: #f3f4f6;
   border: 1px solid $md1-border;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  // same font as the rest of the table (was a monospace font)
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   color: $md1-text;
 }
 

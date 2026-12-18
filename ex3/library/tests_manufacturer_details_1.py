@@ -34,14 +34,25 @@ class ManufacturerDetails1StatusTests(TestCase):
     def statuses(self):
         return [(r['manufacturer_name'], r['usage_status']) for r in self.rows()]
 
-    def test_used_once_per_manufacturer_and_not_used(self):
-        self.assertEqual(self.statuses(), [('ACME', 'Not Used'), ('SKF', 'Used')])
+    def test_list_shows_used_once_and_hides_not_used(self):
+        self.assertEqual(self.statuses(), [('SKF', 'Used')])   # ACME (Not Used) is not listed
 
     def test_status_follows_manufacturer_reference(self):
         ManufacturerReferenceDetails.objects.filter(manufacturer_part_number='6205').delete()
         self.assertIn(('SKF', 'Used'), self.statuses())   # still in the other reference
         ManufacturerReferenceDetails.objects.all().delete()
-        self.assertIn(('SKF', 'Not Used'), self.statuses())
+        self.assertEqual(self.statuses(), [])   # now Not Used: hidden
+
+    def test_not_used_record_can_still_be_opened_and_edited(self):
+        got = self.call(APIRequestFactory().get('/'), {'get': 'retrieve'}, pk=self.acme.pk)
+        self.assertEqual((got.status_code, got.data['usage_status']), (200, 'Not Used'))
+        body = {'manufacturer_code': '200', 'manufacturer_name': 'ACME LTD'}
+        updated = self.call(APIRequestFactory().put('/', body, format='json'), {'put': 'update'}, pk=self.acme.pk)
+        self.assertEqual(updated.status_code, 200)
+
+    def test_manufacturer_details_still_lists_every_record(self):
+        names = [r['manufacturer_name'] for r in self.rows(ManufacturerDetailsViewSet)]
+        self.assertEqual(names, ['ACME', 'SKF'])
 
     def test_create_and_update_ignore_a_sent_status(self):
         body = {'manufacturer_code': '300', 'manufacturer_name': 'NEWCO', 'usage_status': 'Used'}

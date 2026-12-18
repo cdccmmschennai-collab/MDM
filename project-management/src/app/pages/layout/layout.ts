@@ -9,6 +9,7 @@ import { CommonModule, Location } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { ToastModule } from "primeng/toast";
 import { LoaderService } from '../../services/loader.service';
+import { MASTER_OLD_ROUTES, isHiddenRoute } from '../../services/hidden-routes';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { PopoverModule } from 'primeng/popover';
 
@@ -26,14 +27,11 @@ interface MenuGroup {
  * permitted to view appear, and a menu with no permitted pages is hidden.
  */
 const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boolean }[] = [
-  {
-    label: 'Master', icon: 'pi pi-database', routes: [
-      'uoms', 'attributes', 'manufacturer-details', 'discipline', 'value-master',
-      'manufacturer-reference', 'noun-master', 'modifier-master', 'classification-value',
-      'classification-master', 'material-group', 'item-source', 'data-source',
-    ],
-  },
-  { label: 'Master 1', icon: 'pi pi-database', routes: ['uom-master-1', 'attribute-master-1', 'discipline-1', 'value-master-1', 'noun-master-1', 'modifier-master-1', 'material-group-1', 'item-source-1', 'data-source-1', 'manufacturer-details-1', 'manufacturer-reference-1', 'classification-value-1', 'classification-master-1'] },
+  // "Master Old" (the former "Master" menu) is hidden: its routes are in HIDDEN_ROUTES (services/hidden-routes.ts),
+  // so the group never has items and is not shown.
+  { label: 'Master Old', icon: 'pi pi-database', routes: MASTER_OLD_ROUTES },
+  // the former "Master 1" menu
+  { label: 'Master', icon: 'pi pi-database', routes: ['uom-master-1', 'attribute-master-1', 'discipline-1', 'value-master-1', 'noun-master-1', 'modifier-master-1', 'material-group-1', 'item-source-1', 'data-source-1', 'manufacturer-details-1', 'manufacturer-reference-1', 'classification-value-1', 'classification-master-1'] },
   { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
   {
     label: 'Project', icon: 'pi pi-briefcase', routes: [
@@ -289,13 +287,8 @@ export class Layout implements OnDestroy {
       next: (data: MenuItem[]) => {
         // An empty answer means the refresh failed: keep the menu already shown
         if (!data.length && this.menuItems.length) return;
-        // Hidden from the menu only (matched by route, so renaming a menu entry in the
-        // database does not bring it back); the backend menu and the pages themselves are unchanged.
-        // attributevalues = Attribute Values Units, item-category = Item Category,
-        // manufacturer-profile = Manufacturer Profile, template-master = Template Master,
-        // long-text-search = Long Text Search
-        const HIDDEN_ROUTES = ['attributevalues', 'manufacturer-profile', 'item-category', 'template-master', 'long-text-search'];
-        this.menuItems = data.filter(m => !HIDDEN_ROUTES.includes((m.url || '').trim().toLowerCase()));
+        // Hidden from the menu only (see services/hidden-routes.ts): the backend menu and the pages are unchanged
+        this.menuItems = data.filter(m => !isHiddenRoute(m.url)).map(Layout.displayItem);
         this.menuGroups = this.buildGroups(this.menuItems);
         // tab names follow the menu (also renamed screens)
         this.tabs = this.tabs.map(t => ({ ...t, name: this.tabLabel(t.route, t.copy) }));
@@ -309,6 +302,17 @@ export class Layout implements OnDestroy {
     this.permissionService.load().subscribe(apply);
     this.permissionService.load(true).subscribe(apply);
     this.loadProfile();
+  }
+
+  /**
+   * Master menu screens (routes '<name>-1') are shown without the old " 1" ("UOM Master 1" -> "UOM Master"),
+   * also while a server still has the old page names (before migration 0026_rename_master_menus). Display only:
+   * routes and permissions are unchanged; other names are returned as they are.
+   */
+  private static displayItem(item: MenuItem): MenuItem {
+    const route = (item.url || '').trim().toLowerCase();
+    if (!route.endsWith('-1') || !/ 1$/.test(item.name || '')) return item;
+    return { ...item, name: item.name.replace(/ 1$/, '') };
   }
 
   private buildGroups(items: MenuItem[]): MenuGroup[] {
