@@ -1,0 +1,36 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-check-square text-primary me-2"></i>
+          <h5 class="mb-0 page-title">Workflow</h5>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-3 wh-page">
+
+      <section class="wh-section" *ngFor="let section of sections" [attr.aria-label]="section.title">
+        <h6 class="wh-section-title">{{ section.title }}</h6>
+        <div class="wh-grid">
+          <button *ngFor="let card of section.cards; trackBy: trackRoute" type="button" class="wh-card"
+            [title]="'Open ' + card.item.name" (click)="open(card)">
+            <span class="wh-card-title">{{ card.item.name }}</span>
+            <span class="wh-card-subtitle">{{ card.subtitle }}</span>
+            <i class="wh-card-icon" [ngClass]="card.icon" aria-hidden="true"></i>
+          </button>
+        </div>
+      </section>
+
+      <div class="wh-empty" *ngIf="loaded && !sections.length">
+        <i class="pi pi-info-circle"></i> No Workflow screens are available for your role.
+      </div>
+
+    </div>
+  </div>
+
+</app-page-layout>

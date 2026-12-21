@@ -19,6 +19,8 @@ interface MenuGroup {
   items: MenuItem[];
   /** one-page header (Report): clicking it opens the page directly, no dropdown */
   direct?: boolean;
+  /** header with a home page of its own (Workflow): clicking it opens that page (cards), no dropdown */
+  home?: string;
 }
 
 /**
@@ -26,7 +28,7 @@ interface MenuGroup {
  * Item labels come from the backend menu (/api/user-menu/), so only pages the user is
  * permitted to view appear, and a menu with no permitted pages is hidden.
  */
-const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boolean }[] = [
+const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boolean; home?: string }[] = [
   // "Master Old" (the former "Master" menu) is hidden: its routes are in HIDDEN_ROUTES (services/hidden-routes.ts),
   // so the group never has items and is not shown.
   { label: 'Master Old', icon: 'pi pi-database', routes: MASTER_OLD_ROUTES },
@@ -39,8 +41,9 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boo
     ],
   },
   { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
-  // Employee -> Team Leader approval: shown only with at least one permitted screen (team members, TLs, admins)
-  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'team-management', 'workflow-history'] },
+  // Employee -> Team Leader approval: shown only with at least one permitted screen (team members, TLs, admins).
+  // Clicking it opens the Workflow home page (pages/workflow-home), which shows these screens as cards.
+  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'team-management', 'workflow-history'], home: 'workflow' },
   // main header of its own (was under Project): opens the Report page directly
   { label: 'Report', icon: 'pi pi-chart-bar', routes: ['report'], direct: true },
 ];
@@ -325,12 +328,19 @@ export class Layout implements OnDestroy {
         icon: g.icon,
         items: g.routes.map(r => byRoute.get(r)).filter((m): m is MenuItem => !!m),
         direct: g.direct,
+        home: g.home,
       }))
       .filter(g => g.items.length > 0);
   }
 
   /** Header button: a one-page header (Report) opens its page; the others open / close their dropdown. */
   onGroupClick(group: MenuGroup, event: Event): void {
+    if (group.home) {
+      event.stopPropagation();
+      this.router.navigate(['/', group.home]);
+      this.closeMenus();
+      return;
+    }
     if (group.direct && group.items.length) {
       event.stopPropagation();
       this.navigateTo(group.items[0]);
@@ -340,6 +350,7 @@ export class Layout implements OnDestroy {
   }
 
   isGroupActive(group: MenuGroup): boolean {
+    if (group.home && group.home === this.activeRoute.toLowerCase()) return true;
     return group.items.some(m => this.isItemActive(m));
   }
 

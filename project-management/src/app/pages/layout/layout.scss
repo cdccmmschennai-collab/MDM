@@ -112,7 +112,7 @@ $topbar-h: 52px;
   color: #fff;
   font-size: 14px;
   font-weight: 600;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: Inter, sans-serif;   // was Arial, Helvetica, sans-serif (app text font)
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, color 0.15s;
@@ -219,7 +219,7 @@ $topbar-h: 52px;
   border-radius: 6px 6px 0 0;
   color: #4b5563;
   font-size: 13px;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: Inter, sans-serif;   // was Arial, Helvetica, sans-serif (app text font)
   cursor: pointer;
   user-select: none;
 

@@ -22,6 +22,11 @@ export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot
         const first = menu.find(m => !isHiddenRoute(m.url)) ?? menu[0];
         return first ? router.createUrlTree(['/', first.url]) : router.createUrlTree(['/unauthorized']);
       }
+      // a hub page without a page of its own (Workflow home): allowed when any of its screens may be viewed
+      const viewIfAny: string[] | undefined = childRoute.data?.['viewIfAny'];
+      if (viewIfAny) {
+        return viewIfAny.some(r => permissions.can(r, 'view')) ? true : router.createUrlTree(['/unauthorized']);
+      }
       return permissions.can(route, 'view') ? true : router.createUrlTree(['/unauthorized']);
     }),
   );

@@ -53,6 +53,7 @@ import { MyRequests } from './pages/my-requests/my-requests';
 import { TlDashboard } from './pages/tl-dashboard/tl-dashboard';
 import { TeamManagement } from './pages/team-management/team-management';
 import { WorkflowHistory } from './pages/workflow-history/workflow-history';
+import { WorkflowHome } from './pages/workflow-home/workflow-home';
 
 export const routes: Routes = [
   { path: 'login', component: Login },
@@ -119,6 +120,12 @@ export const routes: Routes = [
       { path: 'tl-dashboard', component: TlDashboard },
       { path: 'team-management', component: TeamManagement },
       { path: 'workflow-history', component: WorkflowHistory },
+      // Workflow home (the Workflow header in the top menu): the screens above as cards. It has no page / permission
+      // of its own: it opens for anyone who can view at least one of these screens (see pageGuard).
+      {
+        path: 'workflow', component: WorkflowHome,
+        data: { viewIfAny: ['my-requests', 'tl-dashboard', 'team-management', 'workflow-history'] },
+      },
 
     ]
   },
