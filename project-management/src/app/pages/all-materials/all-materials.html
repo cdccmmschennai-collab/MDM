@@ -1,0 +1,64 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-box text-primary me-2"></i>
+          <h5 class="mb-0 page-title">All Materials</h5>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2">
+      <p-card>
+        <form class="am-toolbar" (ngSubmit)="apply()">
+          <div class="am-filter am-wide">
+            <label for="am-search">Description or Material Code</label>
+            <input id="am-search" name="search" pInputText [(ngModel)]="search" autocomplete="off" />
+          </div>
+          <div class="am-filter">
+            <label for="am-status">Status</label>
+            <p-select inputId="am-status" name="status" [options]="statusOptions" optionLabel="label" optionValue="value"
+              [(ngModel)]="status" [showClear]="true" placeholder="All statuses" (onChange)="apply()"></p-select>
+          </div>
+          <button pButton type="submit" label="Search" icon="pi pi-search" [disabled]="loading"></button>
+          <button pButton type="button" label="Reset" icon="pi pi-refresh" severity="secondary" [outlined]="true"
+            (click)="reset()"></button>
+        </form>
+
+        <p-table [value]="rows" [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [totalRecords]="total"
+          [paginator]="true" [rows]="pageSize" [first]="first" [rowsPerPageOptions]="[25, 50, 100]"
+          [loading]="loading" dataKey="material_code" showGridlines
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords}" [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th>Material Code</th>
+              <th>Description</th>
+              <th>Class</th>
+              <th>UOM</th>
+              <th>Discipline</th>
+              <th>Status</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-row>
+            <tr>
+              <td>{{ row.material_code }}</td>
+              <td>{{ row.short_desc }}</td>
+              <td>{{ row.class_name }}</td>
+              <td>{{ row.uom }}</td>
+              <td>{{ row.discipline }}</td>
+              <td><p-tag [value]="row.status_label" [severity]="severity(row.status)"></p-tag></td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="6" class="am-empty">{{ loading ? 'Loading…' : 'No materials match.' }}</td></tr>
+          </ng-template>
+        </p-table>
+      </p-card>
+    </div>
+  </div>
+
+</app-page-layout>

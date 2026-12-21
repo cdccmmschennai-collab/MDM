@@ -117,6 +117,29 @@ export interface TeamUser {
   id: number; username: string; name: string; role: string | null; team: string | null; leads: string[];
 }
 
+/** The user's own requests by status (total = their sum, withdrawn ones excluded) and the number of all materials. */
+export interface MyWorkSummary {
+  drafts: number; submitted: number; returned: number; completed: number; total: number;
+  materials: number;
+}
+
+/** Row of the user's own lists: also the role of the person who approved / returned it. */
+export interface MyRequestRow extends ChangeRequestRow { reviewer_role: string; }
+
+export type MaterialStatus = 'SUBMITTED' | 'REJECTED' | 'DRAFT' | 'COMPLETED' | 'IN_PROGRESS' | 'NOT_STARTED';
+
+/** One material of All Materials / the New Material Request duplicate check. */
+export interface MaterialRow {
+  material_code: string;
+  short_desc: string;
+  class_name: string;
+  uom: string;
+  discipline: string;
+  status: MaterialStatus;
+  status_label: string;
+  selection: ChangeRequestRow['selection'];
+}
+
 export interface OpenRequest {
   request: ChangeRequestDetail | null;
   other: { id: number; author: string; status: RequestStatus; status_label: string } | null;
@@ -176,8 +199,20 @@ export class WorkflowService {
     return this.http.post<ChangeRequestRow>(`${this.base}requests/save/`, { ...body, submit });
   }
 
-  myRequests(filter: { status?: string; page?: number; page_size?: number }): Observable<Page<ChangeRequestRow>> {
-    return this.http.get<Page<ChangeRequestRow>>(`${this.base}my-requests/`, { params: this.params(filter) });
+  myRequests(filter: { status?: string; page?: number; page_size?: number }): Observable<Page<MyRequestRow>> {
+    return this.http.get<Page<MyRequestRow>>(`${this.base}my-requests/`, { params: this.params(filter) });
+  }
+
+  // ---------- My Work dashboard ("user" role) and its screens ----------
+
+  myWorkSummary(): Observable<MyWorkSummary> {
+    return this.http.get<MyWorkSummary>(`${this.base}my-work/summary/`);
+  }
+
+  /** All materials with their current status; search = code or description words. */
+  materials(filter: { search?: string; part_number?: string; status?: string | null; page?: number; page_size?: number }):
+    Observable<Page<MaterialRow>> {
+    return this.http.get<Page<MaterialRow>>(`${this.base}materials/`, { params: this.params(filter) });
   }
 
   submit(id: number): Observable<ChangeRequestRow> {
@@ -254,16 +289,21 @@ export class WorkflowService {
   }
 }
 
-/** p-tag severity of a request status. */
+/** p-tag severity of a request or material status. */
 export function statusSeverity(status: string): 'info' | 'warn' | 'success' | 'danger' | 'secondary' {
   switch (status) {
     case 'SUBMITTED': return 'warn';
-    case 'APPROVED': return 'success';
+    case 'APPROVED': case 'COMPLETED': return 'success';
     case 'REJECTED': return 'danger';
-    case 'DRAFT': return 'info';
+    case 'DRAFT': case 'IN_PROGRESS': return 'info';
     default: return 'secondary';
   }
 }
+
+/** Status names on the "user" role's own screens (My Drafts, Submitted Items, Audit Trail). */
+export const MY_STATUS_LABEL: Record<string, string> = {
+  DRAFT: 'Draft', SUBMITTED: 'Submitted', REJECTED: 'Returned', APPROVED: 'Completed', WITHDRAWN: 'Withdrawn',
+};
 
 /** '2026-12-18T10:15:00Z' -> local date and time; '' for null. */
 export function formatDateTime(value: string | null | undefined): string {
@@ -275,7 +315,7 @@ export function formatDateTime(value: string | null | undefined): string {
 }
 
 /** Opens a request's material in a new Material Enrichment Update tab (same deep link as Material Code ↗). */
-export function editorLink(row: ChangeRequestRow): { commands: any[]; queryParams: Record<string, any> } | null {
+export function editorLink(row: Pick<ChangeRequestRow, 'material_code' | 'selection'>): { commands: any[]; queryParams: Record<string, any> } | null {
   const s = row.selection || {} as ChangeRequestRow['selection'];
   if (!row.material_code || !s.noun) return null;
   return {

@@ -1,0 +1,46 @@
+<div class="ac-page">
+  <a class="ac-back" [routerLink]="accounts.back"><span aria-hidden="true">‹</span> Back</a>
+  <h1 class="ac-title">Account Settings</h1>
+  <p class="ac-subtitle">Your sign-in identity and account status. This page is read-only.</p>
+
+  <p *ngIf="!account" class="ac-muted">{{ loadFailed ? 'Your account could not be loaded.' : 'Loading…' }}</p>
+
+  <ng-container *ngIf="account as a">
+    <section class="ac-card" aria-labelledby="as-account">
+      <div class="ac-card-head">
+        <h2 class="ac-card-title" id="as-account"><i class="pi pi-shield" aria-hidden="true"></i> Account</h2>
+        <a class="ac-btn" routerLink="/edit-details"><i class="pi pi-pencil" aria-hidden="true"></i> Edit Details</a>
+      </div>
+      <dl class="ac-grid">
+        <div class="ac-item"><dt>Login Email</dt><dd>{{ a.email || '–' }}</dd></div>
+        <div class="ac-item"><dt>Role</dt><dd><span class="ac-pill">{{ a.role_name || '–' }}</span></dd></div>
+        <div class="ac-item">
+          <dt>Account Status</dt>
+          <dd><span class="ac-status" [class.on]="a.is_active">{{ a.is_active ? 'Active' : 'Inactive' }}</span></dd>
+        </div>
+        <div class="ac-item">
+          <dt>Last Login</dt>
+          <dd>
+            {{ a.last_login ? (a.last_login | date: 'dd MMM yyyy, hh:mm a') : '–' }}
+            <span class="ac-muted" aria-hidden="true">·</span>
+            <a class="ac-link" routerLink="/my-login-history">Login history</a>
+          </dd>
+        </div>
+        <div class="ac-item">
+          <dt>Linked Employee</dt>
+          <dd><a class="ac-link" routerLink="/my-profile">{{ name }}{{ a.employee_id ? ' (' + a.employee_id + ')' : '' }}</a></dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="ac-card" aria-labelledby="as-security">
+      <div class="ac-card-head">
+        <h2 class="ac-card-title" id="as-security"><i class="pi pi-key" aria-hidden="true"></i> Security</h2>
+        <a class="ac-btn" routerLink="/change-password"><i class="pi pi-key" aria-hidden="true"></i> Change Password</a>
+      </div>
+      <dl class="ac-grid">
+        <div class="ac-item"><dt>Password</dt><dd aria-label="Hidden">••••••••••</dd></div>
+      </dl>
+    </section>
+  </ng-container>
+</div>

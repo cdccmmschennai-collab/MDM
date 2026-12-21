@@ -45,25 +45,30 @@
         [class.on]="isFullscreen" [attr.aria-pressed]="isFullscreen"
         [title]="isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'"
         [attr.aria-label]="isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'">&lt;&gt;</button>
-      <!-- profile icon: initial in a circle; click shows name, login time, logout -->
+      <!-- profile icon: initials in a circle; click shows name, employee ID, own account pages, logout (every role) -->
       <button *ngIf="profile" type="button" class="profile-avatar" [title]="profile.name"
-        (click)="profileMenu.toggle($event)">{{ profile.initial }}</button>
+        (click)="profileMenu.toggle($event)">{{ profile.initials }}</button>
     </div>
     <p-popover #profileMenu styleClass="profile-popover">
       <div *ngIf="profile" class="profile-card">
         <div class="profile-head">
-          <span class="profile-avatar profile-avatar-lg">{{ profile.initial }}</span>
+          <span class="profile-avatar profile-avatar-lg">{{ profile.initials }}</span>
           <div>
             <div class="profile-name">{{ profile.name }}</div>
-            <div class="profile-role" *ngIf="profile.role">{{ profile.role }}</div>
+            <div class="profile-role">Employee ID: {{ profile.employeeId || '–' }}</div>
           </div>
         </div>
-        <div class="profile-login">
-          <i class="pi pi-clock"></i>
-          <span>Logged in: {{ profile.loginAt ? (profile.loginAt | date:'dd-MMM-yyyy hh:mm a') : '—' }}</span>
+        <div class="profile-links">
+          <button type="button" (click)="profileMenu.hide(); openAccountPage('my-profile')">
+            <i class="pi pi-user" aria-hidden="true"></i> My Profile
+          </button>
+          <button type="button" (click)="profileMenu.hide(); openAccountPage('account-settings')">
+            <i class="pi pi-cog" aria-hidden="true"></i> Account Settings
+          </button>
+          <button type="button" class="profile-logout" (click)="profileMenu.hide(); logout()">
+            <i class="pi pi-sign-out" aria-hidden="true"></i> Logout
+          </button>
         </div>
-        <button pButton type="button" severity="danger" [outlined]="true" label="Logout" icon="pi pi-sign-out"
-          class="w-100" (click)="profileMenu.hide(); logout()"></button>
       </div>
     </p-popover>
   </header>

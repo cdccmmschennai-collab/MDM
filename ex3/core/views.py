@@ -10,6 +10,8 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.generics import ListAPIView
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -18,9 +20,9 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from core.auth import SID_CLAIM, TrackedTokenObtainPairSerializer, TrackedTokenRefreshSerializer
 from core.models import LoginHistory, Page, Role, RolePermission, User
 from core.permissions import PagePermission, user_is_admin
-from core.role_matrix import PAGES
+from core.role_matrix import PAGES, USER_DASHBOARD_ROUTES
 from core.serializers import (
-    AssignUsersSerializer, LoginHistorySerializer, PageSerializer, PasswordResetSerializer,
+    AssignUsersSerializer, LoginHistorySerializer, MyAccountSerializer, PageSerializer, PasswordResetSerializer,
     RolePermissionRowSerializer, RoleSerializer, UserSerializer,
 )
 
@@ -57,7 +59,9 @@ class UserMenuView(APIView):
 
         if user_is_admin(user):
             full = {f: True for f in FLAGS}
-            return Response([item(p, full) for p in sorted(Page.objects.all(), key=menu_key)])
+            # My Work and its screens are the "user" role's dashboard, not part of the admin menu
+            pages = Page.objects.exclude(route__in=USER_DASHBOARD_ROUTES)
+            return Response([item(p, full) for p in sorted(pages, key=menu_key)])
 
         role_id = getattr(user, 'role_id', None)
         items = []
@@ -86,8 +90,44 @@ class MeView(APIView):
             'last_name': user.last_name,
             'role': user.role.name if user.role else None,
             'is_admin': user_is_admin(user),
+            'employee_id': user.employee_id,
             'last_login': user.last_login,  # set at each login (shown in the profile menu)
         })
+
+
+class MyAccountView(APIView):
+    """My Profile and Account Settings (profile menu, every role): GET / PATCH the logged-in user's own account."""
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def _data(user):
+        from library.models import DisciplineMaster
+        return {**MyAccountSerializer(user).data,
+                'discipline_options': list(DisciplineMaster.objects.order_by('discipline').values('id', 'discipline'))}
+
+    def get(self, request):
+        return Response(self._data(request.user))
+
+    def patch(self, request):
+        ser = MyAccountSerializer(request.user, data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        return Response(self._data(ser.save()))
+
+
+class MyLoginHistoryView(ListAPIView):
+    """Login history link in Account Settings (every role): the user's own logins, latest first."""
+    class Pagination(PageNumberPagination):
+        page_size = 25
+        page_size_query_param = 'page_size'
+        max_page_size = 100
+
+    serializer_class = LoginHistorySerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = Pagination
+
+    def get_queryset(self):
+        return (LoginHistory.objects.filter(user=self.request.user, status=LoginHistory.STATUS_SUCCESS)
+                .select_related('user__role').order_by('-login_at', '-id'))
 
 
 class PageViewSet(viewsets.ReadOnlyModelViewSet):

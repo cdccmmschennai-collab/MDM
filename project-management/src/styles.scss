@@ -212,3 +212,30 @@ table {
     }
   }
 }
+
+/* ---------- User Management, Role Permissions, Login History, Project Configuration ----------
+   Buttons come from wf-scope above; orange-scope adds the title icon, checkboxes, radio buttons, focus borders,
+   selected rows and the current page number. PrimeNG design tokens, so only these pages change. */
+.orange-scope {
+  .text-primary { color: #f57c00 !important; }   // bootstrap's own rule is !important
+
+  @each $c in (checkbox, radiobutton) {
+    --p-#{$c}-checked-background: #f57c00;
+    --p-#{$c}-checked-border-color: #f57c00;
+    --p-#{$c}-checked-hover-background: #e06f00;
+    --p-#{$c}-checked-hover-border-color: #e06f00;
+    --p-#{$c}-checked-focus-border-color: #f57c00;
+    --p-#{$c}-focus-border-color: #f57c00;
+  }
+  --p-inputtext-focus-border-color: #f57c00;
+  --p-textarea-focus-border-color: #f57c00;
+  --p-select-focus-border-color: #f57c00;
+  --p-multiselect-focus-border-color: #f57c00;
+  --p-paginator-nav-button-selected-background: #f57c00;
+  --p-paginator-nav-button-selected-color: #fff;
+  --p-datatable-row-selected-background: #fff3e6;
+  --p-datatable-row-selected-color: #18181b;
+  --p-datatable-header-cell-selected-background: #fff3e6;
+  --p-datatable-header-cell-selected-color: #e06f00;
+  --p-datatable-sort-icon-color: #f57c00;
+}

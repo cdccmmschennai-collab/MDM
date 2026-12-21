@@ -1,0 +1,26 @@
+/* My Status: one white container with a card per status (colours as the status tags). */
+
+.ms-box { padding: 1.1rem 1.25rem 1.25rem; background: #fff; border: 1px solid #e2e6ec; border-radius: 8px; }
+
+.ms-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.9rem; margin: 0; }
+
+.ms-card {
+  padding: 0.9rem 1rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+
+  dt { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; color: #3d4f66; }
+  dt::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--tone); }
+  dd { margin: 0; }
+}
+
+.ms-count { margin: 0.35rem 0 0.1rem; font-size: 1.6rem; font-weight: 600; line-height: 1.2; color: #18181b; font-variant-numeric: tabular-nums; }
+.ms-hint { font-size: 0.85rem; color: #6b7280; }
+
+.ms-total { --tone: #64748b; }
+.ms-completed { --tone: #16a34a; }
+.ms-draft { --tone: #0284c7; }
+.ms-submitted { --tone: #f57c00; }
+.ms-returned { --tone: #dc2626; }
+
+@media (max-width: 991.98px) { .ms-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }

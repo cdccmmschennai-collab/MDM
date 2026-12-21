@@ -1,4 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from rest_framework import serializers
 
 from django.utils import timezone
@@ -73,6 +75,64 @@ class UserSerializer(serializers.ModelSerializer):
             instance.set_password(password)
         instance.save()
         return instance
+
+
+class MyAccountSerializer(serializers.ModelSerializer):
+    """
+    My Profile and Account Settings (profile menu): the logged-in user's own account. Role and employee information
+    are read-only: only an admin maintains them.
+    Changing the email (Microsoft sign-in finds the user by it) or the password needs the current password.
+    """
+    first_name = serializers.CharField(max_length=150)
+    email = serializers.EmailField(max_length=254, required=False, allow_blank=True)
+    role_name = serializers.CharField(source='role.name', read_only=True, default=None)
+    discipline_name = serializers.CharField(source='discipline.discipline', read_only=True, default=None)
+    phone = serializers.RegexField(r'^\+?[0-9][0-9 ()-]{5,18}$', required=False, allow_blank=True,
+                                   error_messages={'invalid': 'Enter a valid phone number.'})
+    reporting_manager = serializers.SerializerMethodField()
+    # passwords as typed: no trimming
+    current_password = serializers.CharField(write_only=True, required=False, allow_blank=True, trim_whitespace=False)
+    new_password = serializers.CharField(write_only=True, required=False, allow_blank=True, trim_whitespace=False)
+
+    class Meta:
+        model = User
+        fields = ['username', 'first_name', 'last_name', 'email', 'role_name', 'discipline', 'discipline_name',
+                  'employee_id', 'department', 'designation', 'office', 'join_date', 'personal_email', 'phone',
+                  'reporting_manager', 'is_active', 'last_login', 'current_password', 'new_password']
+        read_only_fields = ['username', 'employee_id', 'department', 'designation', 'office', 'join_date',
+                            'is_active', 'last_login']
+
+    def get_reporting_manager(self, user):
+        """The Team Leader of the user's team (Team Management screen)."""
+        membership = getattr(user, 'team_membership', None)
+        leader = membership.team.leader if membership else None
+        return (leader.get_full_name() or leader.username) if leader and leader != user else None
+
+    def validate_email(self, value):
+        others = User.objects.exclude(pk=self.instance.pk)
+        # Microsoft sign-in also accepts the username as the address (core/microsoft_auth.py find_user)
+        if value and others.filter(Q(email__iexact=value) | Q(username__iexact=value)).exists():
+            raise serializers.ValidationError('This email is already used by another account.')
+        return value
+
+    def validate(self, attrs):
+        current, new = attrs.pop('current_password', ''), attrs.get('new_password')
+        email_changed = 'email' in attrs and attrs['email'] != self.instance.email
+        if (new or email_changed) and not self.instance.check_password(current):
+            raise serializers.ValidationError({'current_password': 'Current password is not correct.' if current else
+                                               'Enter your current password to change the email or password.'})
+        if new:
+            try:
+                validate_password(new, self.instance)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError({'new_password': list(exc.messages)})
+        return attrs
+
+    def update(self, instance, validated_data):
+        new = validated_data.pop('new_password', '')
+        if new:
+            instance.set_password(new)
+        return super().update(instance, validated_data)
 
 
 class PasswordResetSerializer(serializers.Serializer):

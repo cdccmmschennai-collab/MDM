@@ -276,9 +276,9 @@ $topbar-h: 52px;
   height: 2.25rem;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.6);
-  background: #2563eb;
+  background: #f57c00;
   color: #fff;
-  font-weight: 600;
+  font-weight: 700;
   font-size: 1rem;
   display: inline-flex;
   align-items: center;
@@ -288,7 +288,7 @@ $topbar-h: 52px;
 
 .profile-avatar:hover,
 .profile-avatar:focus-visible {
-  background: #1d4ed8;
+  background: #e06f00;
   outline: none;
 }
 
@@ -318,16 +318,31 @@ $topbar-h: 52px;
   color: #6b7280;
 }
 
-.profile-login {
+.profile-links {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  color: #374151;
-  padding: 0.6rem 0;
-  margin-bottom: 0.75rem;
+  flex-direction: column;
+  padding-top: 0.5rem;
   border-top: 1px solid #e5e7eb;
-  border-bottom: 1px solid #e5e7eb;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.6rem;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    text-align: left;
+    color: #1f2937;
+    cursor: pointer;
+
+    i { color: #f57c00; }
+    &:hover { background: #fff3e6; }
+    &:focus-visible { outline: 2px solid #f57c00; }
+  }
+
+  .profile-logout, .profile-logout i { color: #dc2626; }
 }
 
 // ---------- responsive ----------

@@ -1,0 +1,19 @@
+<div class="mw-page">
+  <section class="mw-section" *ngFor="let section of sections" [attr.aria-label]="section.title">
+    <h2 class="mw-section-title">{{ section.title }}</h2>
+    <div class="mw-grid">
+      <button *ngFor="let card of section.cards" type="button" class="mw-card" (click)="open(card)">
+        <span class="mw-card-top">
+          <span class="mw-icon"><i [class]="card.icon" aria-hidden="true"></i></span>
+          <ng-container *ngIf="card.count">
+            <span *ngIf="loading" class="mw-skeleton"></span>
+            <span *ngIf="!loading" class="mw-count">{{ summary ? (card.count(summary) | number) : '–' }}</span>
+          </ng-container>
+        </span>
+        <span class="mw-card-title">{{ card.title }}</span>
+        <span class="mw-card-subtitle">{{ card.subtitle }}</span>
+        <span class="mw-hint" *ngIf="summary && card.hint && card.hint(summary)">{{ card.hint(summary) }}</span>
+      </button>
+    </div>
+  </section>
+</div>

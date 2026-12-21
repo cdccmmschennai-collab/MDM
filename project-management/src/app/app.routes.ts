@@ -54,6 +54,18 @@ import { TlDashboard } from './pages/tl-dashboard/tl-dashboard';
 import { TeamManagement } from './pages/team-management/team-management';
 import { WorkflowHistory } from './pages/workflow-history/workflow-history';
 import { WorkflowHome } from './pages/workflow-home/workflow-home';
+import { MyWork } from './pages/my-work/my-work';
+import { NewMaterialRequest } from './pages/new-material-request/new-material-request';
+import { AllMaterials } from './pages/all-materials/all-materials';
+import { MyDrafts } from './pages/my-drafts/my-drafts';
+import { SubmittedItems } from './pages/submitted-items/submitted-items';
+import { MyProfile } from './pages/my-profile/my-profile';
+import { ChangePassword } from './pages/change-password/change-password';
+import { EditDetails } from './pages/edit-details/edit-details';
+import { AccountSettings } from './pages/account-settings/account-settings';
+import { MyLoginHistory } from './pages/my-login-history/my-login-history';
+import { MyStatus } from './pages/my-status/my-status';
+import { AuditTrail } from './pages/audit-trail/audit-trail';
 
 export const routes: Routes = [
   { path: 'login', component: Login },
@@ -120,6 +132,22 @@ export const routes: Routes = [
       { path: 'tl-dashboard', component: TlDashboard },
       { path: 'team-management', component: TeamManagement },
       { path: 'workflow-history', component: WorkflowHistory },
+      // My Work: landing dashboard of the "user" role (see pageGuard) and the screens behind its cards.
+      // The user's own lists and counts are not kept alive: they are read again on every visit, so a save, submit
+      // or resubmit in the editor shows at once. My Drafts, Submitted Items and My Status open for whoever has My Work.
+      { path: 'my-work', component: MyWork, data: { keepAlive: false } },
+      { path: 'new-material-request', component: NewMaterialRequest },
+      { path: 'all-materials', component: AllMaterials },
+      { path: 'my-drafts', component: MyDrafts, data: { keepAlive: false, viewIfAny: ['my-work'] } },
+      { path: 'submitted-items', component: SubmittedItems, data: { keepAlive: false, viewIfAny: ['my-work'] } },
+      { path: 'my-status', component: MyStatus, data: { keepAlive: false, viewIfAny: ['my-work'] } },
+      // profile menu (top right): the user's own account, for every role
+      { path: 'my-profile', component: MyProfile, data: { keepAlive: false, ownAccount: true } },
+      { path: 'account-settings', component: AccountSettings, data: { keepAlive: false, ownAccount: true } },
+      { path: 'edit-details', component: EditDetails, data: { keepAlive: false, ownAccount: true } },
+      { path: 'change-password', component: ChangePassword, data: { keepAlive: false, ownAccount: true } },
+      { path: 'my-login-history', component: MyLoginHistory, data: { keepAlive: false, ownAccount: true } },
+      { path: 'audit-trail', component: AuditTrail, data: { keepAlive: false } },
       // Workflow home (the Workflow header in the top menu): the screens above as cards. It has no page / permission
       // of its own: it opens for anyone who can view at least one of these screens (see pageGuard).
       {

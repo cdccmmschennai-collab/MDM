@@ -1,0 +1,53 @@
+<div class="ac-page">
+  <a class="ac-back" [routerLink]="accounts.back"><span aria-hidden="true">‹</span> Back</a>
+  <h1 class="ac-title">My Profile</h1>
+  <p class="ac-subtitle">Your business identity and employee information.</p>
+
+  <p *ngIf="!account" class="ac-muted">{{ loadFailed ? 'Your profile could not be loaded.' : 'Loading…' }}</p>
+
+  <ng-container *ngIf="account as a">
+    <section class="ac-card pf-overview" aria-label="Profile overview">
+      <span class="pf-avatar" aria-hidden="true">{{ initials }}</span>
+      <div class="pf-who">
+        <div class="pf-name">{{ name }}</div>
+        <div class="ac-muted">Employee ID: {{ a.employee_id || '–' }}</div>
+      </div>
+      <span class="ac-status" [class.on]="a.is_active">{{ a.is_active ? 'Active' : 'Inactive' }}</span>
+    </section>
+
+    <div class="pf-columns">
+      <section class="ac-card" aria-labelledby="pf-employee">
+        <div class="ac-card-head">
+          <h2 class="ac-card-title" id="pf-employee"><i class="pi pi-briefcase" aria-hidden="true"></i> Employee Information</h2>
+        </div>
+        <dl class="ac-grid">
+          <div class="ac-item"><dt>Employee ID</dt><dd>{{ a.employee_id || '–' }}</dd></div>
+          <div class="ac-item"><dt>Department</dt><dd>{{ a.department || '–' }}</dd></div>
+          <div class="ac-item"><dt>Designation</dt><dd>{{ a.designation || '–' }}</dd></div>
+          <div class="ac-item"><dt>Office</dt><dd>{{ a.office || '–' }}</dd></div>
+          <div class="ac-item"><dt>Join Date</dt><dd>{{ a.join_date ? (a.join_date | date: 'dd MMM yyyy') : '–' }}</dd></div>
+        </dl>
+      </section>
+
+      <section class="ac-card" aria-labelledby="pf-contact">
+        <div class="ac-card-head">
+          <h2 class="ac-card-title" id="pf-contact"><i class="pi pi-envelope" aria-hidden="true"></i> Contact Information</h2>
+        </div>
+        <dl class="ac-grid pf-single">
+          <div class="ac-item"><dt>Company Email</dt><dd>{{ a.email || '–' }}</dd></div>
+          <div class="ac-item"><dt>Personal Email</dt><dd>{{ a.personal_email || '–' }}</dd></div>
+          <div class="ac-item"><dt>Phone Number</dt><dd>{{ a.phone || '–' }}</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <section class="ac-card" aria-labelledby="pf-reporting">
+      <div class="ac-card-head">
+        <h2 class="ac-card-title" id="pf-reporting"><i class="pi pi-sitemap" aria-hidden="true"></i> Reporting Structure</h2>
+      </div>
+      <dl class="ac-grid">
+        <div class="ac-item"><dt>Reporting Manager</dt><dd>{{ a.reporting_manager || '–' }}</dd></div>
+      </dl>
+    </section>
+  </ng-container>
+</div>

@@ -5,7 +5,7 @@ from rest_framework.test import APIClient
 from core.models import Page, Role, RolePermission, User
 from library.models import (
     AttributeMaster, ClassificationMaster, DisciplineMaster, ItemMaster, ItemMasterAttribute, ItemSource,
-    MaterialGroup, NounMaster, UomMaster, ValueMaster,
+    ManufacturerDetails, ManufacturerReferenceDetails, MaterialGroup, NounMaster, UomMaster, ValueMaster,
 )
 from workflow.models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
 
@@ -298,3 +298,113 @@ class DirectSaveTests(WorkflowTestCase):
         self.assertEqual(self.api(self.emp1).get(f'{API}me/').json()['mode'], 'request')
         self.assertEqual(self.put(self.mech_tl).status_code, 200)
         self.assertEqual(self.put(self.admin).status_code, 200)
+
+
+class MyWorkTests(WorkflowTestCase):
+    """My Work dashboard of the "user" role and the screens behind its cards."""
+
+    def setUp(self):
+        super().setUp()
+        for route in ('my-work', 'new-material-request', 'all-materials', 'audit-trail'):
+            RolePermission.objects.update_or_create(role=self.role, page=Page.objects.get(route=route),
+                                                    defaults={'can_view': True})
+
+    def materials(self, user, **params):
+        r = self.api(user).get(f'{API}materials/', params)
+        self.assertEqual(r.status_code, 200, r.content)
+        return {m['material_code']: m for m in r.json()['results']}
+
+    def test_needs_the_page_right(self):
+        other = User.objects.create_user('norole', password='x')
+        for url in ('my-work/summary/', 'materials/'):
+            self.assertEqual(self.api(other).get(API + url).status_code, 403, url)
+            self.assertEqual(self.api(self.emp1).get(API + url).status_code, 200, url)
+
+    def summary(self, user):
+        d = self.api(user).get(f'{API}my-work/summary/').json()
+        return {k: v for k, v in d.items() if v and k != 'materials'}
+
+    def mine(self, user, status):
+        return self.api(user).get(f'{API}my-requests/', {'status': status}).json()['results']
+
+    def test_lists_and_counts_follow_the_request(self):
+        """Save -> Submit -> Returned -> corrected draft -> Resubmit -> Approved."""
+        self.assertEqual(self.summary(self.emp1), {})
+        self.save(self.emp1)
+        self.assertEqual(self.summary(self.emp1), {'drafts': 1, 'total': 1})
+        self.assertEqual((len(self.mine(self.emp1, 'DRAFT')), self.mine(self.emp1, 'SENT')), (1, []))
+
+        rid = self.submit(self.emp1)
+        self.assertEqual(self.summary(self.emp1), {'submitted': 1, 'total': 1})
+        self.assertEqual(self.mine(self.emp1, 'DRAFT'), [])
+        self.assertEqual([r['status'] for r in self.mine(self.emp1, 'SENT')], ['SUBMITTED'])
+
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/reject/', {'remarks': 'Wrong rating'}, format='json')
+        self.assertEqual(self.summary(self.emp1), {'returned': 1, 'total': 1})
+        row, = self.mine(self.emp1, 'REJECTED')
+        self.assertEqual((row['reviewer_name'], row['reviewer_role'], row['remarks']),
+                         ('Mechtl', 'Team Leader (MECH)', 'Wrong rating'))
+        self.assertEqual(self.mine(self.emp1, 'DRAFT'), [])
+        self.assertEqual([r['status'] for r in self.mine(self.emp1, 'SENT')], ['REJECTED'])
+
+        self.save(self.emp1)          # corrected, not sent yet
+        self.assertEqual(self.summary(self.emp1), {'drafts': 1, 'total': 1})
+        self.assertEqual((self.mine(self.emp1, 'REJECTED'), self.mine(self.emp1, 'SENT')), ([], []))
+        self.submit(self.emp1)
+        self.assertEqual(self.summary(self.emp1), {'submitted': 1, 'total': 1})
+        self.api(self.admin).post(f'{API}requests/{rid}/approve/', {}, format='json')
+        self.assertEqual(self.summary(self.emp1), {'completed': 1, 'total': 1})
+        row, = self.mine(self.emp1, 'SENT')
+        self.assertEqual((row['status'], row['reviewer_role']), ('APPROVED', 'Admin'))
+        # every change is kept, with who did it
+        events = self.api(self.emp1).get(f'{API}requests/{rid}/').json()['events']
+        self.assertEqual([e['to_status'] for e in events if e['from_status'] != e['to_status']],
+                         ['DRAFT', 'SUBMITTED', 'REJECTED', 'DRAFT', 'SUBMITTED', 'APPROVED'])
+        self.assertTrue(all(e['actor_name'] and e['at'] for e in events))
+
+    def test_other_users_work_is_never_included(self):
+        self.submit(self.emp1, code='1001')
+        self.save(self.emp1, code='1002')
+        for user in (self.emp2, self.mech_tl):
+            self.assertEqual(self.summary(user), {})
+            self.assertEqual((self.mine(user, 'DRAFT'), self.mine(user, 'SENT')), ([], []))
+
+    def test_submitted_items_latest_first_and_withdrawn_not_counted(self):
+        self.submit(self.emp1, code='1002')
+        self.submit(self.emp1, code='1001')
+        self.assertEqual([r['material_code'] for r in self.mine(self.emp1, 'SENT')], ['1001', '1002'])
+        other = MCR.objects.get(item_code_id='1002')
+        self.api(self.mech_tl).post(f'{API}requests/{other.id}/reject/', {'remarks': 'x'}, format='json')
+        self.api(self.emp1).post(f'{API}requests/{other.id}/withdraw/', {}, format='json')
+        self.assertEqual(self.summary(self.emp1), {'submitted': 1, 'total': 1})
+
+    def test_material_status(self):
+        self.assertEqual({c: m['status'] for c, m in self.materials(self.emp1).items()},
+                         {'1001': 'IN_PROGRESS', '1002': 'NOT_STARTED'})
+        self.save(self.emp1, code='1002')
+        self.assertEqual(self.materials(self.emp1)['1002']['status'], 'DRAFT')
+        self.assertEqual(self.materials(self.emp2)['1002']['status'], 'NOT_STARTED')     # a draft is private
+        self.submit(self.emp1, code='1002')
+        self.assertEqual(self.materials(self.emp2)['1002']['status_label'], 'Waiting for approval')
+        self.assertEqual(set(self.materials(self.emp2, status='SUBMITTED')), {'1002'})
+        ItemMaster.objects.filter(pk=self.master.pk).update(isCompleted=True)
+        self.assertEqual(set(self.materials(self.emp2, status='COMPLETED')), {'1001'})
+
+    def test_duplicate_search(self):
+        ItemSource.objects.filter(material_code='1002').update(classification_template=self.template)
+        self.assertEqual(set(self.materials(self.emp1, search='1002')), {'1002'})
+        self.assertEqual(set(self.materials(self.emp1, search='1002 src')), {'1002'})     # words in any order
+        self.assertEqual(set(self.materials(self.emp1, search='old gasket')), {'1001'})   # enriched description
+        self.assertEqual(self.materials(self.emp1, search='nothing like it'), {})
+        self.assertEqual(self.materials(self.emp1, part_number='X-1'), {})
+        row = self.materials(self.emp1)['1002']
+        self.assertEqual((row['class_name'], row['selection']['noun']), ('GASKET', self.noun.id))
+        mfr = ManufacturerDetails.objects.first() or ManufacturerDetails.objects.create()
+        ManufacturerReferenceDetails.objects.create(material_number_id='1002', manufacturer=mfr,
+                                                    manufacturer_part_number='AX-100')
+        self.assertEqual(set(self.materials(self.emp1, part_number='x-1')), {'1002'})
+
+    def test_search_total_on_every_page(self):
+        for page, rows in ((1, 1), (2, 1), (3, 0)):
+            r = self.api(self.emp1).get(f'{API}materials/', {'search': '100', 'page': page, 'page_size': 1}).json()
+            self.assertEqual((r['count'], len(r['results'])), (2, rows))

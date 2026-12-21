@@ -20,6 +20,20 @@ export const HIDDEN_ROUTES = [
   ...MASTER_OLD_ROUTES,
 ];
 
+/** Top menus not shown to the "user" role (whoever has the My Work dashboard; an admin's menu never has it). */
+export const USER_ROLE_HIDDEN_MENUS = ['Project', 'Material Enrichment', 'Workflow'];
+
+/**
+ * The screens of those menus, which the "user" role cannot open by URL either (pageGuard sends them to My Work).
+ * item-master-2 (Material Enrichment Update) is not listed on purpose: the My Work cards open it as the editor
+ * (New Material Request, continue a draft, correct a returned item).
+ */
+export const USER_ROLE_BLOCKED_ROUTES = [
+  'project-configuration', 'user-management', 'role-permissions', 'login-history',
+  'item-master',
+  'workflow', 'my-requests', 'tl-dashboard', 'team-management', 'workflow-history',
+];
+
 /** True when the route (first URL segment) is hidden from the menu. */
 export function isHiddenRoute(route: string | null | undefined): boolean {
   return HIDDEN_ROUTES.includes((route || '').trim().toLowerCase());

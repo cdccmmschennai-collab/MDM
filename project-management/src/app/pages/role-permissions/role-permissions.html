@@ -1,4 +1,4 @@
-<app-page-layout>
+<app-page-layout class="wf-scope orange-scope">
 
     <div page-header>
         <nav class="navbar bg-white gpheader">
@@ -124,7 +124,7 @@
 </app-page-layout>
 
 <!-- New / rename role -->
-<p-dialog [(visible)]="showRoleDialog" [modal]="true" [style]="{ width: '420px' }"
+<p-dialog styleClass="wf-scope orange-scope" [(visible)]="showRoleDialog" [modal]="true" [style]="{ width: '420px' }"
     [header]="roleForm.id ? 'Edit role' : 'New role'">
     <p-message *ngIf="roleError" severity="error" styleClass="mb-2">{{ roleError }}</p-message>
     <label class="d-block mb-1">Role name <span class="required">*</span></label>
@@ -143,7 +143,7 @@
 </p-dialog>
 
 <!-- Add members -->
-<p-dialog [(visible)]="showAddMembers" [modal]="true" [style]="{ width: '480px' }"
+<p-dialog styleClass="wf-scope orange-scope" [(visible)]="showAddMembers" [modal]="true" [style]="{ width: '480px' }"
     [header]="'Add users to ' + (selectedRole?.name || '')">
     <p class="text-muted">Selected users are moved to this role (each user has one role).</p>
     <p-multiSelect [options]="allUsers" optionLabel="label" optionValue="id" [(ngModel)]="usersToAdd"
@@ -155,4 +155,4 @@
     </div>
 </p-dialog>
 
-<p-confirmdialog />
+<p-confirmdialog styleClass="wf-scope orange-scope" />

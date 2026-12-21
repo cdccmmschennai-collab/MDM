@@ -5,11 +5,12 @@ import { Subscription, filter } from 'rxjs';
 import { MenuItem } from '../../services/menu.service';
 import { PermissionService } from '../../services/permission.service';
 import { AuthService } from '../../services/auth.service';
+import { AccountService, initials } from '../../services/account.service';
 import { CommonModule, Location } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { ToastModule } from "primeng/toast";
 import { LoaderService } from '../../services/loader.service';
-import { MASTER_OLD_ROUTES, isHiddenRoute } from '../../services/hidden-routes';
+import { MASTER_OLD_ROUTES, USER_ROLE_HIDDEN_MENUS, isHiddenRoute } from '../../services/hidden-routes';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { PopoverModule } from 'primeng/popover';
 
@@ -29,6 +30,8 @@ interface MenuGroup {
  * permitted to view appear, and a menu with no permitted pages is hidden.
  */
 const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boolean; home?: string }[] = [
+  // landing dashboard of the "user" role (pages/my-work); no other role has it in its menu
+  { label: 'My Work', icon: 'pi pi-home', routes: ['my-work'], direct: true },
   // "Master Old" (the former "Master" menu) is hidden: its routes are in HIDDEN_ROUTES (services/hidden-routes.ts),
   // so the group never has items and is not shown.
   { label: 'Master Old', icon: 'pi pi-database', routes: MASTER_OLD_ROUTES },
@@ -111,7 +114,7 @@ export class Layout implements OnDestroy {
   mobileOpen = false;
 
   // top-right profile menu
-  profile: { name: string; initial: string; role: string | null; loginAt: string | null } | null = null;
+  profile: { name: string; initials: string; employeeId: string | null } | null = null;
 
   // ---------- full screen (top-right <> toggle; the whole app, so it works on every page) ----------
 
@@ -135,12 +138,15 @@ export class Layout implements OnDestroy {
   tabs: PageTab[] = [];
 
   private routerSub: Subscription;
+  private accountSub: Subscription;
 
   constructor(private permissionService: PermissionService, private authService: AuthService, private router: Router,
     private loaderService: LoaderService,
     private keepAlive: KeepAliveRouteStrategy,
-    private location: Location
+    private location: Location,
+    accounts: AccountService
   ) {
+    this.accountSub = accounts.changed$.subscribe(() => this.loadProfile());   // name changed in Settings
     this.isLoading$ = this.loaderService.isLoading$;
     this.tabs = this.readTabs();
     this.activeRoute = PermissionService.routeOf(this.router.url);
@@ -163,6 +169,7 @@ export class Layout implements OnDestroy {
    */
   ngOnDestroy(): void {
     this.routerSub.unsubscribe();
+    this.accountSub.unsubscribe();
     this.keepAlive.clear();
     this.tabs = [];
     sessionStorage.removeItem(TABS_STORAGE_KEY);
@@ -322,7 +329,9 @@ export class Layout implements OnDestroy {
 
   private buildGroups(items: MenuItem[]): MenuGroup[] {
     const byRoute = new Map(items.map(m => [(m.url || '').trim().toLowerCase(), m]));
+    const userRole = byRoute.has('my-work');   // only the "user" role has it in its menu
     return MENU_GROUPS
+      .filter(g => !(userRole && USER_ROLE_HIDDEN_MENUS.includes(g.label)))
       .map(g => ({
         label: g.label,
         icon: g.icon,
@@ -387,15 +396,18 @@ export class Layout implements OnDestroy {
     this.mobileOpen = false;
   }
 
+  openAccountPage(route: 'my-profile' | 'account-settings'): void {
+    this.router.navigate(['/', route]);
+  }
+
   private loadProfile(): void {
     this.authService.me().subscribe({
       next: (me) => {
         const name = [me.first_name, me.last_name].filter(Boolean).join(' ') || me.username || '';
         this.profile = {
           name,
-          initial: (name.trim().charAt(0) || '?').toUpperCase(),
-          role: me.role,
-          loginAt: me.last_login,
+          initials: initials(name),
+          employeeId: me.employee_id ?? null,
         };
       },
       error: (err) => console.error('Profile load failed:', err)

@@ -1,0 +1,36 @@
+<div class="mp-page">
+  <a class="mp-home" routerLink="/my-work"><span aria-hidden="true">‹</span> Home</a>
+  <h2 class="mp-title">My Drafts</h2>
+
+  <div class="mp-table">
+    <p-table [value]="rows" [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [totalRecords]="total" [paginator]="true"
+      [alwaysShowPaginator]="false" [rows]="pageSize" [first]="first" [loading]="loading" dataKey="id"
+      [tableStyle]="{ 'min-width': '700px' }"
+      currentPageReportTemplate="Showing {first} to {last} of {totalRecords}" [showCurrentPageReport]="true">
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Material ID</th>
+          <th>Material Description</th>
+          <th>Last Updated</th>
+          <th>Status</th>
+          <th style="width: 1%">Action</th>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-row>
+        <tr>
+          <td>{{ row.material_code }}</td>
+          <td>{{ row.material_name }}</td>
+          <td class="mp-nowrap">{{ row.updated_at | date: 'dd MMM yyyy, HH:mm' }}</td>
+          <td><p-tag [value]="statusLabel[row.status]" [severity]="severity(row.status)"></p-tag></td>
+          <td class="mp-nowrap">
+            <button pButton type="button" size="small" icon="pi pi-pencil" label="Continue" [outlined]="true"
+              [attr.aria-label]="'Continue editing ' + row.material_code" (click)="edit(row)"></button>
+          </td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage">
+        <tr><td colspan="5" class="mp-empty">{{ emptyText('You have no drafts. Save Draft in New Material Request adds one here.') }}</td></tr>
+      </ng-template>
+    </p-table>
+  </div>
+</div>

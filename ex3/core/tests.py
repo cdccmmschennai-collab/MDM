@@ -2,7 +2,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from core.models import LoginHistory, Page, Role, RolePermission, User
-from core.role_matrix import ROLE_MATRIX, PAGES, seed
+from core.role_matrix import ROLE_MATRIX, PAGES, USER_DASHBOARD_ROUTES, seed
 
 PASSWORD = 'Str0ng!Passw0rd#'
 
@@ -113,7 +113,28 @@ class ScreenPermissionTests(RoleTestBase):
         self.assertEqual(item['permissions'],
                          {'view': True, 'create': True, 'edit': True, 'delete': False, 'export': False})
         admin_menu = self.client_for('admin').get('/api/user-menu/').json()
-        self.assertEqual(len(admin_menu), Page.objects.count())
+        # every screen except the "user" role's dashboard (My Work)
+        self.assertEqual({m['url'] for m in admin_menu},
+                         {route for route, _ in PAGES} - set(USER_DASHBOARD_ROUTES))
+        self.assertFalse(routes & set(USER_DASHBOARD_ROUTES))
+
+    def test_my_work_is_granted_to_the_user_role_only(self):
+        from importlib import import_module
+        from django.apps import apps
+        role = Role.objects.create(name='user')
+        # screens the role had switched off before the migration
+        for route in ('item-master-2', 'report'):
+            RolePermission.objects.create(role=role, page=Page.objects.get(route=route))
+        import_module('core.migrations.0027_seed_my_work_pages').forwards(apps, None)
+        user = User.objects.create_user(username='u1', password=PASSWORD, role=role)
+        client = APIClient()
+        client.force_authenticate(user)
+        menu = {m['url']: m['permissions'] for m in client.get('/api/user-menu/').json()}
+        self.assertEqual(set(menu), {*USER_DASHBOARD_ROUTES, 'my-requests', 'item-master-2'})
+        self.assertTrue(menu['item-master-2']['create'] and menu['item-master-2']['edit'])
+        self.assertFalse(menu['item-master-2']['delete'])
+        self.assertFalse(RolePermission.objects.filter(page__route='my-work', can_view=True)
+                         .exclude(role=role).exists())
 
 
 class AdminApiTests(RoleTestBase):
@@ -281,3 +302,98 @@ class RenameMasterMenusMigrationTests(TestCase):
         migration.backwards(django_apps, None)
         self.assertEqual(Page.objects.get(route='uoms').name, 'UOM Master')
         self.assertEqual(Page.objects.get(route='uom-master-1').name, 'UOM Master 1')
+
+
+class MyAccountTests(RoleTestBase):
+    """My Profile, Account Settings and own Login History: every role, own account only."""
+    URL = '/api/my-account/'
+
+    def setUp(self):
+        role = Role.objects.create(name='user')
+        RolePermission.objects.create(role=role, page=Page.objects.get(route='my-work'), can_view=True)
+        self.user = User.objects.create_user('u1', email='u1@x.example', password=PASSWORD, role=role)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def patch(self, **data):
+        return self.client.patch(self.URL, data, format='json')
+
+    def test_edit_details(self):
+        from library.models import DisciplineMaster
+        mech = DisciplineMaster.objects.create(discipline='MECH')
+        r = self.patch(first_name='Asha', last_name='K', discipline=mech.id)
+        self.assertEqual(r.status_code, 200, r.content)
+        data = self.client.get(self.URL).json()
+        self.assertEqual((data['first_name'], data['discipline_name'], data['role_name']), ('Asha', 'MECH', 'user'))
+        self.assertEqual(data['discipline_options'], [{'id': mech.id, 'discipline': 'MECH'}])
+        self.assertNotIn('new_password', data)
+        self.assertEqual(self.patch(first_name=' ').status_code, 400)
+
+    def test_role_username_and_rights_cannot_be_changed(self):
+        admin = Role.objects.get(name='Admin')
+        self.patch(first_name='A', role=admin.id, role_name='Admin', username='admin2', is_superuser=True, is_staff=True)
+        self.user.refresh_from_db()
+        self.assertEqual((self.user.role.name, self.user.username, self.user.is_superuser, self.user.is_staff),
+                         ('user', 'u1', False, False))
+
+    def test_email_needs_the_current_password_and_must_be_free(self):
+        self.assertIn('current_password', self.patch(email='new@x.example').json())
+        self.assertIn('current_password', self.patch(email='new@x.example', current_password='wrong').json())
+        self.assertEqual(self.patch(email='new@x.example', current_password=PASSWORD).status_code, 200)
+        User.objects.create_user('other@x.example', email='taken@x.example', password=PASSWORD)
+        for email in ('TAKEN@x.example', 'other@x.example'):
+            self.assertIn('email', self.patch(email=email, current_password=PASSWORD).json(), email)
+        self.assertEqual(self.patch(email='new@x.example', first_name='B').status_code, 200)     # not changed
+
+    def test_change_password(self):
+        new = 'Another-Strong-77'
+        self.assertIn('current_password', self.patch(new_password=new).json())
+        self.assertIn('new_password', self.patch(new_password='123', current_password=PASSWORD).json())
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+        self.assertEqual(self.patch(new_password=new, current_password=PASSWORD).status_code, 200)
+        login = lambda p: APIClient().post('/api/token/', {'username': 'u1', 'password': p}, format='json').status_code
+        self.assertEqual((login(new), login(PASSWORD)), (200, 401))
+
+    def test_employee_information_is_read_only_contact_details_are_not(self):
+        from workflow.models import Team, TeamMembership
+        User.objects.filter(pk=self.user.pk).update(employee_id='E-7', department='Stores', join_date='2024-03-01')
+        leader = User.objects.create_user('lead', first_name='Lee', last_name='Der', password=PASSWORD)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.client.get(self.URL).json()['reporting_manager'])
+        team = Team.objects.create(code='T9', name='T9', leader=leader)
+        TeamMembership.objects.create(user=self.user, team=team)
+        r = self.patch(employee_id='E-1', department='X', designation='Boss', office='X', join_date='2020-01-01',
+                       is_active=False, phone='+971 50 123 4567', personal_email='me@home.example')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.client.force_authenticate(User.objects.get(pk=self.user.pk))
+        data = self.client.get(self.URL).json()
+        self.assertEqual([data[k] for k in ('employee_id', 'department', 'designation', 'office', 'join_date',
+                                            'is_active', 'phone', 'personal_email', 'reporting_manager')],
+                         ['E-7', 'Stores', '', '', '2024-03-01', True, '+971 50 123 4567', 'me@home.example', 'Lee Der'])
+        self.assertEqual(self.client.get('/api/me/').json()['employee_id'], 'E-7')
+        self.assertIn('phone', self.patch(phone='call me').json())
+        self.assertIn('personal_email', self.patch(personal_email='nope').json())
+
+    def test_login_history_is_own_logins_latest_first(self):
+        for _ in range(2):
+            tokens = APIClient().post('/api/token/', {'username': 'u1', 'password': PASSWORD}, format='json').json()
+        APIClient().post('/api/token/', {'username': 'u1', 'password': 'bad'}, format='json')
+        APIClient().post('/api/token/', {'username': 'admin', 'password': PASSWORD}, format='json')
+        APIClient().post('/api/logout/', {'refresh': tokens['refresh'], 'reason': 'manual'}, format='json')
+        data = self.client.get('/api/my-login-history/').json()
+        self.assertEqual(data['count'], 2)
+        self.assertEqual([r['session_state'] for r in data['results']], ['logged_out', 'active'])
+        self.assertEqual({r['username'] for r in data['results']}, {'u1'})
+
+    def test_every_role_has_its_own_account_only(self):
+        for name in ('ce', 'admin', 'norole'):
+            client = self.client_for(name)
+            self.assertEqual(client.get(self.URL).json()['username'], name)
+            self.assertEqual(client.patch(self.URL, {'first_name': 'N-' + name}, format='json').status_code, 200)
+            self.assertEqual(client.get('/api/my-login-history/').status_code, 200)
+            self.assertEqual(User.objects.get(username=name).first_name, 'N-' + name)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, '')
+        for url in (self.URL, '/api/my-login-history/'):
+            self.assertEqual(APIClient().get(url).status_code, 401)

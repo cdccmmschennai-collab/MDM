@@ -1,7 +1,9 @@
 from rest_framework import serializers
 
+from core.permissions import user_is_admin
+
 from .models import MaterialChangeRequest, Team, WorkflowEvent
-from .services import display_name
+from .services import MATERIAL_STATUS, display_name
 
 
 class UserBriefMixin:
@@ -63,6 +65,54 @@ class RequestListSerializer(UserBriefMixin, serializers.ModelSerializer):
 
     def get_reviewer_name(self, obj):
         return display_name(obj.reviewer)
+
+
+class MyRequestSerializer(RequestListSerializer):
+    """One row of the employee's own lists: also the role of the person who approved / returned the request."""
+    reviewer_role = serializers.SerializerMethodField()
+
+    class Meta(RequestListSerializer.Meta):
+        fields = RequestListSerializer.Meta.fields + ['reviewer_role']
+
+    def get_reviewer_role(self, obj):
+        user = obj.reviewer
+        if not user:
+            return ''
+        if user_is_admin(user):
+            return user.role.name if user.role else 'Admin'
+        # besides admins only the team's leader can decide (services.can_review)
+        return f'Team Leader ({obj.team.code})' if obj.team else 'Team Leader'
+
+
+class MaterialRowSerializer(serializers.Serializer):
+    """One material of All Materials / the duplicate check (rows of services.materials)."""
+    material_code = serializers.CharField()
+    short_desc = serializers.SerializerMethodField()
+    class_name = serializers.SerializerMethodField()
+    uom = serializers.CharField(source='uom.uom_code')
+    discipline = serializers.CharField(source='discipline.discipline')
+    status = serializers.CharField(source='workflow_status')
+    status_label = serializers.SerializerMethodField()
+    selection = serializers.SerializerMethodField()
+
+    def get_short_desc(self, obj):
+        """Enriched description when there is one, else the client's."""
+        return obj.enriched_desc or obj.short_desc
+
+    def get_class_name(self, obj):
+        t = obj.classification_template
+        if not t:
+            return ''
+        return ' '.join([t.noun.noun_name] + [m.modifier_name for m in (t.modifier1, t.modifier2, t.modifier3) if m])
+
+    def get_status_label(self, obj):
+        return MATERIAL_STATUS[obj.workflow_status]
+
+    def get_selection(self, obj):
+        """Same shape as RequestListSerializer.selection: opens the material in Material Enrichment Update."""
+        t = obj.classification_template
+        return {'noun': t.noun_id if t else None, 'modifier1': t.modifier1_id if t else None,
+                'modifier2': t.modifier2_id if t else None, 'modifier3': t.modifier3_id if t else None}
 
 
 class EventSerializer(serializers.ModelSerializer):

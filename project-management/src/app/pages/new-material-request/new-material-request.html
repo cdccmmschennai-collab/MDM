@@ -1,0 +1,79 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-plus-circle text-primary me-2"></i>
+          <h5 class="mb-0 page-title">New Material Request</h5>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2">
+      <p-card>
+        <p class="nm-intro">Check whether the material already exists, then open it to classify it and submit your request.</p>
+
+        <form class="nm-toolbar" (ngSubmit)="check()">
+          <div class="nm-filter nm-wide">
+            <label for="nm-search">Description or Material Code</label>
+            <input id="nm-search" name="search" pInputText [(ngModel)]="search" autocomplete="off"
+              placeholder="e.g. GASKET SPIRAL" />
+          </div>
+          <div class="nm-filter">
+            <label for="nm-part">Part Number</label>
+            <input id="nm-part" name="partNumber" pInputText [(ngModel)]="partNumber" autocomplete="off" />
+          </div>
+          <button pButton type="submit" label="Check duplicates" icon="pi pi-search" [disabled]="!canCheck"></button>
+          <button pButton type="button" label="Clear" severity="secondary" [outlined]="true" (click)="clear()"></button>
+        </form>
+
+        <ng-container *ngIf="searched">
+          <div class="nm-result nm-found" *ngIf="total" role="status">
+            <i class="pi pi-exclamation-circle"></i>
+            {{ total | number }} existing {{ total === 1 ? 'material matches' : 'materials match' }}. Open the right one to
+            classify it.
+          </div>
+          <div class="nm-result" *ngIf="!total" role="status">
+            <i class="pi pi-info-circle"></i>
+            No existing material matches. Try fewer words. If the material really is new, ask the Admin to add its
+            Material Code: new codes cannot be created here.
+          </div>
+
+          <!-- lazyLoadOnInit off: the first page is loaded by Check -->
+          <p-table *ngIf="total" [value]="rows" [lazy]="true" [lazyLoadOnInit]="false" (onLazyLoad)="onLazyLoad($event)"
+            [totalRecords]="total" [paginator]="true" [rows]="pageSize" [first]="first" [rowsPerPageOptions]="[25, 50, 100]"
+            [loading]="loading" dataKey="material_code" showGridlines
+            currentPageReportTemplate="Showing {first} to {last} of {totalRecords}" [showCurrentPageReport]="true">
+            <ng-template pTemplate="header">
+              <tr>
+                <th>Material Code</th>
+                <th>Description</th>
+                <th>Class</th>
+                <th>UOM</th>
+                <th>Status</th>
+                <th style="width: 1%">Action</th>
+              </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-row>
+              <tr>
+                <td>{{ row.material_code }}</td>
+                <td>{{ row.short_desc }}</td>
+                <td>{{ row.class_name }}</td>
+                <td>{{ row.uom }}</td>
+                <td><p-tag [value]="row.status_label" [severity]="severity(row.status)"></p-tag></td>
+                <td class="nm-nowrap">
+                  <button *ngIf="row.status !== 'SUBMITTED' && row.selection.noun" pButton type="button" size="small"
+                    icon="pi pi-pencil" label="Open to classify" [outlined]="true" (click)="classify(row)"></button>
+                </td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </ng-container>
+      </p-card>
+    </div>
+  </div>
+
+</app-page-layout>

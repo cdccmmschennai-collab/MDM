@@ -1,0 +1,23 @@
+.pf-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+
+.pf-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #2952cc;
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.pf-who { flex: 1 1 160px; min-width: 0; }
+.pf-name { font-size: 1.1rem; font-weight: 600; overflow-wrap: anywhere; }
+
+.pf-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.pf-single { grid-template-columns: minmax(0, 1fr); }
+
+@media (max-width: 860px) { .pf-columns { grid-template-columns: minmax(0, 1fr); } }

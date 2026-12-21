@@ -1,0 +1,64 @@
+<div class="ac-page">
+  <a class="ac-back" routerLink="/account-settings"><span aria-hidden="true">‹</span> Back</a>
+  <h1 class="ac-title">Edit Details</h1>
+  <p class="ac-subtitle">Update your personal and contact details. Your role and employee information are maintained by an Admin.</p>
+
+  <p *ngIf="!account" class="ac-muted">{{ loadFailed ? 'Your details could not be loaded.' : 'Loading…' }}</p>
+
+  <section class="ac-card ed-card" *ngIf="account" aria-labelledby="ed-title">
+    <div class="ac-card-head">
+      <h2 class="ac-card-title" id="ed-title"><i class="pi pi-user" aria-hidden="true"></i> Personal details</h2>
+    </div>
+    <form class="ac-grid" #f="ngForm" (ngSubmit)="save(f)" novalidate>
+      <div class="ac-field">
+        <label for="ed-first">First name *</label>
+        <input id="ed-first" class="ac-input" name="first_name" [(ngModel)]="form.first_name" #first="ngModel" required
+          pattern=".*\S.*" maxlength="150" autocomplete="given-name" />
+        <span class="ac-error" *ngIf="first.invalid && first.touched">Enter your first name.</span>
+        <span class="ac-error" *ngIf="errors['first_name']">{{ errors['first_name'] }}</span>
+      </div>
+      <div class="ac-field">
+        <label for="ed-last">Last name</label>
+        <input id="ed-last" class="ac-input" name="last_name" [(ngModel)]="form.last_name" maxlength="150" autocomplete="family-name" />
+      </div>
+      <div class="ac-field">
+        <label for="ed-email">Company email (login email)</label>
+        <input id="ed-email" class="ac-input" type="email" name="email" [(ngModel)]="form.email" #email="ngModel" email
+          maxlength="254" autocomplete="email" />
+        <span class="ac-error" *ngIf="email.invalid && email.touched">Enter a valid email.</span>
+        <span class="ac-error" *ngIf="errors['email']">{{ errors['email'] }}</span>
+      </div>
+      <div class="ac-field">
+        <label for="ed-personal">Personal email</label>
+        <input id="ed-personal" class="ac-input" type="email" name="personal_email" [(ngModel)]="form.personal_email"
+          #personal="ngModel" email maxlength="254" />
+        <span class="ac-error" *ngIf="personal.invalid && personal.touched">Enter a valid email.</span>
+        <span class="ac-error" *ngIf="errors['personal_email']">{{ errors['personal_email'] }}</span>
+      </div>
+      <div class="ac-field ac-wide" *ngIf="emailChanged">
+        <label for="ed-current">Current password *</label>
+        <input id="ed-current" class="ac-input" type="password" name="current_password" [(ngModel)]="form.current_password"
+          #cur="ngModel" required autocomplete="current-password" />
+        <span class="ac-muted">Needed to change your login email.</span>
+        <span class="ac-error" *ngIf="cur.invalid && cur.touched">Enter your current password.</span>
+        <span class="ac-error" *ngIf="errors['current_password']">{{ errors['current_password'] }}</span>
+      </div>
+      <div class="ac-field">
+        <label for="ed-phone">Phone number</label>
+        <input id="ed-phone" class="ac-input" type="tel" name="phone" [(ngModel)]="form.phone" maxlength="20" autocomplete="tel" />
+        <span class="ac-error" *ngIf="errors['phone']">{{ errors['phone'] }}</span>
+      </div>
+      <div class="ac-field">
+        <label for="ed-discipline">Discipline</label>
+        <select id="ed-discipline" class="ac-input" name="discipline" [(ngModel)]="form.discipline">
+          <option [ngValue]="null">Not set</option>
+          <option *ngFor="let d of account.discipline_options" [ngValue]="d.id">{{ d.discipline }}</option>
+        </select>
+      </div>
+      <div class="ac-actions ac-wide">
+        <button type="submit" class="ac-btn primary" [disabled]="saving">{{ saving ? 'Saving…' : 'Save changes' }}</button>
+        <a class="ac-btn text" routerLink="/account-settings">Cancel</a>
+      </div>
+    </form>
+  </section>
+</div>

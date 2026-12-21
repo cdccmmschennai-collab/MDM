@@ -1,0 +1,142 @@
+/* My Profile, Account Settings, Edit Details and Change Password (profile menu, every role):
+   compact, centred white cards on off-white, navy text, serif titles, blue links; Back, Save / Update and Cancel in the app's orange (#f57c00). */
+
+:host {
+  --ac-text: #0f172a;
+  --ac-muted: #64748b;
+  --ac-border: #e2e8f0;
+  --ac-blue: #2952cc;
+  display: block;
+  min-height: 100%;
+  background: #f8fafc;
+  color: var(--ac-text);
+}
+
+.ac-page { max-width: 824px; margin: 0 auto; padding: 24px 32px; }
+
+.ac-back {
+  display: inline-block;
+  margin-bottom: 10px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #f57c00;   // the app's orange, as on the My Work pages
+  text-decoration: none;
+
+  &:hover { color: #e06f00; text-decoration: underline; }
+}
+
+.ac-title { margin: 0; font-family: Georgia, serif; font-size: 24px; font-weight: 600; color: var(--ac-text); }
+.ac-subtitle { margin: 4px 0 16px; font-size: 0.9rem; color: var(--ac-muted); }
+
+.ac-card {
+  min-width: 0;
+  margin-bottom: 14px;
+  padding: 16px 20px;
+  background: #fff;
+  border: 1px solid var(--ac-border);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.ac-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+
+.ac-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: Georgia, serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ac-text);
+
+  i { font-size: 1rem; color: var(--ac-muted); }
+}
+
+/* label over value */
+.ac-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin: 0; }
+
+.ac-item {
+  min-width: 0;
+
+  dt { margin-bottom: 5px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ac-muted); }
+  dd { margin: 0; color: var(--ac-text); overflow-wrap: anywhere; }
+}
+
+.ac-link { color: var(--ac-blue); text-decoration: none; &:hover { text-decoration: underline; } }
+
+.ac-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #f1f5f9; color: #334155; font-size: 0.82rem; font-weight: 500; }
+
+.ac-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.82rem;
+  font-weight: 500;
+
+  &::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  &.on { background: #dcfce7; color: #15803d; }
+}
+
+.ac-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 16px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ac-text);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+
+  &:hover { background: #f8fafc; border-color: #94a3b8; }
+  &:disabled { opacity: 0.6; cursor: default; }
+  &.primary { background: #f57c00; border-color: #f57c00; color: #fff; &:hover:not(:disabled) { background: #e06f00; border-color: #e06f00; } }
+  &.text { background: none; border-color: transparent; color: #f57c00; &:hover { color: #e06f00; background: #fff3e6; } }
+}
+
+.ac-back, .ac-link, .ac-btn { &:focus-visible { outline: 2px solid var(--ac-blue); outline-offset: 2px; border-radius: 4px; } }
+.ac-back:focus-visible, .ac-btn.primary:focus-visible, .ac-btn.text:focus-visible { outline-color: #f57c00; }
+
+/* forms */
+.ac-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; label { font-size: 0.875rem; font-weight: 500; color: var(--ac-text); } }
+.ac-wide { grid-column: 1 / -1; }
+
+.ac-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  background: #fff;
+  border: 1px solid var(--ac-border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ac-text);
+  transition: border-color 0.15s, box-shadow 0.15s;
+
+  &::placeholder { color: #94a3b8; }
+  &:hover { border-color: #cbd5e1; }
+  &:focus { outline: none; border-color: var(--ac-blue); box-shadow: 0 0 0 3px rgba(41, 82, 204, 0.12); }
+  &.bad { border-color: #dc2626; }
+}
+
+.ac-error { font-size: 0.8rem; color: #b42318; }
+.ac-muted { font-size: 0.85rem; color: var(--ac-muted); }
+.ac-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
+@media (max-width: 640px) {
+  .ac-page { padding: 20px 16px; }
+  .ac-card { padding: 16px; }
+  .ac-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}

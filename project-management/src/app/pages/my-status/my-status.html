@@ -1,0 +1,14 @@
+<div class="mp-page">
+  <a class="mp-home" routerLink="/my-work"><span aria-hidden="true">‹</span> Home</a>
+
+  <section class="ms-box" aria-labelledby="ms-title">
+    <h2 class="mp-title" id="ms-title">My Status</h2>
+    <dl class="ms-cards">
+      <div class="ms-card" *ngFor="let card of cards" [ngClass]="'ms-' + card.tone">
+        <dt>{{ card.label }}</dt>
+        <dd class="ms-count">{{ summary ? (card.count(summary) | number) : loading ? '…' : '–' }}</dd>
+        <dd class="ms-hint">{{ card.hint }}</dd>
+      </div>
+    </dl>
+  </section>
+</div>

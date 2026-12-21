@@ -56,6 +56,11 @@ PAGES = [
     ("tl-dashboard", "TL Approvals"),
     ("team-management", "Team Management"),
     ("workflow-history", "Workflow History"),
+    # My Work: landing dashboard of the "user" role and the screens behind its cards (USER_DASHBOARD_ROUTES)
+    ("my-work", "My Work"),
+    ("new-material-request", "New Material Request"),
+    ("all-materials", "All Materials"),
+    ("audit-trail", "Audit Trail"),
 ]
 
 SETUP = ["project-configuration", "data-source", "data-source-1", "template-master"]
@@ -71,6 +76,9 @@ CATALOGUE = [
 SEARCH = ["advanced-search", "item-search", "long-text-search", "report"]
 ADMINISTRATION = ["user-management", "role-permissions", "login-history"]
 WORKFLOW = ["my-requests", "tl-dashboard", "team-management", "workflow-history"]
+# Granted to the "user" role by migration 0027. Left out of the admin menu (core/views.py UserMenuView): a role that
+# has my-work in its menu lands on it after login.
+USER_DASHBOARD_ROUTES = ["my-work", "new-material-request", "all-materials", "audit-trail"]
 
 ADMIN_ROLE = "Admin"
 
@@ -79,28 +87,29 @@ ROLE_MATRIX = {
     ADMIN_ROLE: (True, {
         "SETUP": "VCEDX", "REFERENCE": "VCEDX", "CATALOGUE": "VCEDX",
         "SEARCH": "VX", "ADMINISTRATION": "VCEDX",
-        "WORKFLOW": "VCEDX",
+        "WORKFLOW": "VCEDX", "USER_DASHBOARD": "",
     }),
     "Project Manager": (False, {
         "SETUP": "VCEDX", "REFERENCE": "VX", "CATALOGUE": "VX",
         "SEARCH": "VX", "ADMINISTRATION": "",
-        "WORKFLOW": "",
+        "WORKFLOW": "", "USER_DASHBOARD": "",
     }),
     "Team Leader": (False, {
         "SETUP": "V", "REFERENCE": "VCEX", "CATALOGUE": "VCEDX",
         "SEARCH": "VX", "ADMINISTRATION": "",
-        "WORKFLOW": "",
+        "WORKFLOW": "", "USER_DASHBOARD": "",
     }),
     "Catalogue Engineer": (False, {
         "SETUP": "V", "REFERENCE": "V", "CATALOGUE": "VCE",
         "SEARCH": "VX", "ADMINISTRATION": "",
-        "WORKFLOW": "",
+        "WORKFLOW": "", "USER_DASHBOARD": "",
     }),
 }
 
 GROUPS = {
     "SETUP": SETUP, "REFERENCE": REFERENCE, "CATALOGUE": CATALOGUE,
     "SEARCH": SEARCH, "ADMINISTRATION": ADMINISTRATION, "WORKFLOW": WORKFLOW,
+    "USER_DASHBOARD": USER_DASHBOARD_ROUTES,
 }
 
 FLAG_FIELDS = {

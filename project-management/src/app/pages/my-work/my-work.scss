@@ -1,0 +1,64 @@
+/* My Work dashboard: light grey page, equal white cards, orange icons (the app's own orange, as on Workflow home). */
+
+:host { display: block; min-height: 100%; background: #f4f5f7; }
+
+.mw-page { max-width: 1200px; margin: 0 auto; padding: 1.75rem 1.5rem; }
+
+.mw-section { margin-bottom: 2rem; }
+
+.mw-section-title { margin: 0 0 0.9rem; font-size: 1.15rem; font-weight: 600; color: #18181b; }
+
+/* always three columns on wide screens, so the cards of both sections have the same size */
+.mw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 1.1rem; }
+
+.mw-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 145px;
+  padding: 1.15rem 1.25rem;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.05);
+  font: inherit;
+  text-align: left;
+  color: #18181b;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover { border-color: #f57c00; box-shadow: 0 3px 10px rgba(24, 24, 27, 0.09); }
+  &:focus-visible { outline: 2px solid #f57c00; outline-offset: 2px; }
+}
+
+.mw-card-top { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 0.9rem; }
+
+.mw-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  background: #fff3e6;
+  color: #f57c00;
+
+  i { font-size: 1.25rem; }
+}
+
+.mw-count { font-size: 1.6rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.mw-skeleton { width: 48px; height: 24px; border-radius: 4px; background: #e9ecf1; }
+
+.mw-card-title { font-size: 1.05rem; font-weight: 600; line-height: 1.35; }
+
+.mw-card-subtitle { margin-top: 0.25rem; font-size: 0.9rem; line-height: 1.45; color: #5f6673; }
+
+.mw-hint { margin-top: 0.4rem; font-size: 0.85rem; font-weight: 500; color: #b42318; }
+
+@media (max-width: 991.98px) { .mw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+@media (max-width: 575.98px) {
+  .mw-page { padding: 1.1rem 0.9rem; }
+  .mw-grid { grid-template-columns: 1fr; gap: 0.75rem; }
+  .mw-card { min-height: 0; }
+}

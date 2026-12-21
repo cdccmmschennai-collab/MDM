@@ -14,12 +14,15 @@ import copy
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Case, CharField, Exists, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Concat
 from django.utils import timezone
 from rest_framework import serializers as drf_serializers
 
 from core.permissions import user_is_admin
-from library.models import ItemMaster, ItemSource
+from library.models import (
+    ItemMaster, ItemMasterManufacturerReference, ItemSource, ManufacturerReferenceDetails,
+)
 
 from .models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
 
@@ -103,6 +106,64 @@ def can_review(user, req):
     if user_is_admin(user):
         return True
     return bool(req.team and req.team.is_active and req.team.leader_id == user.id)
+
+
+# ---------------------------------------------------------------- materials and their current status
+
+# in order of precedence: the first one that applies is the material's status
+MATERIAL_STATUS = {
+    'SUBMITTED': 'Waiting for approval',
+    'REJECTED': 'Returned',
+    'DRAFT': 'Draft',                 # the user's own only: another user's draft is private and never shown
+    'COMPLETED': 'Completed',
+    'IN_PROGRESS': 'In progress',
+    'NOT_STARTED': 'Not started',
+}
+
+
+def materials(user, search='', part_number='', status=''):
+    """
+    Every material (ItemSource) with its status (annotation workflow_status).
+    search: beginning of the material code, or words that must all be in the description (client's or enriched).
+    """
+    qs = ItemSource.objects.select_related(
+        'uom', 'discipline', 'classification_template__noun', 'classification_template__modifier1',
+        'classification_template__modifier2', 'classification_template__modifier3')
+
+    words = (search or '').split()
+    if words:
+        in_desc = Q()
+        for w in words:
+            in_desc &= Q(short_desc__icontains=w)
+        qs = qs.filter(Q(material_code__startswith=search.strip()) | in_desc
+                       | Q(material_code__in=ItemMaster.objects.filter(in_desc).values('item_code_id')))
+    part_number = (part_number or '').strip()
+    if part_number:
+        has_part = Q(manufacturer_part_number__icontains=part_number) | Q(oem_part_number__icontains=part_number)
+        qs = qs.filter(
+            Q(material_code__in=ManufacturerReferenceDetails.objects.filter(has_part).values('material_number_id'))
+            | Q(material_code__in=ItemMasterManufacturerReference.objects.filter(has_part).values('material_number_id')))
+
+    requests = MCR.objects.filter(item_code_id=OuterRef('material_code'))
+    enriched = ItemMaster.objects.filter(item_code_id=OuterRef('material_code'))
+    qs = qs.annotate(
+        enriched_desc=Subquery(enriched.order_by('id').values('short_desc')[:1]),
+        workflow_status=Case(
+            When(Exists(requests.filter(status=MCR.SUBMITTED)), then=Value('SUBMITTED')),
+            When(Exists(requests.filter(status=MCR.REJECTED)), then=Value('REJECTED')),
+            When(Exists(requests.filter(status=MCR.DRAFT, author=user)), then=Value('DRAFT')),
+            # completion: on the ClassificationValue, or on the ItemMaster when it has none (ItemMasterViewSet)
+            When(Exists(enriched.filter(Q(classification__isCompleted=True)
+                                        | Q(classification__isnull=True, isCompleted=True))), then=Value('COMPLETED')),
+            When(Exists(enriched), then=Value('IN_PROGRESS')),
+            default=Value('NOT_STARTED'), output_field=CharField()))
+    if status in MATERIAL_STATUS:
+        qs = qs.filter(workflow_status=status)
+    if words or part_number or status not in ('', 'NOT_STARTED'):
+        # Few matches among all materials: sorting on an expression makes PostgreSQL find them first (parallel scan)
+        # and then sort, instead of walking the whole material_code index looking for a page of them (0.7s, not 4s)
+        return qs.order_by(Concat('material_code', Value('')))
+    return qs.order_by('material_code')
 
 
 # ---------------------------------------------------------------- helpers

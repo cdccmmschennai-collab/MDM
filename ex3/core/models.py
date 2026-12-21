@@ -37,6 +37,18 @@ class RolePermission(models.Model):
 # Custom User model
 class User(AbstractUser):
     role = models.ForeignKey(Role, on_delete=models.SET_NULL, null=True, blank=True)
+    # set by the user in Settings (profile menu); information only, it gives no rights
+    discipline = models.ForeignKey('library.DisciplineMaster', on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    # My Profile (profile menu). Business identity: maintained by an admin (Django admin, Users), read-only for the user
+    employee_id = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    department = models.CharField(max_length=100, blank=True)
+    designation = models.CharField(max_length=100, blank=True)
+    office = models.CharField(max_length=100, blank=True)
+    join_date = models.DateField(null=True, blank=True)
+    # ... and contact details the user keeps up to date (Account Settings)
+    personal_email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=20, blank=True)
 
     def has_permission(self, page_name, action):
         """Check if user has specific permission"""

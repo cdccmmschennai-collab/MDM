@@ -1,4 +1,4 @@
-<app-page-layout>
+<app-page-layout class="wf-scope orange-scope">
 
     <div page-header>
         <nav class="navbar bg-white gpheader">
@@ -98,7 +98,7 @@
 </app-page-layout>
 
 <!-- Create / edit user -->
-<p-dialog [(visible)]="showUserDialog" [modal]="true" [style]="{ width: '560px' }"
+<p-dialog styleClass="wf-scope orange-scope" [(visible)]="showUserDialog" [modal]="true" [style]="{ width: '560px' }"
     [header]="editing ? 'Edit user' : 'New user'">
     <form #userForm="ngForm" (ngSubmit)="saveUser(userForm)" novalidate autocomplete="off">
         <p-message *ngIf="formError" severity="error" styleClass="mb-2">{{ formError }}</p-message>
@@ -151,7 +151,7 @@
 </p-dialog>
 
 <!-- Reset password -->
-<p-dialog [(visible)]="showPasswordDialog" [modal]="true" [style]="{ width: '420px' }"
+<p-dialog styleClass="wf-scope orange-scope" [(visible)]="showPasswordDialog" [modal]="true" [style]="{ width: '420px' }"
     [header]="'Reset password — ' + (passwordUser?.username || '')">
     <p-message *ngIf="passwordError" severity="error" styleClass="mb-2">{{ passwordError }}</p-message>
     <label>New password</label>
@@ -163,4 +163,4 @@
     </div>
 </p-dialog>
 
-<p-confirmdialog />
+<p-confirmdialog styleClass="wf-scope orange-scope" />

@@ -3,6 +3,8 @@ API of the material change workflow, under /api/workflow/.
 
 Employee   GET  me/                                  workflow mode of the logged-in user (+ team, TL)
            GET  my-requests/?status=                 own requests (drafts are visible to their author only)
+           GET  my-work/summary/                     own requests by status (My Work cards, My Status)
+           GET  materials/?search=&part_number=&status=   all materials + status (All Materials, duplicate check)
            GET  requests/open/?item_code=&template_id=   own open request for a material (+ who else has one)
            POST requests/save/   {enriched_data, enriched_mf_data, isenrichedCompleted, submit}
            POST requests/<id>/submit/ | withdraw/
@@ -16,7 +18,7 @@ Admin, TL  GET  history/?team=&action=&item_code=&user=&from=&to=   (+ history/e
 from datetime import timedelta
 from io import BytesIO
 
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Prefetch, Q, Window
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -29,13 +31,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.models import User
-from core.permissions import IsAdminRole, user_is_admin
+from core.permissions import IsAdminRole, PagePermission, user_is_admin
+from library.models import ItemSource
 
 from . import services
 from .diff import build_diff
 from .models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
 from .permissions import CanEditMaterials, IsTeamLeaderOrAdmin
-from .serializers import (EventSerializer, RequestDetailSerializer, RequestListSerializer, TeamSerializer)
+from .serializers import (EventSerializer, MaterialRowSerializer, MyRequestSerializer, RequestDetailSerializer, RequestListSerializer, TeamSerializer)
 
 DECIDED_WINDOW_DAYS = 30      # Approved / Rejected tabs: last 30 days unless a date range is given
 MAX_PAGE_SIZE = 200
@@ -45,14 +48,19 @@ def error(exc):
     return Response({'error': exc.message, 'code': exc.code}, status=exc.status)
 
 
-def paginate(request, qs, serializer_class):
+def paginate(request, qs, serializer_class, count_in_query=False):
+    """count_in_query: total read with the rows (one scan instead of two) - for slow filters with few matches."""
     try:
         page = max(1, int(request.query_params.get('page', 1)))
         size = min(MAX_PAGE_SIZE, max(1, int(request.query_params.get('page_size', 25))))
     except ValueError:
         page, size = 1, 25
-    count = qs.count()
-    rows = qs[(page - 1) * size: page * size]
+    if count_in_query:
+        rows = list(qs.annotate(total_rows=Window(Count('*')))[(page - 1) * size: page * size])
+        count = rows[0].total_rows if rows else (qs.count() if page > 1 else 0)
+    else:
+        count = qs.count()
+        rows = qs[(page - 1) * size: page * size]
     return Response({'count': count, 'page': page, 'page_size': size,
                      'results': serializer_class(rows, many=True).data})
 
@@ -97,13 +105,45 @@ class MyRequestsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        qs = MCR.objects.select_related('author', 'team', 'reviewer', 'item_code').filter(author=request.user)
+        qs = MCR.objects.select_related('author', 'team', 'reviewer__role', 'item_code').filter(author=request.user)
+        order = '-updated_at'
         st = (request.query_params.get('status') or '').upper()
         if st == 'OPEN':
             qs = qs.filter(status__in=MCR.OPEN)
+        elif st == 'SENT':           # Submitted Items: submitted ones with whatever was decided, latest first
+            qs = qs.filter(status__in=(MCR.SUBMITTED, MCR.APPROVED, MCR.REJECTED))
+            order = '-submitted_at'
         elif st in dict(MCR.STATUS_CHOICES):
             qs = qs.filter(status=st)
-        return paginate(request, qs.order_by('-updated_at'), RequestListSerializer)
+        return paginate(request, qs.order_by(order, '-id'), MyRequestSerializer)
+
+
+class MyWorkSummaryView(APIView):
+    """The user's own requests by status (My Work cards and My Status), and the number of materials."""
+    permission_classes = [PagePermission]
+    page_route = 'my-work'
+
+    def get(self, request):
+        counts = MCR.objects.filter(author=request.user).aggregate(
+            drafts=Count('id', filter=Q(status=MCR.DRAFT)),
+            submitted=Count('id', filter=Q(status=MCR.SUBMITTED)),
+            returned=Count('id', filter=Q(status=MCR.REJECTED)),
+            completed=Count('id', filter=Q(status=MCR.APPROVED)))
+        # withdrawn requests were discarded by the user: not counted
+        return Response({**counts, 'total': sum(counts.values()), 'materials': ItemSource.objects.count()})
+
+
+class MaterialsView(APIView):
+    """All materials with their current status (All Materials screen and the New Material Request duplicate check)."""
+    permission_classes = [PagePermission]
+    page_route = ['all-materials', 'new-material-request']
+
+    def get(self, request):
+        params = request.query_params
+        search, part_number = params.get('search', '').strip(), params.get('part_number', '').strip()
+        qs = services.materials(request.user, search=search, part_number=part_number,
+                                status=(params.get('status') or '').upper())
+        return paginate(request, qs, MaterialRowSerializer, count_in_query=bool(search or part_number))
 
 
 class OpenRequestView(APIView):
