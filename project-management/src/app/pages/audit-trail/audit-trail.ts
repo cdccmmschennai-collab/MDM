@@ -4,7 +4,7 @@ import { MyRequestList } from '../../shared/my-request-list';
 import { SharedModule } from '../../shared/shared-module';
 
 /**
- * Audit Trail (My Work): the requests returned to the user for correction, with who returned them and why.
+ * Returned Items (My Work, route audit-trail): the requests returned to the user for correction, with who returned them and why.
  * Workflow History is the Team Leader / Admin screen.
  */
 @Component({

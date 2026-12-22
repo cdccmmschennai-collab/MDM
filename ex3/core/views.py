@@ -82,6 +82,7 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        from workflow.services import is_team_leader
         user = request.user
         return Response({
             'id': user.id,
@@ -90,6 +91,7 @@ class MeView(APIView):
             'last_name': user.last_name,
             'role': user.role.name if user.role else None,
             'is_admin': user_is_admin(user),
+            'is_team_leader': is_team_leader(user),     # leads an active team (Team Management)
             'employee_id': user.employee_id,
             'last_login': user.last_login,  # set at each login (shown in the profile menu)
         })

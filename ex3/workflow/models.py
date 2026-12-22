@@ -6,7 +6,10 @@ TeamMembership     employee -> team (one team per employee). The employee's TL i
                    so changing a team's TL moves every member (and every pending request) at once.
 MaterialChangeRequest
                    one employee's change to one material (Material Code + template): the exact body of a
-                   PUT im-dropdown/ save, kept until the TL approves it. Only then is the material record written.
+                   PUT im-dropdown/ save, kept until the TL and then the Project Manager approve it. Only then is the
+                   material record written.
+TeamMaterialClass  material class (noun + modifier1 of the template) -> team: a request for a material of that class
+                   goes to that team's TL, and only members of that team may submit it.
 WorkflowEvent      append-only history: who saved, submitted, approved, rejected, and team / TL changes.
 
 The TL dashboard is not a per-TL record: it is the requests of the teams the logged-in user leads
@@ -48,16 +51,37 @@ class TeamMembership(models.Model):
         return f'{self.user} -> {self.team}'
 
 
+class TeamMaterialClass(models.Model):
+    """A material class owned by a team. modifier1 empty = every modifier of the noun (e.g. all BEARING templates)."""
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='material_classes')
+    noun = models.ForeignKey('library.NounMaster', on_delete=models.CASCADE, related_name='+')
+    modifier1 = models.ForeignKey('library.ModifierMaster', on_delete=models.CASCADE, null=True, blank=True,
+                                  related_name='+')
+
+    class Meta:
+        db_table = 'mdm_team_material_class'
+        ordering = ['team__code', 'noun__noun_name']
+        constraints = [
+            models.UniqueConstraint(fields=['noun', 'modifier1'], name='uq_team_material_class'),
+            models.UniqueConstraint(fields=['noun'], condition=Q(modifier1__isnull=True),
+                                    name='uq_team_material_class_any_modifier'),
+        ]
+
+    def __str__(self):
+        return f'{self.team.code}: {self.noun}' + (f', {self.modifier1}' if self.modifier1_id else '')
+
+
 class MaterialChangeRequest(models.Model):
     DRAFT = 'DRAFT'
     SUBMITTED = 'SUBMITTED'
+    PENDING_PM = 'PENDING_PM'          # approved by the TL, waiting for the Project Manager
     APPROVED = 'APPROVED'
     REJECTED = 'REJECTED'
     WITHDRAWN = 'WITHDRAWN'
-    STATUS_CHOICES = [(DRAFT, 'Draft'), (SUBMITTED, 'Submitted'), (APPROVED, 'Approved'),
-                      (REJECTED, 'Rejected'), (WITHDRAWN, 'Withdrawn')]
+    STATUS_CHOICES = [(DRAFT, 'Draft'), (SUBMITTED, 'Submitted'), (PENDING_PM, 'Waiting for PM'),
+                      (APPROVED, 'Approved'), (REJECTED, 'Rejected'), (WITHDRAWN, 'Withdrawn')]
     # a material has at most one of these at a time (constraint below)
-    OPEN = (DRAFT, SUBMITTED, REJECTED)
+    OPEN = (DRAFT, SUBMITTED, PENDING_PM, REJECTED)
 
     item_code = models.ForeignKey('library.ItemSource', to_field='material_code', db_column='item_code',
                                   on_delete=models.PROTECT, related_name='change_requests')
@@ -76,7 +100,12 @@ class MaterialChangeRequest(models.Model):
     # the record was changed by someone else in the meantime
     base_snapshot = models.JSONField(null=True, blank=True)
     base_modified = models.DateTimeField(null=True, blank=True)
-    remarks = models.TextField(blank=True, default='')        # TL's last approval / rejection remarks
+    remarks = models.TextField(blank=True, default='')        # last approval / rejection remarks (TL or PM)
+    # the TL's approval, kept when the request moves on to the Project Manager (cleared on resubmission)
+    tl_reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+')
+    tl_decided_at = models.DateTimeField(null=True, blank=True)
+    tl_remarks = models.TextField(blank=True, default='')
     revision = models.PositiveIntegerField(default=0)         # number of submissions
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -88,7 +117,7 @@ class MaterialChangeRequest(models.Model):
         ordering = ['-updated_at']
         constraints = [
             models.UniqueConstraint(fields=['item_code', 'template_id'],
-                                    condition=Q(status__in=['DRAFT', 'SUBMITTED', 'REJECTED']),
+                                    condition=Q(status__in=['DRAFT', 'SUBMITTED', 'PENDING_PM', 'REJECTED']),
                                     name='uq_open_change_request_per_material'),
         ]
         indexes = [
@@ -104,6 +133,7 @@ class WorkflowEvent(models.Model):
     SAVED = 'SAVED'
     SUBMITTED = 'SUBMITTED'
     RESUBMITTED = 'RESUBMITTED'
+    TL_APPROVED = 'TL_APPROVED'        # TL approved: sent on to the Project Manager
     APPROVED = 'APPROVED'
     REJECTED = 'REJECTED'
     WITHDRAWN = 'WITHDRAWN'
@@ -113,7 +143,7 @@ class WorkflowEvent(models.Model):
     MEMBER_ADDED = 'MEMBER_ADDED'
     MEMBER_REMOVED = 'MEMBER_REMOVED'
     ACTION_CHOICES = [(a, a.replace('_', ' ').title()) for a in (
-        SAVED, SUBMITTED, RESUBMITTED, APPROVED, REJECTED, WITHDRAWN,
+        SAVED, SUBMITTED, RESUBMITTED, TL_APPROVED, APPROVED, REJECTED, WITHDRAWN,
         TEAM_CREATED, TEAM_UPDATED, LEADER_CHANGED, MEMBER_ADDED, MEMBER_REMOVED)]
 
     request = models.ForeignKey(MaterialChangeRequest, on_delete=models.PROTECT, null=True, blank=True,

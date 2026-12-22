@@ -3,7 +3,7 @@ from rest_framework.routers import SimpleRouter
 
 from .views import (
     HistoryView, MaterialsView, MyRequestsView, MyWorkSummaryView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
-    TeamViewSet, TLRequestsView, TLSummaryView, WorkflowMeView,
+    PMRequestsView, PMSummaryView, TeamViewSet, TLRequestsView, TLSummaryView, WorkflowMeView,
 )
 
 router = SimpleRouter()
@@ -20,6 +20,8 @@ urlpatterns = [
     path('requests/<int:pk>/<str:verb>/', RequestActionView.as_view()),
     path('tl/summary/', TLSummaryView.as_view()),
     path('tl/requests/', TLRequestsView.as_view()),
+    path('pm/summary/', PMSummaryView.as_view()),
+    path('pm/requests/', PMRequestsView.as_view()),
     path('history/', HistoryView.as_view()),
     path('history/export/', HistoryView.as_view(), {'export': True}),
 ] + router.urls

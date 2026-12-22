@@ -1,19 +1,24 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Observable } from 'rxjs';
 import { TableLazyLoadEvent } from 'primeng/table';
 import { SharedModule } from '../../shared/shared-module';
 import { RequestReview } from '../../shared/request-review/request-review';
 import {
-  ChangeRequestRow, TlSummary, WorkflowService, editorLink, formatDateTime, statusSeverity,
+  ChangeRequestRow, Page, TlSummary, WorkflowService, editorLink, formatDateTime, statusSeverity,
 } from '../../services/workflow.service';
 
-type Tab = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ALL';
+type Tab = 'SUBMITTED' | 'PENDING_PM' | 'APPROVED' | 'REJECTED' | 'ALL';
+type RequestFilter = Parameters<WorkflowService['tlRequests']>[0];
 
 /**
  * TL Approvals: the material change requests submitted by the members of the team(s) the logged-in user leads.
  * There is one dashboard screen; the server returns only that TL's teams (Admins: every team, with a team
  * filter). A new TL has it as soon as the Admin sets them as a team's leader, and a new submission appears
  * here by itself (the page checks for new ones every POLL_MS while it is visible).
+ *
+ * The same screen is PM Approvals (route data stage 'pm'): the requests the TLs approved, waiting for the
+ * Project Manager's final approval (every team).
  */
 @Component({
   selector: 'app-tl-dashboard',
@@ -30,13 +35,12 @@ export class TlDashboard implements OnInit, OnDestroy {
   loading = false;
   error: string | null = null;
 
-  tab: Tab = 'SUBMITTED';
-  readonly tabs: { value: Tab; label: string }[] = [
-    { value: 'SUBMITTED', label: 'Pending' },
-    { value: 'APPROVED', label: 'Approved' },
-    { value: 'REJECTED', label: 'Rejected' },
-    { value: 'ALL', label: 'All' },
-  ];
+  /** 'tl' = TL Approvals, 'pm' = PM Approvals */
+  readonly stage: 'tl' | 'pm';
+  /** the status this dashboard decides (its Pending tab) */
+  readonly pendingStatus: Tab;
+  tab: Tab;
+  readonly tabs: { value: Tab; label: string }[];
   teamFilter: number | null = null;
   search = '';
   dateFrom = '';
@@ -57,7 +61,37 @@ export class TlDashboard implements OnInit, OnDestroy {
   readonly severity = statusSeverity;
   readonly fmt = formatDateTime;
 
-  constructor(private workflow: WorkflowService, private router: Router) {}
+  constructor(private workflow: WorkflowService, private router: Router, route: ActivatedRoute) {
+    this.stage = route.snapshot.data?.['stage'] === 'pm' ? 'pm' : 'tl';
+    this.pendingStatus = this.stage === 'pm' ? 'PENDING_PM' : 'SUBMITTED';
+    this.tab = this.pendingStatus;
+    this.tabs = this.stage === 'pm'
+      ? [
+        { value: 'PENDING_PM', label: 'Pending' },
+        { value: 'APPROVED', label: 'Approved' },
+        { value: 'REJECTED', label: 'Rejected' },
+        { value: 'ALL', label: 'All' },
+      ]
+      : [
+        { value: 'SUBMITTED', label: 'Pending' },
+        { value: 'PENDING_PM', label: 'With PM' },
+        { value: 'APPROVED', label: 'Approved' },
+        { value: 'REJECTED', label: 'Rejected' },
+        { value: 'ALL', label: 'All' },
+      ];
+  }
+
+  get title(): string {
+    return this.stage === 'pm' ? 'PM Approvals' : 'TL Approvals';
+  }
+
+  private summaryCall(): Observable<TlSummary> {
+    return this.stage === 'pm' ? this.workflow.pmSummary() : this.workflow.tlSummary();
+  }
+
+  private requestsCall(filter: RequestFilter): Observable<Page<ChangeRequestRow>> {
+    return this.stage === 'pm' ? this.workflow.pmRequests(filter) : this.workflow.tlRequests(filter);
+  }
 
   ngOnInit(): void {
     this.loadSummary(true);
@@ -71,6 +105,7 @@ export class TlDashboard implements OnInit, OnDestroy {
   }
 
   get teamLabel(): string {
+    if (this.stage === 'pm') return 'All teams';
     const teams = this.summary?.teams ?? [];
     if (!teams.length) return '';
     return teams.length === 1 ? `${teams[0].code} – ${teams[0].name}` : teams.map(t => t.code).join(', ');
@@ -81,7 +116,7 @@ export class TlDashboard implements OnInit, OnDestroy {
   }
 
   loadSummary(first: boolean): void {
-    this.workflow.tlSummary().subscribe({
+    this.summaryCall().subscribe({
       next: s => {
         const previous = this.seenLatest;
         this.summary = s;
@@ -90,7 +125,7 @@ export class TlDashboard implements OnInit, OnDestroy {
         } else if (s.latest_submitted_at && s.latest_submitted_at !== previous) {
           this.seenLatest = s.latest_submitted_at;
           // empty Pending list: just show them; otherwise offer a refresh (the list does not jump while reading)
-          if (this.tab === 'SUBMITTED' && !this.rows.length) this.reload(); else this.newArrivals = true;
+          if (this.tab === this.pendingStatus && !this.rows.length) this.reload(); else this.newArrivals = true;
         }
       },
       error: err => { if (first) this.error = WorkflowService.message(err, 'Could not load the dashboard.'); },
@@ -105,7 +140,7 @@ export class TlDashboard implements OnInit, OnDestroy {
 
   loadRows(): void {
     this.loading = true;
-    this.workflow.tlRequests({
+    this.requestsCall({
       status: this.tab, team: this.teamFilter, search: this.search.trim(), from: this.dateFrom, to: this.dateTo,
       page: Math.floor(this.first / this.pageSize) + 1, page_size: this.pageSize,
     }).subscribe({

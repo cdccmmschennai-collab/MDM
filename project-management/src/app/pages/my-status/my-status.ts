@@ -2,11 +2,12 @@ import { Component, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SharedModule } from '../../shared/shared-module';
 import { MyWorkSummary, WorkflowService } from '../../services/workflow.service';
+import { MyStatusTracker } from './my-status-tracker';
 
 /** My Status (My Work): the counts of all the user's own requests by status. */
 @Component({
   selector: 'app-my-status',
-  imports: [SharedModule, RouterLink],
+  imports: [SharedModule, RouterLink, MyStatusTracker],
   templateUrl: './my-status.html',
   styleUrls: ['../../shared/_my-work-page.scss', './my-status.scss'],
 })

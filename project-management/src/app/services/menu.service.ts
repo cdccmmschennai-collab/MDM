@@ -33,5 +33,10 @@ export class MenuService {
   getUserMenu(): Observable<MenuItem[]> {
     return this.http.get<MenuItem[]>(this.apiUrl);
   }
+
+  /** Role of the logged-in user, and whether they lead an active team. */
+  getMyRole(): Observable<{ role: string | null; is_team_leader: boolean }> {
+    return this.http.get<{ role: string | null; is_team_leader: boolean }>(environment.apiUrl + 'me/');
+  }
   
 }

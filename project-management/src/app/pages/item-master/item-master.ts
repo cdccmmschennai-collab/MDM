@@ -684,6 +684,11 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
             if (request.status === 'REJECTED') {
               this.workflowNote = { tone: 'danger', text: `Rejected by ${request.reviewer_name || tl}: "${request.remarks}". ` +
                 'Your change is loaded below: correct it and submit again.' };
+            } else if (request.status === 'PENDING_PM') {
+              this.workflowReadOnly = true;
+              this.workflowNote = { tone: 'warn', text: `Approved by ${request.tl_reviewer_name || tl} on ` +
+                `${formatDateTime(request.tl_decided_at)}, waiting for Project Manager approval. Your submitted change ` +
+                'is shown; it cannot be changed until it is approved or rejected.' };
             } else if (request.status === 'SUBMITTED') {
               this.workflowReadOnly = true;
               this.workflowNote = { tone: 'warn', text: `Submitted to ${tl} on ${formatDateTime(request.submitted_at)}, ` +
@@ -728,6 +733,17 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
     this.workflowSubmit = false;
     this.workflow.save(body, submit).subscribe({
       next: () => {
+        if (this.afterRequestSaved(submit)) {
+          if (submit) {
+            const tl = this.workflowMe?.team?.leader?.name || 'your Team Leader';
+            this.notify.success('Submitted for approval', `Sent to ${tl}. The material is updated when it is ` +
+              'approved. The next material is open.');
+          } else {
+            this.notify.success('Draft saved', 'Only you can see it. Submit it when ready for approval. ' +
+              'The next material is open.');
+          }
+          return;
+        }
         // same as after a direct save
         this.resetAttributes();
         this.loadDropdowns();
@@ -744,6 +760,10 @@ export class ItemMaster extends BaseCrudComponent<TemplateMasterModel> {
       },
     });
   }
+
+  /** Called after Save Draft or Submit to TL (approval workflow) succeeded. true = the page moved on by itself
+   *  (no reset of the selection); false = the usual reset. Material Enrichment Update opens the next material. */
+  protected afterRequestSaved(submitted: boolean): boolean { return false; }
 
   /** Extra fields sent with a save. None here; Material Enrichment Update adds its editing lock. */
   protected saveExtras(): object { return {}; }

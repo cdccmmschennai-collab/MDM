@@ -37,7 +37,7 @@
 
                 <p-table #dt [value]="users" [(selection)]="selectedUsers" dataKey="id" showGridlines
                     [paginator]="true" [rows]="10" [rowsPerPageOptions]="[10, 25, 50]"
-                    [globalFilterFields]="['username','first_name','last_name','email','role_name']"
+                    [globalFilterFields]="['username','first_name','last_name','email','role_name','team']"
                     currentPageReportTemplate="Showing {first} to {last} of {totalRecords} users"
                     [showCurrentPageReport]="true" class="primeTableAlign">
                     <ng-template #caption>
@@ -54,6 +54,7 @@
                             <th>Name</th>
                             <th>Email</th>
                             <th pSortableColumn="role_name">Role <p-sortIcon field="role_name" /></th>
+                            <th pSortableColumn="team">Team <p-sortIcon field="team" /></th>
                             <th>Status</th>
                             <th>Last login</th>
                             <th style="width: 170px;">Actions</th>
@@ -69,6 +70,7 @@
                             <td>{{ user.first_name }} {{ user.last_name }}</td>
                             <td>{{ user.email }}</td>
                             <td>{{ user.role_name || '—' }}</td>
+                            <td>{{ user.team || '—' }}</td>
                             <td>
                                 <p-tag [value]="user.is_active ? 'Active' : 'Inactive'"
                                     [severity]="user.is_active ? 'success' : 'secondary'" />
@@ -89,7 +91,7 @@
                         </tr>
                     </ng-template>
                     <ng-template #emptymessage>
-                        <tr><td colspan="8">No users found.</td></tr>
+                        <tr><td colspan="9">No users found.</td></tr>
                     </ng-template>
                 </p-table>
             </p-card>
@@ -126,7 +128,12 @@
                 <label>Last name</label>
                 <input pInputText name="last_name" [(ngModel)]="form.last_name" maxlength="150" class="full-width" />
             </div>
-            <div class="col-12">
+            <div class="col-6">
+                <label>Team</label>
+                <p-select name="team" [options]="teams" [(ngModel)]="form.team" [showClear]="true"
+                    placeholder="Select team" appendTo="body" styleClass="full-width"></p-select>
+            </div>
+            <div class="col-6">
                 <label>Email</label>
                 <input pInputText type="email" name="email" [(ngModel)]="form.email" #email="ngModel" email
                     class="full-width" />

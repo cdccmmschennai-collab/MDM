@@ -2,7 +2,7 @@ from rest_framework import permissions
 
 from core.permissions import user_can, user_is_admin
 
-from .services import is_team_leader
+from .services import is_project_manager, is_team_leader
 
 # screens that save a material; an employee needs the same right to save a draft as to save directly
 EDITOR_ROUTES = ('item-master-2', 'item-master')
@@ -15,6 +15,24 @@ class IsTeamLeaderOrAdmin(permissions.BasePermission):
     def has_permission(self, request, view):
         user = request.user
         return bool(user and user.is_authenticated and (user_is_admin(user) or is_team_leader(user)))
+
+
+class IsProjectManagerOrAdmin(permissions.BasePermission):
+    """PM dashboard: users of the Project Manager role, and admins."""
+    message = 'Only Project Managers can open the PM approval dashboard.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and (user_is_admin(user) or is_project_manager(user)))
+
+
+class IsReviewer(permissions.BasePermission):
+    """Approve / reject and workflow history: Team Leaders, Project Managers and admins."""
+    message = 'Only Team Leaders and Project Managers can open this.'
+
+    def has_permission(self, request, view):
+        return (IsTeamLeaderOrAdmin().has_permission(request, view)
+                or IsProjectManagerOrAdmin().has_permission(request, view))
 
 
 class CanEditMaterials(permissions.BasePermission):

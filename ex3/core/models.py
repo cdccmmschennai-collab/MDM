@@ -49,6 +49,14 @@ class User(AbstractUser):
     # ... and contact details the user keeps up to date (Account Settings)
     personal_email = models.EmailField(blank=True)
     phone = models.CharField(max_length=20, blank=True)
+    # Engineering team, set by an admin in User Management; information only, it gives no rights. Not the same as
+    # the Team Leader teams of the workflow app (workflow.Team, reached by user.team_membership).
+    TEAM_CHOICES = [
+        ('Mechanical', 'Mechanical'),
+        ('Electrical', 'Electrical'),
+        ('Instrument', 'Instrument'),
+    ]
+    team = models.CharField(max_length=20, choices=TEAM_CHOICES, blank=True, default='')
 
     def has_permission(self, page_name, action):
         """Check if user has specific permission"""

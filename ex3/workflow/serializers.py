@@ -3,7 +3,7 @@ from rest_framework import serializers
 from core.permissions import user_is_admin
 
 from .models import MaterialChangeRequest, Team, WorkflowEvent
-from .services import MATERIAL_STATUS, display_name
+from .services import MATERIAL_STATUS, display_name, is_project_manager
 
 
 class UserBriefMixin:
@@ -38,6 +38,7 @@ class RequestListSerializer(UserBriefMixin, serializers.ModelSerializer):
     current_material_name = serializers.SerializerMethodField()
     team_code = serializers.CharField(source='team.code', default=None)
     reviewer_name = serializers.SerializerMethodField()
+    tl_reviewer_name = serializers.SerializerMethodField()
     status_label = serializers.CharField(source='get_status_display')
     selection = serializers.SerializerMethodField()
 
@@ -45,7 +46,8 @@ class RequestListSerializer(UserBriefMixin, serializers.ModelSerializer):
         model = MaterialChangeRequest
         fields = ['id', 'employee_name', 'material_code', 'material_name', 'current_material_name', 'template_id',
                   'team_code', 'status', 'status_label', 'revision', 'submitted_at', 'decided_at', 'reviewer_name',
-                  'remarks', 'created_at', 'updated_at', 'selection']
+                  'remarks', 'created_at', 'updated_at', 'selection',
+                  'tl_reviewer_name', 'tl_decided_at', 'tl_remarks']
 
     def get_selection(self, obj):
         """Noun / Modifier 1-3 of the change: opens the material in Material Enrichment Update."""
@@ -66,6 +68,9 @@ class RequestListSerializer(UserBriefMixin, serializers.ModelSerializer):
     def get_reviewer_name(self, obj):
         return display_name(obj.reviewer)
 
+    def get_tl_reviewer_name(self, obj):
+        return display_name(obj.tl_reviewer)
+
 
 class MyRequestSerializer(RequestListSerializer):
     """One row of the employee's own lists: also the role of the person who approved / returned the request."""
@@ -80,7 +85,9 @@ class MyRequestSerializer(RequestListSerializer):
             return ''
         if user_is_admin(user):
             return user.role.name if user.role else 'Admin'
-        # besides admins only the team's leader can decide (services.can_review)
+        if obj.tl_decided_at and is_project_manager(user) and user.id != obj.tl_reviewer_id:
+            return 'Project Manager'
+        # besides admins and the Project Manager only the team's leader can decide (services.can_review)
         return f'Team Leader ({obj.team.code})' if obj.team else 'Team Leader'
 
 

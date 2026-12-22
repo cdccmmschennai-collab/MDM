@@ -5,7 +5,7 @@
       <div class="container-fluid">
         <div class="d-flex align-items-center">
           <i class="pi pi-check-square text-primary me-2"></i>
-          <h5 class="mb-0 page-title">TL Approvals <span class="tl-team" *ngIf="teamLabel">· {{ teamLabel }}</span></h5>
+          <h5 class="mb-0 page-title">{{ title }} <span class="tl-team" *ngIf="teamLabel">· {{ teamLabel }}</span></h5>
         </div>
       </div>
     </nav>
@@ -22,6 +22,10 @@
           <span class="tl-tile-value">{{ summary.pending }}</span>
           <span class="tl-tile-label">Pending approval</span>
         </div>
+        <div class="tl-tile tl-tile-pending" *ngIf="stage === 'tl' && summary.with_pm !== undefined">
+          <span class="tl-tile-value">{{ summary.with_pm }}</span>
+          <span class="tl-tile-label">Approved by you, waiting for PM</span>
+        </div>
         <div class="tl-tile tl-tile-approved">
           <span class="tl-tile-value">{{ summary.approved }}</span>
           <span class="tl-tile-label">Approved (last {{ summary.window_days }} days)</span>
@@ -32,7 +36,7 @@
         </div>
       </div>
 
-      <div class="tl-note" *ngIf="summary && !summary.teams.length">
+      <div class="tl-note" *ngIf="stage === 'tl' && summary && !summary.teams.length">
         <i class="pi pi-info-circle"></i> You are not the Team Leader of any active team yet.
       </div>
 
@@ -63,7 +67,7 @@
               (keyup.enter)="reload()" />
           </div>
           <div class="tl-filter">
-            <label>Submitted from</label>
+            <label>{{ stage === 'pm' ? 'TL approved from' : 'Submitted from' }}</label>
             <input pInputText type="date" [(ngModel)]="dateFrom" [max]="dateTo" />
           </div>
           <div class="tl-filter">
@@ -88,7 +92,7 @@
               <th>Material Code</th>
               <th>Material Name</th>
               <th *ngIf="multiTeam || summary?.teams?.length === 0">Team</th>
-              <th>Submission Date</th>
+              <th>{{ stage === 'pm' ? 'TL Approval' : 'Submission Date' }}</th>
               <th>Approval Status</th>
               <th style="width: 1%">Actions</th>
             </tr>
@@ -101,16 +105,17 @@
               <td *ngIf="multiTeam || summary?.teams?.length === 0">{{ row.team_code }}</td>
               <td>
                 {{ fmt(row.submitted_at) }}
+                <div class="tl-by" *ngIf="stage === 'pm' && row.tl_reviewer_name">TL: {{ row.tl_reviewer_name }} · {{ fmt(row.tl_decided_at) }}</div>
                 <span class="tl-rev" *ngIf="row.revision > 1" title="Resubmitted after rejection">Rev {{ row.revision }}</span>
               </td>
               <td>
-                <p-tag [value]="row.status === 'SUBMITTED' ? 'Pending' : row.status_label" [severity]="severity(row.status)"></p-tag>
+                <p-tag [value]="row.status === pendingStatus ? 'Pending' : row.status_label" [severity]="severity(row.status)"></p-tag>
                 <div class="tl-by" *ngIf="row.reviewer_name">{{ row.reviewer_name }} · {{ fmt(row.decided_at) }}</div>
               </td>
               <td class="tl-row-actions">
                 <button pButton type="button" size="small" icon="pi pi-eye" label="Review" [outlined]="true"
                   (click)="open(row)"></button>
-                <ng-container *ngIf="row.status === 'SUBMITTED'">
+                <ng-container *ngIf="row.status === pendingStatus">
                   <button pButton type="button" size="small" icon="pi pi-check" label="Approve" severity="success"
                     (click)="open(row, 'approve')"></button>
                   <button pButton type="button" size="small" icon="pi pi-times" label="Reject" severity="danger"
@@ -121,7 +126,7 @@
           </ng-template>
           <ng-template pTemplate="emptymessage">
             <tr><td colspan="7" class="tl-empty">
-              {{ tab === 'SUBMITTED' ? 'No requests waiting for your approval.' : 'No requests found.' }}
+              {{ tab === pendingStatus ? 'No requests waiting for your approval.' : 'No requests found.' }}
             </td></tr>
           </ng-template>
         </p-table>

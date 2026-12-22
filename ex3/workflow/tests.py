@@ -1,4 +1,6 @@
 """Employee -> Team Leader approval of material changes (workflow app). Needs PostgreSQL."""
+from unittest import mock
+
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -7,13 +9,22 @@ from library.models import (
     AttributeMaster, ClassificationMaster, DisciplineMaster, ItemMaster, ItemMasterAttribute, ItemSource,
     ManufacturerDetails, ManufacturerReferenceDetails, MaterialGroup, NounMaster, UomMaster, ValueMaster,
 )
-from workflow.models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
+from library.models import ModifierMaster
+from workflow.models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, WorkflowEvent
 
 API = '/api/workflow/'
 
 
 class WorkflowTestCase(TestCase):
+    # The workflow tests use one material class (GASKET) for members of every team. Restricting users to their
+    # team's classes is tested on its own (TeamClassVisibilityTests, restrict_classes = True).
+    restrict_classes = False
+
     def setUp(self):
+        if not self.restrict_classes:
+            patcher = mock.patch('workflow.services.class_scope', return_value=None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.admin = User.objects.create_superuser('admin', password='x')
         # employees need Create / Edit on Material Enrichment Update, as for a direct save
         self.role = Role.objects.create(name='Workflow Test Engineer')
@@ -32,6 +43,9 @@ class WorkflowTestCase(TestCase):
                                   {'user_ids': [self.emp1.id, self.emp2.id]}, format='json')
         self.api(self.admin).post(f'{API}teams/{self.elec.id}/members/', {'user_ids': [self.emp3.id]}, format='json')
         self.api(self.admin).post(f'{API}teams/{self.inst.id}/members/', {'user_ids': [self.emp4.id]}, format='json')
+        # final approval after the TL
+        pm_role, _ = Role.objects.get_or_create(name='Project Manager')
+        self.pm = User.objects.create_user('pm', password='x', role=pm_role, first_name='Pm')
 
         # one enriched material (A1) and one not enriched yet (B1)
         self.uom = UomMaster.objects.create(uom_code='EA')
@@ -57,11 +71,12 @@ class WorkflowTestCase(TestCase):
         c.force_authenticate(user)
         return c
 
-    def payload(self, code='1001', short_desc='GASKET NEW', po_text='new po', complete=False, **extra):
+    def payload(self, code='1001', short_desc='GASKET NEW', po_text='new po', complete=False, template_id=1001,
+                **extra):
         master = ItemMaster.objects.filter(item_code_id=code).first()
         return {
             'enriched_data': {
-                'id': master.id if master else 0, 'item_code': code, 'template_id': 1001, 'noun': self.noun.id,
+                'id': master.id if master else 0, 'item_code': code, 'template_id': template_id, 'noun': self.noun.id,
                 'short_desc': short_desc, 'uom': self.uom.id, 'discipline': self.disc.id,
                 'material_group': self.group.id, 'company_code': 'C1', 'po_text': po_text,
                 'basic_text': '', 'inspection_text': '', 'internal_comments': '',
@@ -171,20 +186,31 @@ class ApprovalTests(WorkflowTestCase):
 
         r = self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', {'remarks': 'ok'}, format='json')
         self.assertEqual(r.status_code, 200, r.content)
+        # TL approval sends it on to the Project Manager: the record is not touched yet
+        self.master.refresh_from_db()
+        self.assertEqual(self.master.short_desc, 'GASKET OLD')
+        req = MCR.objects.get()
+        self.assertEqual((req.status, req.tl_reviewer_id, req.tl_remarks), ('PENDING_PM', self.mech_tl.id, 'ok'))
+
+        r = self.api(self.pm).post(f'{API}requests/{rid}/approve/', {'remarks': 'final'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
         self.master.refresh_from_db()
         self.assertEqual((self.master.short_desc, self.master.po_text), ('GASKET NEW', 'new po'))
         self.assertTrue(self.master.isCompleted)
         self.assertEqual(self.master.modified_by, self.emp1.id)       # the employee's edit
         self.assertEqual(self.master.attributes.get().value_id, self.v_new.id)
         req = MCR.objects.get()
-        self.assertEqual((req.status, req.reviewer_id), ('APPROVED', self.mech_tl.id))
+        self.assertEqual((req.status, req.reviewer_id, req.tl_reviewer_id), ('APPROVED', self.pm.id, self.mech_tl.id))
         # approving twice
-        r = self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', format='json')
+        r = self.api(self.pm).post(f'{API}requests/{rid}/approve/', format='json')
         self.assertEqual(r.status_code, 409)
 
     def test_approve_creates_a_record_for_a_material_not_enriched_yet(self):
         rid = self.submit(self.emp1, code='1002')
         r = self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(ItemMaster.objects.filter(item_code_id='1002').exists())
+        r = self.api(self.pm).post(f'{API}requests/{rid}/approve/', format='json')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(ItemMaster.objects.get(item_code_id='1002').short_desc, 'GASKET NEW')
 
@@ -253,6 +279,10 @@ class TeamLeaderDashboardTests(WorkflowTestCase):
         self.assertEqual(self.dashboard(new_tl).json()['results'][0]['id'], rid)
         self.assertEqual(self.dashboard(self.mech_tl).status_code, 403)
         self.assertNotIn('tl-dashboard', self.menu_routes(self.mech_tl))
+
+    def test_me_tells_who_leads_a_team(self):
+        self.assertTrue(self.api(self.mech_tl).get('/api/me/').json()['is_team_leader'])
+        self.assertFalse(self.api(self.emp1).get('/api/me/').json()['is_team_leader'])
 
     def test_members_see_my_requests_in_the_menu(self):
         self.assertIn('my-requests', self.menu_routes(self.emp1))
@@ -352,14 +382,17 @@ class MyWorkTests(WorkflowTestCase):
         self.assertEqual((self.mine(self.emp1, 'REJECTED'), self.mine(self.emp1, 'SENT')), ([], []))
         self.submit(self.emp1)
         self.assertEqual(self.summary(self.emp1), {'submitted': 1, 'total': 1})
-        self.api(self.admin).post(f'{API}requests/{rid}/approve/', {}, format='json')
+        self.api(self.admin).post(f'{API}requests/{rid}/approve/', {}, format='json')    # as TL
+        self.assertEqual(self.summary(self.emp1), {'submitted': 1, 'total': 1})          # waiting for the PM
+        self.assertEqual([r['status'] for r in self.mine(self.emp1, 'SENT')], ['PENDING_PM'])
+        self.api(self.admin).post(f'{API}requests/{rid}/approve/', {}, format='json')    # as PM
         self.assertEqual(self.summary(self.emp1), {'completed': 1, 'total': 1})
         row, = self.mine(self.emp1, 'SENT')
         self.assertEqual((row['status'], row['reviewer_role']), ('APPROVED', 'Admin'))
         # every change is kept, with who did it
         events = self.api(self.emp1).get(f'{API}requests/{rid}/').json()['events']
         self.assertEqual([e['to_status'] for e in events if e['from_status'] != e['to_status']],
-                         ['DRAFT', 'SUBMITTED', 'REJECTED', 'DRAFT', 'SUBMITTED', 'APPROVED'])
+                         ['DRAFT', 'SUBMITTED', 'REJECTED', 'DRAFT', 'SUBMITTED', 'PENDING_PM', 'APPROVED'])
         self.assertTrue(all(e['actor_name'] and e['at'] for e in events))
 
     def test_other_users_work_is_never_included(self):
@@ -408,3 +441,211 @@ class MyWorkTests(WorkflowTestCase):
         for page, rows in ((1, 1), (2, 1), (3, 0)):
             r = self.api(self.emp1).get(f'{API}materials/', {'search': '100', 'page': page, 'page_size': 1}).json()
             self.assertEqual((r['count'], len(r['results'])), (2, rows))
+
+
+class ClassRoutingAndPMTests(WorkflowTestCase):
+    """Material classes owned by a team, and the Project Manager's final approval."""
+
+    def setUp(self):
+        super().setUp()
+        pipe = NounMaster.objects.create(noun_name='PIPE')
+        breaker = NounMaster.objects.create(noun_name='BREAKER')
+        metallic = ModifierMaster.objects.create(modifier_name='METALLIC')
+        circuit = ModifierMaster.objects.create(modifier_name='CIRCUIT')
+        ClassificationMaster.objects.create(template_id=2001, noun=pipe, modifier1=metallic)
+        ClassificationMaster.objects.create(template_id=2002, noun=breaker, modifier1=circuit)
+        TeamMaterialClass.objects.create(team=self.mech, noun=pipe, modifier1=metallic)
+        TeamMaterialClass.objects.create(team=self.elec, noun=breaker, modifier1=circuit)
+
+    def test_class_goes_to_its_teams_tl_only(self):
+        rid = self.submit(self.emp1, template_id=2001)           # MECH member, MECH class
+        self.assertEqual(MCR.objects.get(pk=rid).team_id, self.mech.id)
+        self.assertEqual(self.dashboard(self.mech_tl).json()['count'], 1)
+        for tl in (self.elec_tl, self.inst_tl):
+            self.assertEqual(self.dashboard(tl, 'ALL').json()['count'], 0)
+            self.assertEqual(self.api(tl).get(f'{API}requests/{rid}/').status_code, 404)
+
+    def test_another_teams_class_is_blocked(self):
+        r = self.save(self.emp1, template_id=2002)                # MECH member, ELEC class
+        self.assertEqual((r.status_code, r.json()['code']), (403, 'other_team'))
+        self.assertIn('BREAKER, CIRCUIT', r.json()['error'])
+        self.assertFalse(MCR.objects.exists())
+
+    def test_class_no_team_owns_goes_to_the_authors_tl(self):
+        rid = self.submit(self.emp3)                              # GASKET: not assigned to a team
+        self.assertEqual(MCR.objects.get(pk=rid).team_id, self.elec.id)
+
+    def test_only_the_pm_decides_after_the_tl(self):
+        rid = self.submit(self.emp1)
+        # nothing for the PM before the TL approved
+        self.assertEqual(self.api(self.pm).get(f'{API}pm/requests/').json()['count'], 0)
+        self.assertEqual(self.api(self.pm).post(f'{API}requests/{rid}/approve/').status_code, 404)
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', format='json')
+        # the TL has decided: only the PM can now
+        self.assertEqual(self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/').status_code, 404)
+        self.assertEqual(self.api(self.emp2).post(f'{API}requests/{rid}/approve/').status_code, 404)
+        self.assertEqual(self.dashboard(self.mech_tl, 'PENDING_PM').json()['count'], 1)
+        pending = self.api(self.pm).get(f'{API}pm/requests/').json()
+        self.assertEqual((pending['count'], pending['results'][0]['tl_reviewer_name']), (1, 'Mechtl'))
+        self.assertEqual(self.api(self.pm).get(f'{API}pm/summary/').json()['pending'], 1)
+        self.assertTrue(self.api(self.pm).get(f'{API}requests/{rid}/').json()['can_review'])
+        # PM dashboard is for PMs (and admins) only
+        for user in (self.emp1, self.mech_tl):
+            self.assertEqual(self.api(user).get(f'{API}pm/requests/').status_code, 403)
+        self.assertEqual(self.api(self.admin).get(f'{API}pm/requests/').status_code, 200)
+        self.assertTrue(self.api(self.pm).get(f'{API}me/').json()['is_project_manager'])
+
+    def test_pm_rejection_returns_to_the_author_and_resubmission_starts_at_the_tl(self):
+        rid = self.submit(self.emp1)
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', {'remarks': 'ok'}, format='json')
+        r = self.api(self.pm).post(f'{API}requests/{rid}/reject/', {'remarks': 'check rating'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.master.refresh_from_db()
+        self.assertEqual(self.master.short_desc, 'GASKET OLD')
+        row, = self.api(self.emp1).get(f'{API}my-requests/', {'status': 'REJECTED'}).json()['results']
+        self.assertEqual((row['reviewer_name'], row['reviewer_role'], row['remarks']),
+                         ('Pm', 'Project Manager', 'check rating'))
+        self.save(self.emp1, submit=True)
+        req = MCR.objects.get()
+        self.assertEqual((req.status, req.team_id, req.tl_reviewer_id, req.tl_remarks), ('SUBMITTED', self.mech.id, None, ''))
+        actions = list(req.events.order_by('id').values_list('action', flat=True))
+        self.assertEqual(actions, ['SAVED', 'SUBMITTED', 'TL_APPROVED', 'REJECTED', 'SAVED', 'RESUBMITTED'])
+
+    def test_pm_sees_the_history_of_requests_that_reached_them(self):
+        rid = self.submit(self.emp1)
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', format='json')
+        events = self.api(self.pm).get(f'{API}history/').json()
+        self.assertEqual({e['action'] for e in events['results']}, {'SUBMITTED', 'TL_APPROVED'})
+
+
+class UserTeamSyncTests(WorkflowTestCase):
+    """User Management "Team" is the user's team in Team Management, and the other way round."""
+
+    def setUp(self):
+        super().setUp()
+        page, _ = Page.objects.get_or_create(route='user-management', defaults={'name': 'User Management'})
+
+    def patch(self, user, **data):
+        return self.api(self.admin).patch(f'/api/users/{user.id}/', data, format='json')
+
+    def test_team_in_user_management_moves_the_membership(self):
+        self.emp1.refresh_from_db()
+        self.assertEqual(self.emp1.team, 'Mechanical')            # set by Team Management (setUp)
+        r = self.patch(self.emp1, team='Electrical')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(TeamMembership.objects.get(user=self.emp1).team_id, self.elec.id)
+        r = self.patch(self.emp1, team='')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(TeamMembership.objects.filter(user=self.emp1).exists())
+
+    def test_team_management_updates_the_user(self):
+        self.api(self.admin).delete(f'{API}teams/{self.mech.id}/members/{self.emp2.id}/')
+        self.emp2.refresh_from_db()
+        self.assertEqual(self.emp2.team, '')
+
+    def test_a_team_leader_cannot_get_a_team(self):
+        r = self.patch(self.mech_tl, team='Instrument')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('team', r.json())
+        self.mech_tl.refresh_from_db()
+        self.assertEqual(self.mech_tl.team, 'Mechanical')         # rolled back: still the team they lead
+
+    def test_team_leader_role_becomes_the_teams_tl(self):
+        tl_role, _ = Role.objects.get_or_create(name='Team Leader')
+        new_tl = User.objects.create_user('newtl', password='x', role=tl_role)
+        r = self.patch(new_tl, team='Instrument')                 # INST already has a TL
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('already has a Team Leader', str(r.json()['team']))
+        self.api(self.admin).post(f'{API}teams/{self.inst.id}/leader/', {'user_id': None}, format='json')
+        self.insttl = User.objects.get(pk=self.inst_tl.pk)
+        self.assertEqual(self.insttl.team, '')                    # no longer leads it
+        r = self.patch(new_tl, team='Instrument')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.inst.refresh_from_db()
+        self.assertEqual(self.inst.leader_id, new_tl.id)
+        self.assertFalse(TeamMembership.objects.filter(user=new_tl).exists())
+        self.patch(new_tl, team='')
+        self.inst.refresh_from_db()
+        self.assertIsNone(self.inst.leader_id)
+
+    def test_django_admin_team_is_synced_too(self):
+        from types import SimpleNamespace
+        from django.contrib.admin.sites import site
+        from django.test import RequestFactory
+        model_admin = site._registry[User]
+        request = RequestFactory().post('/')
+        request.user = self.admin
+        request._messages = mock.MagicMock()
+        self.emp2.team = 'Instrument'
+        model_admin.save_model(request, self.emp2, SimpleNamespace(changed_data=['team'],
+                                                                   initial={'team': 'Mechanical'}), True)
+        self.assertEqual(TeamMembership.objects.get(user=self.emp2).team_id, self.inst.id)
+
+
+class TeamClassVisibilityTests(WorkflowTestCase):
+    """Team members and Team Leaders see, open and submit only the material classes of their team."""
+    restrict_classes = True
+
+    def setUp(self):
+        super().setUp()
+        pipe = NounMaster.objects.create(noun_name='PIPE')
+        metallic = ModifierMaster.objects.create(modifier_name='METALLIC')
+        ClassificationMaster.objects.create(template_id=2001, noun=pipe, modifier1=metallic)
+        TeamMaterialClass.objects.create(team=self.mech, noun=pipe, modifier1=metallic)
+        # 1001 stays GASKET (no team owns it), 1002 becomes PIPE METALLIC (Mechanical)
+        ItemSource.objects.filter(material_code='1001').update(classification_template=self.template)
+        ItemSource.objects.filter(material_code='1002').update(classification_template_id=2001)
+        for route in ('all-materials', 'item-master-2'):
+            page, _ = Page.objects.get_or_create(route=route, defaults={'name': route})
+            RolePermission.objects.update_or_create(role=self.role, page=page, defaults={'can_view': True})
+        self.pipe = pipe
+
+    def class_names(self, user):
+        r = self.api(user).get('/api/class-dropdown/')
+        self.assertEqual(r.status_code, 200, r.content)
+        return {c['class_name'] for c in r.json()}
+
+    def nouns(self, user, page=True):
+        params = {'level': 'noun', **({'page': 'im'} if page else {})}
+        return {n['noun__noun_name'] for n in self.api(user).get('/api/cv-dropdown/', params).json()}
+
+    def test_class_lists_show_the_teams_classes_only(self):
+        self.assertEqual(self.class_names(self.emp1), {'PIPE METALLIC'})
+        self.assertEqual(self.class_names(self.mech_tl), {'PIPE METALLIC'})       # TL: the team they lead
+        self.assertEqual(self.class_names(self.emp3), set())                     # ELEC owns no class here
+        self.assertEqual(self.class_names(self.admin), {'GASKET', 'PIPE METALLIC'})
+        self.assertEqual(self.nouns(self.emp1), {'PIPE'})
+        self.assertIn('GASKET', self.nouns(self.admin))
+        # outside Material Enrichment (Classification Value screens) the lists are unchanged
+        params = {'level': 'noun', 'source': 1}
+        everyone = [self.api(u).get('/api/cv-dropdown/', params).json() for u in (self.emp1, self.admin)]
+        self.assertEqual(everyone[0], everyone[1])
+        self.assertIn('GASKET', {n['noun__noun_name'] for n in everyone[0]})
+
+    def test_all_materials_shows_the_teams_materials_only(self):
+        rows = self.api(self.emp1).get(f'{API}materials/').json()['results']
+        self.assertEqual({r['material_code'] for r in rows}, {'1002'})
+        rows = self.api(self.admin).get(f'{API}materials/').json()['results']
+        self.assertEqual({r['material_code'] for r in rows}, {'1001', '1002'})
+
+    def test_another_class_cannot_be_opened_or_submitted(self):
+        r = self.api(self.emp1).get('/api/im-dropdown/', {'item_code': '1001', 'template_id': 1001})
+        self.assertEqual(r.status_code, 403)
+        r = self.api(self.emp1).get('/api/im-dropdown/', {'item_code': '1002', 'template_id': 2001})
+        self.assertEqual(r.status_code, 200, r.content)
+        r = self.save(self.emp1)                                                 # GASKET
+        self.assertEqual((r.status_code, r.json()['error']), (403, 'This material class is not assigned to your team.'))
+        self.assertFalse(MCR.objects.exists())
+        self.assertEqual(self.save(self.emp1, code='1002', template_id=2001).status_code, 200)
+
+    @override_settings(WORKFLOW_ENFORCED=True)
+    def test_team_leader_saves_only_the_teams_classes(self):
+        r = self.api(self.mech_tl).put('/api/im-dropdown/', self.payload(), format='json')       # GASKET
+        self.assertEqual(r.status_code, 403)
+        self.master.refresh_from_db()
+        self.assertEqual(self.master.short_desc, 'GASKET OLD')
+        self.assertEqual(self.api(self.admin).put('/api/im-dropdown/', self.payload(), format='json').status_code, 200)
+
+    def test_users_without_a_team_are_not_restricted(self):
+        loner = User.objects.create_user('loner', password='x', role=self.role)
+        self.assertEqual(self.class_names(loner), {'GASKET', 'PIPE METALLIC'})

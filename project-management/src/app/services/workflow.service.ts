@@ -5,13 +5,13 @@ import { catchError, shareReplay } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 
 /**
- * Employee -> Team Leader approval of material changes (backend: ex3/workflow, /api/workflow/).
+ * Employee -> Team Leader -> Project Manager approval of material changes (backend: ex3/workflow, /api/workflow/).
  *
  * mode 'direct'  : saves write the material record as before (admins, Team Leaders, or the workflow is off)
  * mode 'request' : Save Draft keeps a private draft, Submit sends it to the employee's Team Leader
  */
 export type WorkflowMode = 'direct' | 'request';
-export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_PM' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
 
 export interface TeamBrief {
   id: number;
@@ -25,6 +25,7 @@ export interface WorkflowMe {
   mode: WorkflowMode;
   is_admin: boolean;
   is_team_leader: boolean;
+  is_project_manager: boolean;
   led_teams: { id: number; code: string; name: string }[];
   team: TeamBrief | null;
 }
@@ -47,6 +48,10 @@ export interface ChangeRequestRow {
   created_at: string;
   updated_at: string;
   selection: { noun: number | null; modifier1: number | null; modifier2: number | null; modifier3: number | null };
+  /** the TL's approval, once the request went on to the Project Manager */
+  tl_reviewer_name: string;
+  tl_decided_at: string | null;
+  tl_remarks: string;
 }
 
 export interface WorkflowEventRow {
@@ -96,6 +101,8 @@ export interface Page<T> { count: number; page: number; page_size: number; resul
 
 export interface TlSummary {
   pending: number;
+  /** TL dashboard only: approved by the TL, waiting for the Project Manager */
+  with_pm?: number;
   approved: number;
   rejected: number;
   latest_submitted_at: string | null;
@@ -126,7 +133,7 @@ export interface MyWorkSummary {
 /** Row of the user's own lists: also the role of the person who approved / returned it. */
 export interface MyRequestRow extends ChangeRequestRow { reviewer_role: string; }
 
-export type MaterialStatus = 'SUBMITTED' | 'REJECTED' | 'DRAFT' | 'COMPLETED' | 'IN_PROGRESS' | 'NOT_STARTED';
+export type MaterialStatus = 'SUBMITTED' | 'PENDING_PM' | 'REJECTED' | 'DRAFT' | 'COMPLETED' | 'IN_PROGRESS' | 'NOT_STARTED';
 
 /** One material of All Materials / the New Material Request duplicate check. */
 export interface MaterialRow {
@@ -240,6 +247,17 @@ export class WorkflowService {
     return this.http.get<Page<ChangeRequestRow>>(`${this.base}tl/requests/`, { params: this.params(filter) });
   }
 
+  // ---------- Project Manager (requests the TL approved; same shapes as the TL ones) ----------
+
+  pmSummary(): Observable<TlSummary> {
+    return this.http.get<TlSummary>(`${this.base}pm/summary/`);
+  }
+
+  pmRequests(filter: { status?: string; team?: number | null; search?: string; from?: string; to?: string;
+                       page?: number; page_size?: number }): Observable<Page<ChangeRequestRow>> {
+    return this.http.get<Page<ChangeRequestRow>>(`${this.base}pm/requests/`, { params: this.params(filter) });
+  }
+
   approve(id: number, remarks: string, force = false): Observable<ChangeRequestRow> {
     return this.http.post<ChangeRequestRow>(`${this.base}requests/${id}/approve/`, { remarks, force });
   }
@@ -293,6 +311,7 @@ export class WorkflowService {
 export function statusSeverity(status: string): 'info' | 'warn' | 'success' | 'danger' | 'secondary' {
   switch (status) {
     case 'SUBMITTED': return 'warn';
+    case 'PENDING_PM': return 'info';
     case 'APPROVED': case 'COMPLETED': return 'success';
     case 'REJECTED': return 'danger';
     case 'DRAFT': case 'IN_PROGRESS': return 'info';
@@ -300,9 +319,9 @@ export function statusSeverity(status: string): 'info' | 'warn' | 'success' | 'd
   }
 }
 
-/** Status names on the "user" role's own screens (My Drafts, Submitted Items, Audit Trail). */
+/** Status names on the "user" role's own screens (My Drafts, Submitted Items, Returned Items). */
 export const MY_STATUS_LABEL: Record<string, string> = {
-  DRAFT: 'Draft', SUBMITTED: 'Submitted', REJECTED: 'Returned', APPROVED: 'Completed', WITHDRAWN: 'Withdrawn',
+  DRAFT: 'Draft', SUBMITTED: 'Submitted', PENDING_PM: 'Waiting for PM', REJECTED: 'Returned', APPROVED: 'Completed', WITHDRAWN: 'Withdrawn',
 };
 
 /** '2026-12-18T10:15:00Z' -> local date and time; '' for null. */

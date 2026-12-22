@@ -1,4 +1,4 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 
 
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
@@ -30,7 +30,7 @@ class UserAdmin(BaseUserAdmin):
         (None, {'fields': ('username', 'password')}),
         ('Personal info', {'fields': ('first_name', 'last_name', 'email')}),
         ('Employee information', {'fields': ('employee_id', 'department', 'designation', 'office', 'join_date',
-                                             'personal_email', 'phone')}),
+                                             'personal_email', 'phone', 'team')}),
         ('Permissions', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions', 'role')}),
         ('Important dates', {'fields': ('last_login', 'date_joined')}),
     )
@@ -38,6 +38,18 @@ class UserAdmin(BaseUserAdmin):
     list_display = ('username', 'email', 'role', 'is_staff', 'is_superuser')
     list_filter = ('is_staff', 'is_superuser', 'is_active', 'role')
     search_fields = ('username', 'email')
+
+    def save_model(self, request, obj, form, change):
+        """Team is also the user's team in Team Management (workflow), as in User Management."""
+        super().save_model(request, obj, form, change)
+        if 'team' in form.changed_data or ('role' in form.changed_data and obj.team):
+            from workflow.services import WorkflowError, assign_team_by_label
+            try:
+                assign_team_by_label(request.user, obj, obj.team)
+            except WorkflowError as exc:
+                obj.team = form.initial.get('team', '') or ''
+                obj.save(update_fields=['team'])
+                self.message_user(request, f'Team not changed: {exc.message}', level=messages.ERROR)
 
 
 @admin.register(LoginHistory)

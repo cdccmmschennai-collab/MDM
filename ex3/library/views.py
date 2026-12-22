@@ -848,6 +848,11 @@ class ClassificationValueDropdownAPIView(APIView):
 
         if isItemMaster:
             qs = qs.filter(isCompleted=False)
+        # Material Enrichment (page=im): team members and Team Leaders see only their team's classes
+        from workflow.services import class_filter
+        class_q = class_filter(request.user) if isItemMaster else None
+        if class_q is not None:
+            qs = qs.filter(class_q)
 
         qs = self._apply_filters(qs, '', noun, mod1, mod2, mod3)
         if template_id:
@@ -858,6 +863,8 @@ class ClassificationValueDropdownAPIView(APIView):
         if include_source:
             src = self._apply_filters(source_only_items(exclude_completed_enriched=bool(isItemMaster)),
                                       'classification_template__', noun, mod1, mod2, mod3)
+            if class_q is not None:
+                src = src.filter(class_filter(request.user, 'classification_template__'))
             if template_id:
                 src = src.filter(classification_template_id=template_id)
 
@@ -930,16 +937,20 @@ class ClassificationValueDropdownAPIView(APIView):
         # the Classification Master templates of the selected Noun (even before materials exist).
         # Material codes (item_code) still come from the materials only. Other screens: unchanged.
         if isItemMaster and level in ('noun', 'modifier1', 'modifier2', 'modifier3', 'template'):
-            data = self._with_all_nouns_and_templates(level, list(data), noun, mod1, mod2, mod3)
+            data = self._with_all_nouns_and_templates(level, list(data), noun, mod1, mod2, mod3, class_q)
 
         return Response(data)
 
-    def _with_all_nouns_and_templates(self, level, data, noun, mod1, mod2, mod3):
+    def _with_all_nouns_and_templates(self, level, data, noun, mod1, mod2, mod3, class_q=None):
+        # class_q: the user's classes only (workflow.services.class_filter); None = all
+        allowed = ClassificationMaster.objects.all() if class_q is None else ClassificationMaster.objects.filter(class_q)
         if level == 'noun':
-            return [{'noun_id': i, 'noun__noun_name': name}
-                    for i, name in NounMaster.objects.order_by('noun_name').values_list('id', 'noun_name')]
+            nouns = NounMaster.objects.order_by('noun_name')
+            if class_q is not None:
+                nouns = nouns.filter(id__in=allowed.values('noun_id'))
+            return [{'noun_id': i, 'noun__noun_name': name} for i, name in nouns.values_list('id', 'noun_name')]
 
-        templates = self._apply_filters(ClassificationMaster.objects.all(), '', noun, mod1, mod2, mod3)
+        templates = self._apply_filters(allowed, '', noun, mod1, mod2, mod3)
         if level == 'template':
             have = {r['template_id'] for r in data}
             for t in templates.values_list('template_id', flat=True).distinct():
@@ -1114,6 +1125,10 @@ class ItemMasterDropdownAPIView(APIView):
         
         if not item_code:
                 return Response({'error': 'item_code is required'}, status=status.HTTP_400_BAD_REQUEST)
+        # team members and Team Leaders: only materials of their team's classes
+        from workflow.services import CLASS_NOT_ALLOWED, class_allowed
+        if not class_allowed(request.user, template_id):
+            return Response({'error': CLASS_NOT_ALLOWED}, status=status.HTTP_403_FORBIDDEN)
 
         source_qs = ClassificationValue.objects.filter(item_code=item_code, template_id=template_id)
         
@@ -1168,6 +1183,9 @@ class ItemMasterDropdownAPIView(APIView):
         refusal = direct_save_refusal(request.user)
         if refusal:
             return Response({'error': refusal}, status=status.HTTP_403_FORBIDDEN)
+        from workflow.services import CLASS_NOT_ALLOWED, class_allowed
+        if not class_allowed(request.user, enriched_data.get('template_id')):
+            return Response({'error': CLASS_NOT_ALLOWED}, status=status.HTTP_403_FORBIDDEN)
         # another open copy of Material Enrichment Update is editing this material (edit_lock.py)
         from .edit_lock import save_conflict
         conflict = save_conflict(request, enriched_data.get('item_code'))
@@ -3108,7 +3126,10 @@ class ClassDropdownAPIView(APIView):
             sync_classes()
         except Exception:  # noqa: BLE001 - a failed sync must not hide the classes already saved
             logger.exception('Class table sync failed')
-        rows = (ClassMaster.objects.filter(is_active=True).order_by('class_name', 'id')
+        from workflow.services import restrict_to_classes
+        # team members and Team Leaders: only their team's classes (workflow TeamMaterialClass)
+        rows = (restrict_to_classes(ClassMaster.objects.filter(is_active=True), request.user)
+                .order_by('class_name', 'id')
                 .values('id', 'class_name', 'noun_id', 'modifier1_id', 'modifier2_id', 'modifier3_id',
                         'noun__noun_name', 'modifier1__modifier_name', 'modifier2__modifier_name',
                         'modifier3__modifier_name'))

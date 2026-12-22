@@ -6,6 +6,9 @@
         <div class="d-flex align-items-center">
           <i class="pi pi-box text-primary me-2"></i>
           <h5 class="mb-0 page-title">All Materials</h5>
+          <span class="am-team-total" *ngIf="teamTotal !== null">
+            {{ teamTotal | number }} material codes · {{ teamName }}
+          </span>
         </div>
       </div>
     </nav>

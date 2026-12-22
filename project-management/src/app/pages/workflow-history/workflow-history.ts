@@ -29,7 +29,7 @@ export class WorkflowHistory implements OnInit {
   dateTo = WorkflowHistory.isoDate(0);
 
   readonly actions = [
-    'SAVED', 'SUBMITTED', 'RESUBMITTED', 'APPROVED', 'REJECTED', 'WITHDRAWN',
+    'SAVED', 'SUBMITTED', 'RESUBMITTED', 'TL_APPROVED', 'APPROVED', 'REJECTED', 'WITHDRAWN',
     'TEAM_CREATED', 'TEAM_UPDATED', 'LEADER_CHANGED', 'MEMBER_ADDED', 'MEMBER_REMOVED',
   ].map(a => ({ value: a, label: a.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()) }));
 
@@ -93,7 +93,7 @@ export class WorkflowHistory implements OnInit {
   actionClass(action: string): string {
     if (action === 'APPROVED') return 'wh-ok';
     if (action === 'REJECTED' || action === 'WITHDRAWN' || action === 'MEMBER_REMOVED') return 'wh-bad';
-    if (action === 'SUBMITTED' || action === 'RESUBMITTED') return 'wh-warn';
+    if (action === 'SUBMITTED' || action === 'RESUBMITTED' || action === 'TL_APPROVED') return 'wh-warn';
     return '';
   }
 

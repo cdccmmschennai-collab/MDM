@@ -57,7 +57,7 @@ export class MyWork implements OnInit {
           count: s => s.materials,
         },
         {
-          title: 'Audit Trail', icon: 'pi pi-history', route: 'audit-trail',
+          title: 'Returned Items', icon: 'pi pi-history', route: 'audit-trail',
           subtitle: 'Items returned to you, with the reason',
           hint: s => s.returned ? `${s.returned} returned for correction` : '',
         },

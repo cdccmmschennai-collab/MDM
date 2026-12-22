@@ -8,7 +8,7 @@ import {
 
 /**
  * A paged table of the logged-in user's own requests in one status group (My Drafts, Submitted Items and the
- * Returned Items of Audit Trail). The server returns the user's own requests only.
+ * Returned Items). The server returns the user's own requests only.
  */
 @Directive()
 export abstract class MyRequestList {

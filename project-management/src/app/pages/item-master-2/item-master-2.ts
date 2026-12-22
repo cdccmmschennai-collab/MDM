@@ -708,6 +708,15 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
   prevItem(): void { this.goToItem(this.itemIndex - 1); }
   nextItem(): void { this.goToItem(this.itemIndex + 1); }
 
+  /** Save Draft / Submit to TL: open the next material of the list, ready for its own request (same as Next).
+   *  On the last material the page resets as before. */
+  protected override afterRequestSaved(submitted: boolean): boolean {
+    if (!this.canNext) return false;
+    this.editLock.release();      // this material's edits are saved
+    this.nextItem();
+    return true;
+  }
+
   private goToItem(index: number): void {
     const target = this.itemCodeList[index];
     if (!target) return;
@@ -949,10 +958,27 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
   submitToQC(): void {
     if (!this.beginEdit()) return;
     this.validate();
-    if (this.validationChecks.some(c => c.tone === 'error')) {
-      this.notify.error('Validation failed', 'Fix the failed checks before submitting to QC.');
+    const failed = this.validationChecks.filter(c => c.tone === 'error');
+    if (failed.length) {
+      if (!this.usesApproval) {
+        this.notify.error('Validation failed', 'Fix the failed checks before submitting to QC.');
+        return;
+      }
+      // Submit to TL: a warning only; the employee may still send it and the Team Leader decides
+      this.confirmationService.confirm({
+        key: 'im2SubmitWarn',
+        header: 'Validation failed',
+        message: 'These checks failed: ' + failed.map(c => `${c.label} (${c.status})`).join('; ') +
+          '. Submit this material to your Team Leader anyway?',
+        accept: () => this.sendSubmit(),
+      });
       return;
     }
+    this.sendSubmit();
+  }
+
+  /** Submit to QC / Submit to TL once the checks passed (or the warning was accepted). */
+  private sendSubmit(): void {
     this.isComplete = true;
     this.workflowSubmit = true;    // approval workflow: also send to the Team Leader (ignored in 'direct' mode)
     this.saveEnrichedData();

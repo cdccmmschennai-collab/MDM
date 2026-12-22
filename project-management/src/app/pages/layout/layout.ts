@@ -1,7 +1,7 @@
 import { Component, HostListener, OnDestroy } from '@angular/core';
 import { KeepAliveRouteStrategy } from '../../services/keep-alive-route-strategy';
 import { NavigationEnd, Router, RouterOutlet } from "@angular/router";
-import { Subscription, filter } from 'rxjs';
+import { Subscription, filter, map, switchMap } from 'rxjs';
 import { MenuItem } from '../../services/menu.service';
 import { PermissionService } from '../../services/permission.service';
 import { AuthService } from '../../services/auth.service';
@@ -10,7 +10,7 @@ import { CommonModule, Location } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { ToastModule } from "primeng/toast";
 import { LoaderService } from '../../services/loader.service';
-import { MASTER_OLD_ROUTES, USER_ROLE_HIDDEN_MENUS, isHiddenRoute } from '../../services/hidden-routes';
+import { MASTER_OLD_ROUTES, isHiddenRoute } from '../../services/hidden-routes';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { PopoverModule } from 'primeng/popover';
 
@@ -46,7 +46,7 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boo
   { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
   // Employee -> Team Leader approval: shown only with at least one permitted screen (team members, TLs, admins).
   // Clicking it opens the Workflow home page (pages/workflow-home), which shows these screens as cards.
-  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'team-management', 'workflow-history'], home: 'workflow' },
+  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'team-management', 'workflow-history'], home: 'workflow' },
   // main header of its own (was under Project): opens the Report page directly
   { label: 'Report', icon: 'pi pi-chart-bar', routes: ['report'], direct: true },
 ];
@@ -296,12 +296,12 @@ export class Layout implements OnDestroy {
 
   ngOnInit(): void {
     const apply = {
-      next: (data: MenuItem[]) => {
+      next: ([data, hiddenMenus]: [MenuItem[], string[]]) => {
         // An empty answer means the refresh failed: keep the menu already shown
         if (!data.length && this.menuItems.length) return;
         // Hidden from the menu only (see services/hidden-routes.ts): the backend menu and the pages are unchanged
         this.menuItems = data.filter(m => !isHiddenRoute(m.url)).map(Layout.displayItem);
-        this.menuGroups = this.buildGroups(this.menuItems);
+        this.menuGroups = this.buildGroups(this.menuItems, hiddenMenus);
         // tab names follow the menu (also renamed screens)
         this.tabs = this.tabs.map(t => ({ ...t, name: this.tabLabel(t.route, t.copy) }));
         this.saveTabs();
@@ -311,8 +311,10 @@ export class Layout implements OnDestroy {
     // 1. the menu saved for this session shows at once;
     // 2. then it is fetched again once per app load, so renamed screens (e.g. Material Enrichment)
     //    and permission changes appear on a browser refresh without logging out
-    this.permissionService.load().subscribe(apply);
-    this.permissionService.load(true).subscribe(apply);
+    const withHidden = switchMap((data: MenuItem[]) =>
+      this.permissionService.hiddenMenus().pipe(map((hidden): [MenuItem[], string[]] => [data, hidden])));
+    this.permissionService.load().pipe(withHidden).subscribe(apply);
+    this.permissionService.load(true).pipe(withHidden).subscribe(apply);
     this.loadProfile();
   }
 
@@ -327,11 +329,10 @@ export class Layout implements OnDestroy {
     return { ...item, name: item.name.replace(/ 1$/, '') };
   }
 
-  private buildGroups(items: MenuItem[]): MenuGroup[] {
+  private buildGroups(items: MenuItem[], hiddenMenus: string[]): MenuGroup[] {
     const byRoute = new Map(items.map(m => [(m.url || '').trim().toLowerCase(), m]));
-    const userRole = byRoute.has('my-work');   // only the "user" role has it in its menu
     return MENU_GROUPS
-      .filter(g => !(userRole && USER_ROLE_HIDDEN_MENUS.includes(g.label)))
+      .filter(g => !hiddenMenus.includes(g.label))   // the "user" role (PermissionService.hiddenMenus)
       .map(g => ({
         label: g.label,
         icon: g.icon,

@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable, of } from 'rxjs';
-import { catchError, map, shareReplay, tap } from 'rxjs/operators';
+import { catchError, map, shareReplay, switchMap, tap } from 'rxjs/operators';
 import { MenuItem, MenuService, Permission } from './menu.service';
+import { USER_ROLE_HIDDEN_MENUS } from './hidden-routes';
 
 export type PermissionAction = keyof Permission; // 'view' | 'create' | 'edit' | 'delete' | 'export'
 
@@ -18,6 +19,7 @@ export class PermissionService {
   private menuSubject = new BehaviorSubject<MenuItem[] | null>(this.readCache());
   readonly menu$ = this.menuSubject.asObservable();
   private inFlight$: Observable<MenuItem[]> | null = null;
+  private hiddenMenus$: Observable<string[]> | null = null;
 
   constructor(private menuService: MenuService) {}
 
@@ -42,6 +44,24 @@ export class PermissionService {
     return this.inFlight$;
   }
 
+  /**
+   * Top menus hidden from this user (keys of USER_ROLE_HIDDEN_MENUS): all of them for the "user" role, but Workflow
+   * stays for one who leads a team; none for any other role, also when it was given the My Work page.
+   */
+  hiddenMenus(): Observable<string[]> {
+    return this.load().pipe(switchMap(() => {
+      if (!this.can('my-work', 'view')) return of([] as string[]);   // not the "user" role: no need to ask
+      const all = Object.keys(USER_ROLE_HIDDEN_MENUS);
+      this.hiddenMenus$ ??= this.menuService.getMyRole().pipe(
+        map(me => (me.role ?? '').trim().toLowerCase() !== 'user' ? []
+          : me.is_team_leader ? all.filter(m => m !== 'Workflow') : all),
+        catchError(() => { this.hiddenMenus$ = null; return of(all); }),
+        shareReplay(1),
+      );
+      return this.hiddenMenus$;
+    }));
+  }
+
   get menu(): MenuItem[] {
     return this.menuSubject.value ?? [];
   }
@@ -64,6 +84,7 @@ export class PermissionService {
   clear(): void {
     try { sessionStorage.removeItem(STORAGE_KEY); } catch { }
     this.inFlight$ = null;
+    this.hiddenMenus$ = null;
     this.menuSubject.next(null);
   }
 

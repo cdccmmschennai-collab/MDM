@@ -46,6 +46,12 @@ const SECTIONS: SectionConfig[] = [
     ],
   },
   {
+    title: 'Project Manager',
+    cards: [
+      { route: 'pm-dashboard', icon: 'pi pi-verified', subtitle: 'Final approval of the requests the Team Leaders approved' },
+    ],
+  },
+  {
     title: 'Audit & History',
     cards: [
       { route: 'workflow-history', icon: 'pi pi-history', subtitle: 'Every submission and decision, by date' },

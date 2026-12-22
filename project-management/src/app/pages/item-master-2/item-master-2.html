@@ -688,6 +688,18 @@
 <p-confirmDialog header="Confirm Delete" icon="pi pi-exclamation-triangle"></p-confirmDialog>
 
 <!-- Reset confirmation only (own key, so the delete confirmations above keep their look) -->
+<!-- Submit to TL with failed validation checks: warning, the employee may submit anyway -->
+<p-confirmDialog #submitWarnDlg key="im2SubmitWarn">
+  <ng-template #icon><i class="pi pi-exclamation-triangle im2-reset-icon"></i></ng-template>
+  <ng-template #footer>
+    <!-- "Cancel" first in the markup keeps the initial focus (Enter never submits by accident); shown second -->
+    <div class="im2-reset-actions">
+      <button type="button" class="im2-btn im2-btn-primary" (click)="submitWarnDlg.onReject()">Cancel</button>
+      <button type="button" class="im2-btn im2-btn-primary" (click)="submitWarnDlg.onAccept()">Submit anyway</button>
+    </div>
+  </ng-template>
+</p-confirmDialog>
+
 <p-confirmDialog #resetDlg key="im2Reset">
   <ng-template #icon><i class="pi pi-exclamation-triangle im2-reset-icon"></i></ng-template>
   <ng-template #footer>

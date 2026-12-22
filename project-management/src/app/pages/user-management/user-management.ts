@@ -18,6 +18,7 @@ export class UserManagement implements OnInit {
   roles: AppRole[] = [];
   selectedUsers: AppUser[] = [];
   roleFilter: number | null = null;
+  readonly teams = ['Mechanical', 'Electrical', 'Instrument'];
 
   // create / edit dialog
   showUserDialog = false;
@@ -84,6 +85,7 @@ export class UserManagement implements OnInit {
       last_name: this.form.last_name ?? '',
       email: this.form.email ?? '',
       role: this.form.role ?? null,
+      team: this.form.team ?? '',
       is_active: this.form.is_active ?? true,
     };
     const request = this.editing && this.form.id
@@ -163,6 +165,6 @@ export class UserManagement implements OnInit {
   }
 
   private emptyUser(): AppUser {
-    return { username: '', first_name: '', last_name: '', email: '', role: null, is_active: true, password: '' };
+    return { username: '', first_name: '', last_name: '', email: '', role: null, team: '', is_active: true, password: '' };
   }
 }

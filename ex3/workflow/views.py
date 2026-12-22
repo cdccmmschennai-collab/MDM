@@ -10,10 +10,12 @@ Employee   GET  me/                                  workflow mode of the logged
            POST requests/<id>/submit/ | withdraw/
 TL         GET  tl/summary/                          counts for the dashboard tiles / menu badge
            GET  tl/requests/?status=&team=&search=&from=&to=&page=&page_size=
-           POST requests/<id>/approve/ {remarks, force} | reject/ {remarks}
+           POST requests/<id>/approve/ {remarks, force} | reject/ {remarks}   (approve = send on to the PM)
+PM         GET  pm/summary/, pm/requests/?...         as the TL ones, for requests the TL approved (all teams)
+           POST requests/<id>/approve/ | reject/      approve = write the material record
 All        GET  requests/<id>/                       detail + diff + history (only requests the user may see)
 Admin      teams/ (list, create, update), teams/<id>/leader/, teams/<id>/members/, teams/users/
-Admin, TL  GET  history/?team=&action=&item_code=&user=&from=&to=   (+ history/export/)
+Admin, TL, PM  GET  history/?team=&action=&item_code=&user=&from=&to=   (+ history/export/)
 """
 from datetime import timedelta
 from io import BytesIO
@@ -37,7 +39,7 @@ from library.models import ItemSource
 from . import services
 from .diff import build_diff
 from .models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
-from .permissions import CanEditMaterials, IsTeamLeaderOrAdmin
+from .permissions import CanEditMaterials, IsProjectManagerOrAdmin, IsReviewer, IsTeamLeaderOrAdmin
 from .serializers import (EventSerializer, MaterialRowSerializer, MyRequestSerializer, RequestDetailSerializer, RequestListSerializer, TeamSerializer)
 
 DECIDED_WINDOW_DAYS = 30      # Approved / Rejected tabs: last 30 days unless a date range is given
@@ -96,6 +98,7 @@ class WorkflowMeView(APIView):
             'mode': 'request' if services.uses_requests(user) else 'direct',
             'is_admin': user_is_admin(user),
             'is_team_leader': bool(led),
+            'is_project_manager': services.is_project_manager(user),
             'led_teams': [{'id': t.id, 'code': t.code, 'name': t.name} for t in led],
             'team': team_brief(services.user_team(user)),
         })
@@ -111,7 +114,7 @@ class MyRequestsView(APIView):
         if st == 'OPEN':
             qs = qs.filter(status__in=MCR.OPEN)
         elif st == 'SENT':           # Submitted Items: submitted ones with whatever was decided, latest first
-            qs = qs.filter(status__in=(MCR.SUBMITTED, MCR.APPROVED, MCR.REJECTED))
+            qs = qs.filter(status__in=(MCR.SUBMITTED, MCR.PENDING_PM, MCR.APPROVED, MCR.REJECTED))
             order = '-submitted_at'
         elif st in dict(MCR.STATUS_CHOICES):
             qs = qs.filter(status=st)
@@ -126,11 +129,14 @@ class MyWorkSummaryView(APIView):
     def get(self, request):
         counts = MCR.objects.filter(author=request.user).aggregate(
             drafts=Count('id', filter=Q(status=MCR.DRAFT)),
-            submitted=Count('id', filter=Q(status=MCR.SUBMITTED)),
+            # waiting for the PM is still waiting for approval for the employee
+            submitted=Count('id', filter=Q(status__in=(MCR.SUBMITTED, MCR.PENDING_PM))),
             returned=Count('id', filter=Q(status=MCR.REJECTED)),
             completed=Count('id', filter=Q(status=MCR.APPROVED)))
         # withdrawn requests were discarded by the user: not counted
-        return Response({**counts, 'total': sum(counts.values()), 'materials': ItemSource.objects.count()})
+        # materials: those the user may see (team members and TLs: their team's classes, as All Materials lists)
+        materials = services.restrict_to_classes(ItemSource.objects.all(), request.user, 'classification_template__')
+        return Response({**counts, 'total': sum(counts.values()), 'materials': materials.count()})
 
 
 class MaterialsView(APIView):
@@ -186,8 +192,8 @@ class RequestDetailView(APIView):
             req.author_id != request.user.id or user_is_admin(request.user))
         data.update({
             'diff': build_diff(req),
-            'stale': req.status == MCR.SUBMITTED and services.is_stale(req),
-            'can_review': bool(reviewer and req.status == MCR.SUBMITTED),
+            'stale': req.status in (MCR.SUBMITTED, MCR.PENDING_PM) and services.is_stale(req),
+            'can_review': bool(reviewer and req.status in (MCR.SUBMITTED, MCR.PENDING_PM)),
             'is_author': req.author_id == request.user.id,
         })
         return Response(data)
@@ -206,7 +212,7 @@ class RequestActionView(APIView):
             elif verb == 'withdraw':
                 req = services.withdraw(user, pk)
             elif verb in ('approve', 'reject'):
-                if not IsTeamLeaderOrAdmin().has_permission(request, self):
+                if not IsReviewer().has_permission(request, self):
                     return Response({'error': 'Request not found.'}, status=status.HTTP_404_NOT_FOUND)
                 if verb == 'approve':
                     req = services.approve(user, pk, remarks=(data.get('remarks') or '').strip(),
@@ -230,6 +236,7 @@ class TLSummaryView(APIView):
         since = timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS)
         counts = qs.aggregate(
             pending=Count('id', filter=Q(status=MCR.SUBMITTED)),
+            with_pm=Count('id', filter=Q(status=MCR.PENDING_PM)),
             approved=Count('id', filter=Q(status=MCR.APPROVED, decided_at__gte=since)),
             rejected=Count('id', filter=Q(status=MCR.REJECTED)),
         )
@@ -268,6 +275,49 @@ class TLRequestsView(APIView):
         elif not ranged and st == MCR.WITHDRAWN:
             qs = qs.filter(updated_at__gte=since)
         order = 'submitted_at' if st == MCR.SUBMITTED else '-submitted_at'     # pending: oldest first
+        return paginate(request, qs.order_by(order, 'id'), RequestListSerializer)
+
+
+# ---------------------------------------------------------------- PM dashboard (requests the TL approved)
+
+class PMSummaryView(APIView):
+    permission_classes = [IsProjectManagerOrAdmin]
+
+    def get(self, request):
+        qs = services.pm_requests(request.user)
+        since = timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS)
+        counts = qs.aggregate(
+            pending=Count('id', filter=Q(status=MCR.PENDING_PM)),
+            approved=Count('id', filter=Q(status=MCR.APPROVED, decided_at__gte=since)),
+            rejected=Count('id', filter=Q(status=MCR.REJECTED)),
+        )
+        latest = (qs.filter(status=MCR.PENDING_PM).order_by('-tl_decided_at')
+                  .values_list('tl_decided_at', flat=True).first())
+        teams = Team.objects.filter(is_active=True).select_related('leader')
+        return Response({**counts, 'latest_submitted_at': latest, 'window_days': DECIDED_WINDOW_DAYS,
+                         'teams': [team_brief(t) for t in teams]})
+
+
+class PMRequestsView(APIView):
+    permission_classes = [IsProjectManagerOrAdmin]
+
+    def get(self, request):
+        params = request.query_params
+        qs = services.pm_requests(request.user)
+        st = (params.get('status') or MCR.PENDING_PM).upper()
+        if st != 'ALL':
+            qs = qs.filter(status=st)
+        if (params.get('team') or '').isdigit():
+            qs = qs.filter(team_id=params['team'])
+        search = (params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(Q(item_code__material_code__icontains=search) | Q(item_code__short_desc__icontains=search)
+                           | Q(author__username__icontains=search) | Q(author__first_name__icontains=search)
+                           | Q(author__last_name__icontains=search))
+        qs, ranged = date_range(qs, request, 'tl_decided_at')
+        if not ranged and st == MCR.APPROVED:
+            qs = qs.filter(decided_at__gte=timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS))
+        order = 'tl_decided_at' if st == MCR.PENDING_PM else '-tl_decided_at'     # pending: oldest first
         return paginate(request, qs.order_by(order, 'id'), RequestListSerializer)
 
 
@@ -355,15 +405,19 @@ class TeamViewSet(viewsets.ViewSet):
 # ---------------------------------------------------------------- history
 
 class HistoryView(APIView):
-    """Workflow history. Admin: everything. TL: events of the teams they lead."""
-    permission_classes = [IsTeamLeaderOrAdmin]
+    """Workflow history. Admin: everything. TL: events of the teams they lead. PM: events of the requests that
+    reached them (plus those of teams they lead)."""
+    permission_classes = [IsReviewer]
     MAX_EXPORT = 20000
 
     def queryset(self, request):
         params = request.query_params
         qs = WorkflowEvent.objects.select_related('actor', 'subject_user', 'team', 'request')
         if not user_is_admin(request.user):
-            qs = qs.filter(team__in=services.led_teams(request.user)).exclude(to_status=MCR.DRAFT)
+            seen = Q(team__in=services.led_teams(request.user))
+            if services.is_project_manager(request.user):
+                seen |= Q(request__in=services.pm_requests(request.user))
+            qs = qs.filter(seen).exclude(to_status=MCR.DRAFT)
         if (params.get('team') or '').isdigit():
             qs = qs.filter(team_id=params['team'])
         if params.get('action'):

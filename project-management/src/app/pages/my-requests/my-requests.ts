@@ -33,6 +33,7 @@ export class MyRequests implements OnInit {
     { label: 'Open (draft, submitted, rejected)', value: 'OPEN' },
     { label: 'Draft', value: 'DRAFT' },
     { label: 'Submitted', value: 'SUBMITTED' },
+    { label: 'Waiting for PM', value: 'PENDING_PM' },
     { label: 'Rejected', value: 'REJECTED' },
     { label: 'Approved', value: 'APPROVED' },
     { label: 'Withdrawn', value: 'WITHDRAWN' },

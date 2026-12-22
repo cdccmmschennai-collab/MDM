@@ -1,8 +1,8 @@
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, CanActivateChildFn, Router } from '@angular/router';
-import { map } from 'rxjs/operators';
+import { map, switchMap } from 'rxjs/operators';
 import { PermissionService } from './permission.service';
-import { USER_ROLE_BLOCKED_ROUTES, isHiddenRoute } from './hidden-routes';
+import { USER_ROLE_HIDDEN_MENUS, isHiddenRoute } from './hidden-routes';
 
 /**
  * Blocks opening a screen (also by typing its URL) unless the user's role has View on it.
@@ -15,7 +15,8 @@ export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot
   const route = (childRoute.routeConfig?.path ?? '').split('/')[0];
 
   return permissions.load().pipe(
-    map(menu => {
+    switchMap(menu => permissions.hiddenMenus().pipe(map(hidden => ({ menu, hidden })))),
+    map(({ menu, hidden }) => {
       if (!route) {
         // a role with the My Work dashboard ("user") lands on it; every other role as below
         if (permissions.can('my-work', 'view')) return router.createUrlTree(['/my-work']);
@@ -25,7 +26,7 @@ export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot
         return first ? router.createUrlTree(['/', first.url]) : router.createUrlTree(['/unauthorized']);
       }
       // Project, Material Enrichment and Workflow are not for the "user" role
-      if (USER_ROLE_BLOCKED_ROUTES.includes(route) && permissions.can('my-work', 'view')) {
+      if (hidden.some(m => USER_ROLE_HIDDEN_MENUS[m].includes(route))) {
         return router.createUrlTree(['/my-work']);
       }
       // the user's own account pages (profile menu): every logged-in user

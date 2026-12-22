@@ -1,5 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Q
 from rest_framework import serializers
 
@@ -48,7 +49,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'first_name', 'last_name', 'email', 'role', 'role_name',
+        fields = ['id', 'username', 'first_name', 'last_name', 'email', 'role', 'role_name', 'team',
                   'is_active', 'is_superuser', 'last_login', 'date_joined', 'password']
         read_only_fields = ['is_superuser', 'last_login', 'date_joined']
 
@@ -62,19 +63,38 @@ class UserSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         password = validated_data.pop('password')
-        user = User(**validated_data)
-        user.set_password(password)
-        user.save()
+        with transaction.atomic():
+            user = User(**validated_data)
+            user.set_password(password)
+            user.save()
+            if user.team:
+                self._sync_team(user, user.team)
         return user
 
     def update(self, instance, validated_data):
         password = validated_data.pop('password', None)
-        for key, value in validated_data.items():
-            setattr(instance, key, value)
-        if password:
-            instance.set_password(password)
-        instance.save()
+        # a new role can change what the Team means (Team Leader role: leads the team, else: member of it)
+        team_changed = (('team' in validated_data and validated_data['team'] != instance.team)
+                        or ('role' in validated_data and validated_data['role'] != instance.role
+                            and validated_data.get('team', instance.team)))
+        with transaction.atomic():
+            for key, value in validated_data.items():
+                setattr(instance, key, value)
+            if password:
+                instance.set_password(password)
+            instance.save()
+            if team_changed:
+                self._sync_team(instance, instance.team)
         return instance
+
+    def _sync_team(self, user, label):
+        """The Team is also the user's team in Team Management (workflow): it decides whose TL gets their requests."""
+        from workflow.services import WorkflowError, assign_team_by_label
+        request = self.context.get('request')
+        try:
+            assign_team_by_label(getattr(request, 'user', None), user, label)
+        except WorkflowError as exc:
+            raise serializers.ValidationError({'team': exc.message})
 
 
 class MyAccountSerializer(serializers.ModelSerializer):

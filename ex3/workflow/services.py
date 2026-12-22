@@ -2,10 +2,13 @@
 Material change workflow: every status change and every team / TL change goes through this module.
 
     Save (employee)      -> DRAFT          visible to the author only; the material record is not touched
-    Submit (employee)    -> SUBMITTED      goes to the TL of the author's team (team copied at submit)
-    Approve (TL / Admin) -> APPROVED       the saved change is written to the material record (same code as a
+    Submit (employee)    -> SUBMITTED      goes to the TL of the team that owns the material's class
+                                           (TeamMaterialClass); a class no team owns goes to the author's team TL.
+                                           Only members of the owning team may save / submit its materials.
+    Approve (TL / Admin) -> PENDING_PM     sent on to the Project Manager; the material record is not touched yet
+    Approve (PM / Admin) -> APPROVED       the saved change is written to the material record (same code as a
                                            direct save: library/services/item_master_writer.py)
-    Reject (TL / Admin)  -> REJECTED       back to the author with remarks; the author corrects and resubmits
+    Reject (TL, PM, Admin) -> REJECTED     back to the author with remarks; the author corrects and resubmits (to the TL)
     Withdraw (employee)  -> WITHDRAWN      a draft or rejected request is dropped
 
 Each change locks the request row, checks the move is allowed and writes a WorkflowEvent in one transaction.
@@ -21,10 +24,15 @@ from rest_framework import serializers as drf_serializers
 
 from core.permissions import user_is_admin
 from library.models import (
-    ItemMaster, ItemMasterManufacturerReference, ItemSource, ManufacturerReferenceDetails,
+    ClassificationMaster, ItemMaster, ItemMasterManufacturerReference, ItemSource, ManufacturerReferenceDetails,
 )
 
-from .models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
+from .models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, WorkflowEvent
+
+PM_ROLE = 'Project Manager'
+TL_ROLE = 'Team Leader'
+# team code <-> User.team (User Management "Team"), kept in step with the team membership
+TEAM_LABELS = {'MECH': 'Mechanical', 'ELEC': 'Electrical', 'INST': 'Instrument'}
 
 
 class WorkflowError(Exception):
@@ -57,6 +65,89 @@ def user_team(user):
     return m.team if m else None
 
 
+def is_project_manager(user):
+    """Users of the Project Manager role give the final approval (after the TL)."""
+    return bool(user and user.is_authenticated and user.is_active and user.role_id
+                and user.role.name.lower() == PM_ROLE.lower())
+
+
+def material_class(template_id):
+    """(team owning the class or None, class label such as 'PIPE, METALLIC') of a template."""
+    template = (ClassificationMaster.objects.select_related('noun', 'modifier1')
+                .filter(template_id=template_id).first())
+    if template is None:
+        return None, ''
+    label = template.noun.noun_name + (f', {template.modifier1.modifier_name}' if template.modifier1_id else '')
+    rules = TeamMaterialClass.objects.select_related('team').filter(noun_id=template.noun_id, team__is_active=True)
+    rule = (rules.filter(modifier1_id=template.modifier1_id).first() if template.modifier1_id else None) \
+        or rules.filter(modifier1__isnull=True).first()
+    return (rule.team if rule else None), label
+
+
+# ---------------------------------------------------------------- which material classes a user may see
+
+def class_scope(user):
+    """The material classes a user may see, open and submit, as (noun_id, modifier1_id or None = any modifier).
+    None = no restriction: admins, Project Managers and users who neither lead nor belong to a team (as before).
+    Team members and Team Leaders: only the classes of their team(s) (TeamMaterialClass); a class no team owns is
+    not theirs either."""
+    if not user or not user.is_authenticated or user_is_admin(user) or is_project_manager(user):
+        return None
+    team_ids = set(led_teams(user).values_list('id', flat=True))
+    own = user_team(user)
+    if own is not None:
+        team_ids.add(own.id)
+    if not team_ids:
+        return None
+    return list(TeamMaterialClass.objects.filter(team_id__in=team_ids, team__is_active=True)
+                .values_list('noun_id', 'modifier1_id'))
+
+
+def class_filter(user, prefix=''):
+    """Q limiting rows to the user's classes (prefix leads to the noun / modifier1 fields), or None (no limit)."""
+    scope = class_scope(user)
+    if scope is None:
+        return None
+    q = Q(pk__in=[])                     # no class at all: nothing
+    for noun_id, modifier1_id in scope:
+        rule = Q(**{f'{prefix}noun_id': noun_id})
+        if modifier1_id is not None:
+            rule &= Q(**{f'{prefix}modifier1_id': modifier1_id})
+        q |= rule
+    return q
+
+
+def restrict_to_classes(qs, user, prefix=''):
+    q = class_filter(user, prefix)
+    return qs if q is None else qs.filter(q)
+
+
+def class_allowed(user, template_id):
+    """May the user see / edit materials of this template (ClassificationMaster.template_id)?"""
+    q = class_filter(user)
+    if q is None:
+        return True
+    try:
+        template_id = int(template_id)
+    except (TypeError, ValueError):
+        return False
+    return ClassificationMaster.objects.filter(q, template_id=template_id).exists()
+
+
+CLASS_NOT_ALLOWED = 'This material class is not assigned to your team.'
+
+
+def _check_class_team(user, template_id, own_team):
+    """The team the request goes to: the class's team (the user must be in it), else the user's own team."""
+    class_team, label = material_class(template_id)
+    if class_team is None:
+        return own_team
+    if own_team is not None and own_team.id != class_team.id:
+        raise WorkflowError(f'This material ({label}) belongs to the {class_team.name}. Only its members can '
+                            f'submit changes to it.', status=403, code='other_team')
+    return class_team
+
+
 def can_write_master(user):
     """May this user save the material record directly (PUT im-dropdown/)?"""
     return not enforced() or user_is_admin(user) or is_team_leader(user)
@@ -87,11 +178,25 @@ def display_name(user):
 # ---------------------------------------------------------------- what each user may see
 
 def visible_requests(user):
-    """Requests the user may open: own requests; submitted ones of the teams they lead; everything for admins."""
-    qs = MCR.objects.select_related('author', 'team__leader', 'reviewer', 'item_code')
+    """Requests the user may open: own requests; submitted ones of the teams they lead; those that reached the
+    Project Manager for PMs; everything for admins."""
+    qs = MCR.objects.select_related('author', 'team__leader', 'reviewer', 'tl_reviewer', 'item_code')
     if user_is_admin(user):
         return qs
-    return qs.filter(Q(author=user) | (Q(team__leader=user, team__is_active=True) & ~Q(status=MCR.DRAFT)))
+    visible = Q(author=user) | (Q(team__leader=user, team__is_active=True) & ~Q(status=MCR.DRAFT))
+    if is_project_manager(user):
+        visible |= _reached_pm()
+    return qs.filter(visible)
+
+
+def _reached_pm():
+    return Q(status=MCR.PENDING_PM) | (Q(tl_decided_at__isnull=False) & ~Q(status=MCR.DRAFT))
+
+
+def pm_requests(user):
+    """The PM dashboard: requests the TL approved (waiting for the PM, or decided by the PM). All teams."""
+    return (MCR.objects.select_related('author', 'team__leader', 'reviewer', 'tl_reviewer', 'item_code')
+            .filter(_reached_pm()))
 
 
 def tl_requests(user):
@@ -103,8 +208,13 @@ def tl_requests(user):
 
 
 def can_review(user, req):
+    """The TL decides a submitted request, the Project Manager one the TL approved; admins both."""
     if user_is_admin(user):
         return True
+    if req.status == MCR.PENDING_PM:
+        return is_project_manager(user)
+    if req.tl_decided_at and is_project_manager(user):
+        return True         # already decided by the PM: _check_reviewer says so (409), as for the TL
     return bool(req.team and req.team.is_active and req.team.leader_id == user.id)
 
 
@@ -113,6 +223,7 @@ def can_review(user, req):
 # in order of precedence: the first one that applies is the material's status
 MATERIAL_STATUS = {
     'SUBMITTED': 'Waiting for approval',
+    'PENDING_PM': 'Waiting for PM approval',
     'REJECTED': 'Returned',
     'DRAFT': 'Draft',                 # the user's own only: another user's draft is private and never shown
     'COMPLETED': 'Completed',
@@ -129,6 +240,7 @@ def materials(user, search='', part_number='', status=''):
     qs = ItemSource.objects.select_related(
         'uom', 'discipline', 'classification_template__noun', 'classification_template__modifier1',
         'classification_template__modifier2', 'classification_template__modifier3')
+    qs = restrict_to_classes(qs, user, 'classification_template__')       # team members: their classes only
 
     words = (search or '').split()
     if words:
@@ -150,6 +262,7 @@ def materials(user, search='', part_number='', status=''):
         enriched_desc=Subquery(enriched.order_by('id').values('short_desc')[:1]),
         workflow_status=Case(
             When(Exists(requests.filter(status=MCR.SUBMITTED)), then=Value('SUBMITTED')),
+            When(Exists(requests.filter(status=MCR.PENDING_PM)), then=Value('PENDING_PM')),
             When(Exists(requests.filter(status=MCR.REJECTED)), then=Value('REJECTED')),
             When(Exists(requests.filter(status=MCR.DRAFT, author=user)), then=Value('DRAFT')),
             # completion: on the ClassificationValue, or on the ItemMaster when it has none (ItemMasterViewSet)
@@ -237,6 +350,10 @@ def open_request_for(user, item_code, template_id):
 def save_draft(user, data, submit=False):
     """Save the editor's change as the user's draft (and submit it when submit=True). Returns the request."""
     payload, item_code, template_id = _clean_payload(data)
+    # a material of another team's class is refused before anything is saved (a user without a team is told at submit)
+    _check_class_team(user, template_id, user_team(user))
+    if not class_allowed(user, template_id):
+        raise WorkflowError(CLASS_NOT_ALLOWED, status=403, code='other_team')
     with transaction.atomic():
         req = (MCR.objects.select_for_update(of=('self',))
                .filter(item_code_id=item_code, template_id=template_id, status__in=MCR.OPEN).first())
@@ -245,6 +362,9 @@ def save_draft(user, data, submit=False):
         if req is not None and req.status == MCR.SUBMITTED:
             raise WorkflowError('This change is already submitted and waiting for Team Leader approval.',
                                 status=409, code='submitted')
+        if req is not None and req.status == MCR.PENDING_PM:
+            raise WorkflowError('This change is approved by the Team Leader and waiting for Project Manager '
+                                'approval.', status=409, code='submitted')
         if req is None:
             master = _master(item_code, template_id)
             from library.serializers import ItemMasterSerializer
@@ -285,6 +405,9 @@ def _submit_locked(user, req):
     team = user_team(user)
     if team is None:
         raise WorkflowError('You are not assigned to a team. Ask the Admin to add you to your team.')
+    team = _check_class_team(user, req.template_id, team)
+    if not class_allowed(user, req.template_id):
+        raise WorkflowError(CLASS_NOT_ALLOWED, status=403, code='other_team')
     if team.leader_id is None:
         raise WorkflowError(f'Team {team.code} has no Team Leader yet. Ask the Admin to assign one.')
     before = req.status
@@ -294,7 +417,12 @@ def _submit_locked(user, req):
     req.submitted_at = timezone.now()
     req.reviewer = None
     req.decided_at = None
-    req.save(update_fields=['team', 'status', 'revision', 'submitted_at', 'reviewer', 'decided_at', 'updated_at'])
+    # a resubmission starts again at the TL
+    req.tl_reviewer = None
+    req.tl_decided_at = None
+    req.tl_remarks = ''
+    req.save(update_fields=['team', 'status', 'revision', 'submitted_at', 'reviewer', 'decided_at',
+                            'tl_reviewer', 'tl_decided_at', 'tl_remarks', 'updated_at'])
     action = WorkflowEvent.RESUBMITTED if req.revision > 1 else WorkflowEvent.SUBMITTED
     _event(req, action, user, before, MCR.SUBMITTED, payload=req.payload)
     return req
@@ -329,14 +457,16 @@ def _check_reviewer(user, req):
         raise WorkflowError('Request not found.', status=404)
     if req.author_id == user.id and not user_is_admin(user):
         raise WorkflowError('You cannot approve or reject your own request.', status=403)
-    if req.status != MCR.SUBMITTED:
+    if req.status not in (MCR.SUBMITTED, MCR.PENDING_PM):
         by = f' by {display_name(req.reviewer)}' if req.reviewer else ''
         raise WorkflowError(f'This request is already {req.get_status_display().lower()}{by}.', status=409,
                             code='decided')
 
 
 def approve(user, req_id, remarks='', force=False):
-    """Write the change to the material record, then mark the request approved. All or nothing."""
+    """TL approval (SUBMITTED): send the request on to the Project Manager.
+    PM approval (PENDING_PM): write the change to the material record, then mark the request approved.
+    All or nothing."""
     from library.services.item_master_writer import save_enrichment
     with transaction.atomic():
         req = _locked(req_id)
@@ -345,6 +475,15 @@ def approve(user, req_id, remarks='', force=False):
             raise WorkflowError('The material record was changed after this request was created. '
                                 'Approving will overwrite those changes. Approve anyway, or reject so the '
                                 'employee can review the latest data.', status=409, code='stale')
+        if req.status == MCR.SUBMITTED:
+            req.status = MCR.PENDING_PM
+            req.tl_reviewer = user
+            req.tl_decided_at = timezone.now()
+            req.tl_remarks = remarks or ''
+            req.remarks = remarks or ''
+            req.save(update_fields=['status', 'tl_reviewer', 'tl_decided_at', 'tl_remarks', 'remarks', 'updated_at'])
+            _event(req, WorkflowEvent.TL_APPROVED, user, MCR.SUBMITTED, MCR.PENDING_PM, remarks=remarks)
+            return req
         payload = copy.deepcopy(req.payload)
         enriched = payload['enriched_data']
         master = _master(req.item_code_id, req.template_id)
@@ -438,6 +577,13 @@ def set_leader(by, team, user):
         team.save(update_fields=['leader', 'updated_at'])
         _event(action=WorkflowEvent.LEADER_CHANGED, actor=by, team=team, subject_user=user,
                remarks=f'{display_name(old) or "none"} -> {display_name(user) or "none"}')
+        # User Management "Team" follows: the new TL shows this team, the old one no longer does
+        label = TEAM_LABELS.get(team.code)
+        if label:
+            if user is not None:
+                _set_team_label(user, team)
+            if old is not None and old.team == label and not Team.objects.filter(leader=old, code=team.code).exists():
+                _set_team_label(old, None)
     return team
 
 
@@ -456,6 +602,7 @@ def add_members(by, team, users):
                 continue
             remarks = f'moved from {current.team.code}' if current else ''
             TeamMembership.objects.update_or_create(user=user, defaults={'team': team, 'assigned_by': by})
+            _set_team_label(user, team)
             _event(action=WorkflowEvent.MEMBER_ADDED, actor=by, team=team, subject_user=user, remarks=remarks)
 
 
@@ -464,4 +611,52 @@ def remove_member(by, team, user):
         deleted, _ = TeamMembership.objects.filter(user=user, team=team).delete()
         if not deleted:
             raise WorkflowError('This user is not a member of the team.', status=404)
+        _set_team_label(user, None)
         _event(action=WorkflowEvent.MEMBER_REMOVED, actor=by, team=team, subject_user=user)
+
+
+# ---------------------------------------------------------------- User Management "Team" <-> team membership
+
+def _set_team_label(user, team):
+    """Show the user's team in User Management (User.team); a team other than MECH / ELEC / INST shows blank."""
+    label = TEAM_LABELS.get(team.code, '') if team else ''
+    if user.team != label:
+        user.team = label
+        user.save(update_fields=['team'])
+
+
+def has_tl_role(user):
+    return bool(user and user.role_id and user.role.name.lower() == TL_ROLE.lower())
+
+
+def assign_team_by_label(by, user, label):
+    """User Management (or Django admin) set the user's Team ('' = none) in Team Management:
+    a user of the Team Leader role becomes that team's Team Leader, anyone else a member of it."""
+    team = None
+    if label:
+        code = next((c for c, lbl in TEAM_LABELS.items() if lbl == label), None)
+        team = Team.objects.filter(code=code).first() if code else None
+        if team is None:
+            raise WorkflowError(f'There is no {label} team in Team Management.')
+    with transaction.atomic():
+        current = TeamMembership.objects.select_related('team').filter(user=user).first()
+        if has_tl_role(user):
+            if team is not None and team.leader_id not in (None, user.id):
+                raise WorkflowError(f'The {team.name} already has a Team Leader ({display_name(team.leader)}). '
+                                    'Change it in Team Management first.')
+            if current:
+                remove_member(by, current.team, user)
+            # the team shown in User Management is the one they lead
+            for led in Team.objects.filter(leader=user, code__in=TEAM_LABELS).exclude(pk=getattr(team, 'pk', None)):
+                set_leader(by, led, None)
+            if team is not None:
+                set_leader(by, team, user)
+            _set_team_label(user, team)
+            return
+        if team is None:
+            if current:
+                remove_member(by, current.team, user)
+            return
+        if current and current.team_id == team.id:
+            return
+        add_members(by, team, [user])

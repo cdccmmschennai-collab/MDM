@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { TableLazyLoadEvent } from 'primeng/table';
 import { SharedModule } from '../../shared/shared-module';
 import { NotificationService } from '../../services/notification-service';
@@ -11,7 +11,12 @@ import { MaterialRow, MaterialStatus, WorkflowService, statusSeverity } from '..
   templateUrl: './all-materials.html',
   styleUrl: './all-materials.scss',
 })
-export class AllMaterials {
+export class AllMaterials implements OnInit {
+  /** the material codes of the user's team(s), whatever the filters ("19,506 material codes · Mechanical Team");
+   *  null = not shown (no team, or the count could not be loaded) */
+  teamTotal: number | null = null;
+  teamName = '';
+
   search = '';
   status: MaterialStatus | null = null;
 
@@ -26,6 +31,7 @@ export class AllMaterials {
     { label: 'In progress', value: 'IN_PROGRESS' },
     { label: 'Draft (mine)', value: 'DRAFT' },
     { label: 'Waiting for approval', value: 'SUBMITTED' },
+    { label: 'Waiting for PM approval', value: 'PENDING_PM' },
     { label: 'Returned', value: 'REJECTED' },
     { label: 'Completed', value: 'COMPLETED' },
   ];
@@ -33,6 +39,18 @@ export class AllMaterials {
   readonly severity = statusSeverity;
 
   constructor(private workflow: WorkflowService, private notify: NotificationService) {}
+
+  ngOnInit(): void {
+    this.workflow.me().subscribe(me => {
+      const teams = me?.team ? [me.team.name] : (me?.led_teams ?? []).map(t => t.name);
+      if (!teams.length) return;                 // no team: every material, nothing to show
+      this.teamName = teams.join(', ');
+      this.workflow.myWorkSummary().subscribe({
+        next: s => this.teamTotal = s.materials,
+        error: () => this.teamTotal = null,      // no My Work right: the line is simply not shown
+      });
+    });
+  }
 
   onLazyLoad(event: TableLazyLoadEvent): void {
     this.first = event.first ?? 0;

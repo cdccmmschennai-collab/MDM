@@ -21,6 +21,7 @@
     <span *ngIf="d.team_code"><b>Team</b> {{ d.team_code }}</span>
     <span *ngIf="d.submitted_at"><b>Submitted</b> {{ fmt(d.submitted_at) }}</span>
     <span *ngIf="d.revision > 1"><b>Revision</b> {{ d.revision }}</span>
+    <span *ngIf="d.tl_reviewer_name"><b>TL approved by</b> {{ d.tl_reviewer_name }} · {{ fmt(d.tl_decided_at) }}</span>
     <span *ngIf="d.reviewer_name"><b>{{ d.status === 'REJECTED' ? 'Rejected by' : 'Decided by' }}</b>
       {{ d.reviewer_name }} · {{ fmt(d.decided_at) }}</span>
   </div>
@@ -28,10 +29,13 @@
   <div class="rr-note rr-note-danger" *ngIf="d.status === 'REJECTED' && d.remarks">
     <i class="pi pi-comment"></i> <b>Rejection remarks:</b> {{ d.remarks }}
   </div>
-  <div class="rr-note" *ngIf="d.status === 'APPROVED' && d.remarks">
+  <div class="rr-note" *ngIf="d.tl_remarks && d.status !== 'SUBMITTED'">
+    <i class="pi pi-comment"></i> <b>TL remarks:</b> {{ d.tl_remarks }}
+  </div>
+  <div class="rr-note" *ngIf="d.status === 'APPROVED' && d.remarks && d.remarks !== d.tl_remarks">
     <i class="pi pi-comment"></i> <b>Approval remarks:</b> {{ d.remarks }}
   </div>
-  <div class="rr-note rr-note-warn" *ngIf="d.stale && d.status === 'SUBMITTED'">
+  <div class="rr-note rr-note-warn" *ngIf="d.stale && (d.status === 'SUBMITTED' || d.status === 'PENDING_PM')">
     <i class="pi pi-exclamation-triangle"></i>
     The material record was changed by someone else after this request was started. Approving will overwrite
     those changes with this request.

@@ -130,6 +130,7 @@ export const routes: Routes = [
       // Employee -> Team Leader approval of material changes (backend: ex3/workflow)
       { path: 'my-requests', component: MyRequests },
       { path: 'tl-dashboard', component: TlDashboard },
+      { path: 'pm-dashboard', component: TlDashboard, data: { stage: 'pm' } },
       { path: 'team-management', component: TeamManagement },
       { path: 'workflow-history', component: WorkflowHistory },
       // My Work: landing dashboard of the "user" role (see pageGuard) and the screens behind its cards.
@@ -152,7 +153,7 @@ export const routes: Routes = [
       // of its own: it opens for anyone who can view at least one of these screens (see pageGuard).
       {
         path: 'workflow', component: WorkflowHome,
-        data: { viewIfAny: ['my-requests', 'tl-dashboard', 'team-management', 'workflow-history'] },
+        data: { viewIfAny: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'team-management', 'workflow-history'] },
       },
 
     ]

@@ -91,7 +91,9 @@ export class RequestReview implements OnChanges {
     this.workflow.approve(this.detail.id, this.remarks.trim(), force || this.confirmStale).subscribe({
       next: row => {
         this.busy = false;
-        this.notify.success('Approved', `Material ${row.material_code} has been updated.`);
+        this.notify.success('Approved', row.status === 'PENDING_PM'
+          ? `Material ${row.material_code} was sent to the Project Manager for final approval.`
+          : `Material ${row.material_code} has been updated.`);
         this.decided.emit(row);
         this.load();
       },

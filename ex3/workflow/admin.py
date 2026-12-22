@@ -1,11 +1,19 @@
 from django.contrib import admin
 
-from .models import MaterialChangeRequest, Team, TeamMembership, WorkflowEvent
+from .models import MaterialChangeRequest, Team, TeamMaterialClass, TeamMembership, WorkflowEvent
 
 
 @admin.register(Team)
 class TeamAdmin(admin.ModelAdmin):
     list_display = ('code', 'name', 'leader', 'is_active')
+
+
+@admin.register(TeamMaterialClass)
+class TeamMaterialClassAdmin(admin.ModelAdmin):
+    """Material class -> team (modifier1 empty = every modifier of the noun)."""
+    list_display = ('team', 'noun', 'modifier1')
+    list_filter = ('team',)
+    raw_id_fields = ('noun', 'modifier1')
 
 
 @admin.register(TeamMembership)

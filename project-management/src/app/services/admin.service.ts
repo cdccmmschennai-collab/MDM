@@ -11,6 +11,7 @@ export interface AppUser {
   email?: string;
   role?: number | null;
   role_name?: string | null;
+  team?: string;
   is_active?: boolean;
   is_superuser?: boolean;
   last_login?: string | null;

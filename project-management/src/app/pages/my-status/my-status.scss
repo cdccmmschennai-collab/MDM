@@ -23,4 +23,8 @@
 .ms-submitted { --tone: #f57c00; }
 .ms-returned { --tone: #dc2626; }
 
+/* second container: Submitted & Returned Requests */
+.ms-tracker { margin-top: 1.25rem; }
+.ms-notes { white-space: pre-line; min-width: 12rem; }
+
 @media (max-width: 991.98px) { .ms-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }

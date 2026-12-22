@@ -65,7 +65,7 @@
                 <td>{{ row.uom }}</td>
                 <td><p-tag [value]="row.status_label" [severity]="severity(row.status)"></p-tag></td>
                 <td class="nm-nowrap">
-                  <button *ngIf="row.status !== 'SUBMITTED' && row.selection.noun" pButton type="button" size="small"
+                  <button *ngIf="row.status !== 'SUBMITTED' && row.status !== 'PENDING_PM' && row.selection.noun" pButton type="button" size="small"
                     icon="pi pi-pencil" label="Open to classify" [outlined]="true" (click)="classify(row)"></button>
                 </td>
               </tr>
