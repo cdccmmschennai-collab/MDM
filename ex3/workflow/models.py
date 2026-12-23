@@ -10,6 +10,9 @@ MaterialChangeRequest
                    material record written.
 TeamMaterialClass  material class (noun + modifier1 of the template) -> team: a request for a material of that class
                    goes to that team's TL, and only members of that team may submit it.
+ClassAssignment    a TL hands materials of one class (template) of their team's discipline to a team member:
+                   FULL = the whole class to one user, SPLIT = a number of its materials. MaterialAssignment holds the
+                   materials of each assignment (one row per material code, never two: no material is given twice).
 WorkflowEvent      append-only history: who saved, submitted, approved, rejected, and team / TL changes.
 
 The TL dashboard is not a per-TL record: it is the requests of the teams the logged-in user leads
@@ -26,6 +29,15 @@ class Team(models.Model):
     leader = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                                related_name='led_teams')
     is_active = models.BooleanField(default=True)
+    # the discipline the team's TL works on: MECH / ELECT / INST materials only (workflow/services.py
+    # discipline_scope). Empty = no discipline restriction for the TL (their team's classes, as before).
+    discipline = models.ForeignKey('library.DisciplineMaster', on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name='+')
+    # True: the team's members see / open / submit only the materials their TL assigned to them (Class screen,
+    # MaterialAssignment) instead of the team's classes (workflow/services.py assigned_only_team). TL, Admin and
+    # Project Manager are not affected.
+    assigned_only = models.BooleanField(default=False,
+                                        help_text="Members see only the materials assigned to them by the TL.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -134,6 +146,8 @@ class WorkflowEvent(models.Model):
     SUBMITTED = 'SUBMITTED'
     RESUBMITTED = 'RESUBMITTED'
     TL_APPROVED = 'TL_APPROVED'        # TL approved: sent on to the Project Manager
+    CLASS_ASSIGNED = 'CLASS_ASSIGNED'          # TL assigned (part of) a class to a team member
+    CLASS_UNASSIGNED = 'CLASS_UNASSIGNED'      # TL removed such an assignment
     APPROVED = 'APPROVED'
     REJECTED = 'REJECTED'
     WITHDRAWN = 'WITHDRAWN'
@@ -144,7 +158,8 @@ class WorkflowEvent(models.Model):
     MEMBER_REMOVED = 'MEMBER_REMOVED'
     ACTION_CHOICES = [(a, a.replace('_', ' ').title()) for a in (
         SAVED, SUBMITTED, RESUBMITTED, TL_APPROVED, APPROVED, REJECTED, WITHDRAWN,
-        TEAM_CREATED, TEAM_UPDATED, LEADER_CHANGED, MEMBER_ADDED, MEMBER_REMOVED)]
+        TEAM_CREATED, TEAM_UPDATED, LEADER_CHANGED, MEMBER_ADDED, MEMBER_REMOVED,
+        CLASS_ASSIGNED, CLASS_UNASSIGNED)]
 
     request = models.ForeignKey(MaterialChangeRequest, on_delete=models.PROTECT, null=True, blank=True,
                                 related_name='events')
@@ -167,3 +182,42 @@ class WorkflowEvent(models.Model):
 
     def __str__(self):
         return f'{self.action} by {self.actor_username} at {self.at:%Y-%m-%d %H:%M}'
+
+
+class ClassAssignment(models.Model):
+    """One assignment by a TL: `count` materials of a class (template) of the team's discipline, to one user."""
+    FULL = 'FULL'
+    SPLIT = 'SPLIT'
+    MODE_CHOICES = [(FULL, 'Fully assigned'), (SPLIT, 'Split')]
+
+    team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name='class_assignments')
+    discipline = models.ForeignKey('library.DisciplineMaster', on_delete=models.PROTECT, related_name='+')
+    template_id = models.BigIntegerField()                     # ClassificationMaster.template_id (the class)
+    class_name = models.CharField(max_length=100)              # as shown when assigned
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='class_assignments')
+    mode = models.CharField(max_length=5, choices=MODE_CHOICES)
+    count = models.PositiveIntegerField()                      # = its MaterialAssignment rows
+    assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+')
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'mdm_class_assignment'
+        ordering = ['class_name', 'assigned_at', 'id']
+        indexes = [models.Index(fields=['team', 'template_id'], name='ca_team_template_idx')]
+
+    def __str__(self):
+        return f'{self.class_name}: {self.count} -> {self.user}'
+
+
+class MaterialAssignment(models.Model):
+    """A material code given to a user by a ClassAssignment. item_code is unique: a material is assigned once.
+    The material record itself is never copied or changed."""
+    item_code = models.OneToOneField('library.ItemSource', to_field='material_code', db_column='item_code',
+                                     on_delete=models.CASCADE, related_name='assignment')
+    assignment = models.ForeignKey(ClassAssignment, on_delete=models.CASCADE, related_name='materials')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        db_table = 'mdm_material_assignment'
+        indexes = [models.Index(fields=['user'], name='ma_user_idx')]

@@ -110,6 +110,32 @@ export interface TlSummary {
   teams: TeamBrief[];
 }
 
+/** Class screen: one class (template) of the team's discipline, with its materials and who has them. */
+export interface AssignmentClass {
+  template_id: number;
+  class_name: string;
+  total: number;
+  assigned: number;
+  remaining: number;
+  /** NONE = nothing assigned, FULL = fully assigned to one user, SPLIT = split between users (maybe not all yet) */
+  state: 'NONE' | 'FULL' | 'SPLIT';
+  allocations: { id: number; user_id: number; user_name: string; count: number; mode: 'FULL' | 'SPLIT' }[];
+}
+
+export interface ClassAssignmentOverview {
+  team: { id: number; code: string; name: string; discipline: string; leader: string | null };
+  /** true for the team's own TL only (admins / PMs view) */
+  can_manage: boolean;
+  summary: {
+    total_materials: number; total_classes: number; fully_assigned_classes: number; split_classes: number;
+    assigned_materials: number; remaining_materials: number;
+  };
+  classes: AssignmentClass[];
+  users: { user_id: number; user_name: string; materials: number; classes: string[]; is_member: boolean }[];
+  members: { id: number; name: string }[];
+  teams: { id: number; code: string; name: string; discipline: string }[];
+}
+
 export interface TeamRow {
   id: number;
   code: string;
@@ -264,6 +290,27 @@ export class WorkflowService {
 
   reject(id: number, remarks: string): Observable<ChangeRequestRow> {
     return this.http.post<ChangeRequestRow>(`${this.base}requests/${id}/reject/`, { remarks });
+  }
+
+  // ---------- Class: discipline TLs assign classes to their team (Admin / PM: view) ----------
+
+  classAssignment(team?: number | null): Observable<ClassAssignmentOverview> {
+    return this.http.get<ClassAssignmentOverview>(`${this.base}class-assignment/`, { params: this.params({ team }) });
+  }
+
+  assignFull(team: number, templateIds: number[], userId: number): Observable<{ assigned: number }> {
+    return this.http.post<{ assigned: number }>(`${this.base}class-assignment/full/`,
+      { team, template_ids: templateIds, user_id: userId });
+  }
+
+  assignSplit(team: number, templateId: number, allocations: { user_id: number; count: number }[]):
+      Observable<{ assigned: number }> {
+    return this.http.post<{ assigned: number }>(`${this.base}class-assignment/split/`,
+      { team, template_id: templateId, allocations });
+  }
+
+  unassign(team: number, assignmentId: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}class-assignment/${assignmentId}/`, { params: this.params({ team }) });
   }
 
   // ---------- history (Admin, Team Leaders) ----------

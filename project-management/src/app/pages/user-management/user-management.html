@@ -77,16 +77,20 @@
                             </td>
                             <td>{{ user.last_login ? (user.last_login | date:'dd-MMM-yyyy HH:mm') : 'Never' }}</td>
                             <td>
-                                <button appCan="edit" pButton icon="pi pi-pencil" title="Edit"
-                                    style="margin-right: 5px;" (click)="openEdit(user)"></button>
-                                <button appCan="edit" pButton icon="pi pi-key" title="Reset password"
-                                    severity="secondary" style="margin-right: 5px;"
-                                    (click)="openPassword(user)"></button>
-                                <button [appCan]="user.is_active ? 'delete' : 'edit'" pButton
-                                    [icon]="user.is_active ? 'pi pi-ban' : 'pi pi-check'"
-                                    [title]="user.is_active ? 'Deactivate' : 'Activate'"
-                                    [severity]="user.is_active ? 'danger' : 'success'"
-                                    (click)="toggleActive(user)"></button>
+                                <div class="um-actions">
+                                    <button appCan="edit" pButton type="button" icon="pi pi-pencil"
+                                        class="um-act um-act-edit" title="Edit User" aria-label="Edit User"
+                                        (click)="openEdit(user)"></button>
+                                    <button appCan="edit" pButton type="button" icon="pi pi-key"
+                                        class="um-act um-act-key" title="Reset Password" aria-label="Reset Password"
+                                        (click)="openPassword(user)"></button>
+                                    <button [appCan]="user.is_active ? 'delete' : 'edit'" pButton type="button"
+                                        [icon]="user.is_active ? 'pi pi-ban' : 'pi pi-check'"
+                                        class="um-act" [class.um-act-ban]="user.is_active" [class.um-act-on]="!user.is_active"
+                                        [title]="user.is_active ? 'Deactivate User' : 'Activate User'"
+                                        [attr.aria-label]="user.is_active ? 'Deactivate User' : 'Activate User'"
+                                        (click)="toggleActive(user)"></button>
+                                </div>
                             </td>
                         </tr>
                     </ng-template>

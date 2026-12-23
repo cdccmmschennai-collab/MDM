@@ -45,3 +45,58 @@ label {
   display: block;
   margin-bottom: 0.25rem;
 }
+
+/* Row action buttons (Edit / Reset Password / Deactivate): soft tinted squares, 38px, 8px apart, 18px icons.
+   Colours: Tailwind 100 backgrounds with 600/700 icons (icon contrast 3.9-4.9:1, above the 3:1 WCAG needs for
+   icons); hover = the 200 shade. */
+.um-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+:host ::ng-deep .um-actions .p-button.um-act {
+  --um-bg: #f3f4f6; --um-bg-hover: #e5e7eb; --um-fg: #374151;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--um-bg);
+  color: var(--um-fg);
+  box-shadow: none;
+  transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+
+  .p-button-icon { font-size: 18px; margin: 0; color: inherit; }
+
+  &:not(:disabled):hover {
+    background: var(--um-bg-hover);
+    color: var(--um-fg);
+    border: 0;
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+  &:not(:disabled):active { transform: translateY(0); box-shadow: none; }
+  &:focus-visible { outline: 2px solid var(--um-fg); outline-offset: 2px; box-shadow: none; }
+}
+
+:host ::ng-deep .um-actions .p-button.um-act-edit { --um-bg: #dbeafe; --um-bg-hover: #bfdbfe; --um-fg: #2563eb; }
+:host ::ng-deep .um-actions .p-button.um-act-key  { --um-bg: #ccfbf1; --um-bg-hover: #99f6e4; --um-fg: #0f766e; }
+:host ::ng-deep .um-actions .p-button.um-act-ban  { --um-bg: #fee2e2; --um-bg-hover: #fecaca; --um-fg: #dc2626; }
+/* inactive user: the same button activates; soft green to match */
+:host ::ng-deep .um-actions .p-button.um-act-on   { --um-bg: #dcfce7; --um-bg-hover: #bbf7d0; --um-fg: #15803d; }
+
+/* small screens: slightly smaller targets, still in one row */
+@media (max-width: 575.98px) {
+  .um-actions { gap: 6px; }
+  :host ::ng-deep .um-actions .p-button.um-act {
+    flex-basis: 34px; width: 34px; height: 34px; min-width: 34px;
+    .p-button-icon { font-size: 16px; }
+  }
+}

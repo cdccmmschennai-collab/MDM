@@ -1,0 +1,56 @@
+/* Class screen: the TL dashboard look (tl-dashboard.scss) plus the bits of this screen. Theme orange #f57c00. */
+
+.ca-tile-total { border-left-color: #64748b; }
+
+/* compact screen: smaller summary tiles and toolbar, so the 10-row table fits without scrolling */
+.ca-compact {
+  .tl-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; margin-bottom: 0.5rem; }
+  .tl-tile { padding: 0.4rem 0.7rem; }
+  .tl-tile-value { font-size: 1.25rem; }
+  .tl-tile-label { font-size: 0.78rem; }
+  .tl-toolbar { gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
+  .tl-note, .tl-error { margin-bottom: 0.5rem; }
+}
+:host ::ng-deep .ca-compact .p-card-body { padding: 0.75rem; }
+
+.ca-mode {
+  margin-left: 0.15rem; padding: 0 0.35rem; border-radius: 999px; background: #fff; border: 1px solid #fcd9b0;
+  font-size: 0.7rem; color: #b45309;
+}
+
+.ca-selected {
+  display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; padding: 0.3rem 0.75rem;
+  background: #fff3e6; border: 1px solid #fcd9b0; border-radius: 6px; color: #b45309; font-size: 0.9rem;
+}
+
+.ca-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ca-muted { color: #9ca3af; }
+
+.ca-alloc {
+  display: inline-flex; align-items: center; gap: 0.25rem; margin: 0.1rem 0.35rem 0.1rem 0; padding: 0.1rem 0.5rem;
+  border-radius: 999px; background: #fff3e6; color: #9a4a00; font-size: 0.82rem; white-space: nowrap;
+}
+.ca-alloc-x {
+  display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: #b45309; cursor: pointer;
+  i { font-size: 0.65rem; }
+  &:hover { background: #fcd9b0; }
+  &:focus-visible { outline: 2px solid #f57c00; outline-offset: 1px; }
+}
+
+
+.ca-split-facts {
+  display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; margin-bottom: 0.9rem; padding: 0.6rem 0.75rem;
+  background: #f8f9fb; border: 1px solid #e5e7eb; border-radius: 6px;
+  b { margin-right: 0.3rem; color: #52525b; }
+}
+.ca-split-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+:host ::ng-deep .ca-split-user { flex: 1 1 auto; min-width: 0; }
+.ca-split-count { width: 8.5rem; }
+.ca-split-total { margin-top: 0.5rem; color: #52525b; }
+.ca-over { color: #b42318; }
+
+@media (max-width: 575.98px) {
+  .ca-split-row { flex-wrap: wrap; }
+  .ca-split-count { width: 100%; }
+}

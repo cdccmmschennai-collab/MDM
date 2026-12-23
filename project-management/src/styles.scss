@@ -171,7 +171,7 @@ table {
    - outlined / secondary / text buttons (white)      -> white background, orange border and text
    Approve (success) and Reject / Withdraw / Remove (danger) keep their green / red. */
 .wf-scope {
-  .p-button:not(.p-button-success):not(.p-button-danger) {
+  .p-button:not(.p-button-success):not(.p-button-danger):not(.um-act) {  // .um-act: User Management row actions keep their own soft colours
     border-radius: 6px;
     font-weight: 500;
 

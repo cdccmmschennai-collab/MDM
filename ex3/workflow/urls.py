@@ -2,7 +2,7 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from .views import (
-    HistoryView, MaterialsView, MyRequestsView, MyWorkSummaryView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
+    ClassAssignmentView, HistoryView, MaterialsView, MyRequestsView, MyWorkSummaryView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
     PMRequestsView, PMSummaryView, TeamViewSet, TLRequestsView, TLSummaryView, WorkflowMeView,
 )
 
@@ -22,6 +22,9 @@ urlpatterns = [
     path('tl/requests/', TLRequestsView.as_view()),
     path('pm/summary/', PMSummaryView.as_view()),
     path('pm/requests/', PMRequestsView.as_view()),
+    path('class-assignment/', ClassAssignmentView.as_view()),
+    path('class-assignment/<int:pk>/', ClassAssignmentView.as_view()),
+    path('class-assignment/<str:action_name>/', ClassAssignmentView.as_view()),
     path('history/', HistoryView.as_view()),
     path('history/export/', HistoryView.as_view(), {'export': True}),
 ] + router.urls

@@ -10,6 +10,7 @@ from library.models import (
     ManufacturerDetails, ManufacturerReferenceDetails, MaterialGroup, NounMaster, UomMaster, ValueMaster,
 )
 from library.models import ModifierMaster
+from workflow import services
 from workflow.models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, WorkflowEvent
 
 API = '/api/workflow/'
@@ -36,6 +37,9 @@ class WorkflowTestCase(TestCase):
         self.emp1, self.emp2, self.emp3, self.emp4 = mk('emp1'), mk('emp2'), mk('emp3'), mk('emp4')
         self.mech, self.elec, self.inst = (Team.objects.get_or_create(code=c, defaults={'name': c})[0]
                                            for c in ('MECH', 'ELEC', 'INST'))
+        # migration 0008 makes MECH assigned-only; the tests start without it (AssignedOnlyMembersTests turns it on)
+        Team.objects.update(assigned_only=False)
+        self.mech.refresh_from_db()
         self.api(self.admin).post(f'{API}teams/{self.mech.id}/leader/', {'user_id': self.mech_tl.id}, format='json')
         self.api(self.admin).post(f'{API}teams/{self.elec.id}/leader/', {'user_id': self.elec_tl.id}, format='json')
         self.api(self.admin).post(f'{API}teams/{self.inst.id}/leader/', {'user_id': self.inst_tl.id}, format='json')
@@ -649,3 +653,172 @@ class TeamClassVisibilityTests(WorkflowTestCase):
     def test_users_without_a_team_are_not_restricted(self):
         loner = User.objects.create_user('loner', password='x', role=self.role)
         self.assertEqual(self.class_names(loner), {'GASKET', 'PIPE METALLIC'})
+
+
+class DisciplineFixture(WorkflowTestCase):
+    """MECH / ELECT discipline teams, 5 MECH bearings (template 3001) and 1 ELECT material, with API helpers."""
+
+    def setUp(self):
+        super().setUp()
+        from workflow.models import ClassAssignment, MaterialAssignment
+        self.CA, self.MA = ClassAssignment, MaterialAssignment
+        self.elect = DisciplineMaster.objects.create(discipline='ELECT')
+        Team.objects.filter(pk=self.mech.pk).update(discipline=self.disc)          # MECH
+        Team.objects.filter(pk=self.elec.pk).update(discipline=self.elect)
+        self.mech.refresh_from_db(); self.elec.refresh_from_db()
+        bearing = NounMaster.objects.create(noun_name='BEARING')
+        ClassificationMaster.objects.create(template_id=3001, noun=bearing)
+        mk = lambda code, disc, tid: ItemSource.objects.create(
+            material_code=code, short_desc=f'SRC {code}', uom=self.uom, discipline=disc,
+            material_group=self.group, company_code='C1', classification_template_id=tid)
+        ItemSource.objects.filter(material_code__in=['1001', '1002']).update(classification_template_id=1001)
+        for code in ('3001', '3002', '3003', '3004', '3005'):
+            mk(code, self.disc, 3001)                                   # 5 MECH bearings
+        mk('5001', self.elect, 1001)                                    # 1 ELECT gasket
+        from django.core.cache import cache
+        cache.clear()
+        for route in ('item-master-2', 'all-materials'):
+            page, _ = Page.objects.get_or_create(route=route, defaults={'name': route})
+            RolePermission.objects.update_or_create(role=self.role, page=page, defaults={'can_view': True})
+
+    def codes(self, user):
+        from workflow import services
+        return set(services.materials(user).values_list('material_code', flat=True))
+
+    def overview(self, user, team=None):
+        r = self.api(user).get(f'{API}class-assignment/', {'team': (team or self.mech).id})
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def full(self, user, tids, assignee, team=None):
+        return self.api(user).post(f'{API}class-assignment/full/', {
+            'team': (team or self.mech).id, 'template_ids': tids, 'user_id': assignee.id}, format='json')
+
+    def split(self, user, tid, allocations, team=None):
+        return self.api(user).post(f'{API}class-assignment/split/', {
+            'team': (team or self.mech).id, 'template_id': tid,
+            'allocations': [{'user_id': u.id, 'count': c} for u, c in allocations]}, format='json')
+
+
+
+class DisciplineAndClassAssignmentTests(DisciplineFixture):
+    """Discipline TLs see their discipline only and assign its classes (Fully Assigned / Split) to their team."""
+
+    # ---- discipline visibility
+
+    def test_tl_sees_only_their_discipline_admin_and_pm_see_all(self):
+        mech = {'1001', '1002', '3001', '3002', '3003', '3004', '3005'}
+        self.assertEqual(self.codes(self.mech_tl), mech)
+        self.assertEqual(self.codes(self.elec_tl), {'5001'})
+        self.assertEqual(self.codes(self.admin), mech | {'5001'})
+        self.assertEqual(self.codes(self.pm), mech | {'5001'})
+
+    def test_tl_cannot_open_or_save_another_disciplines_material(self):
+        r = self.api(self.elec_tl).get('/api/im-dropdown/', {'item_code': '1001', 'template_id': 1001})
+        self.assertEqual((r.status_code, r.json()['error']), (403, 'This material belongs to another discipline.'))
+        self.assertEqual(self.api(self.elec_tl).get('/api/im-dropdown/', {'item_code': '5001', 'template_id': 1001})
+                         .status_code, 200)
+        r = self.api(self.elec_tl).put('/api/im-dropdown/', self.payload(), format='json')     # 1001 = MECH
+        self.assertEqual(r.status_code, 403)
+        names = {c['class_name'] for c in self.api(self.elec_tl).get('/api/class-dropdown/').json()}
+        self.assertEqual(names, {'GASKET'})                                  # no BEARING: no ELECT bearings
+        self.assertEqual({c['class_name'] for c in self.api(self.mech_tl).get('/api/class-dropdown/').json()},
+                         {'GASKET', 'BEARING'})
+
+    # ---- Fully Assigned
+
+    def test_fully_assigned_gives_the_whole_class_once(self):
+        r = self.full(self.mech_tl, [3001], self.emp1)
+        self.assertEqual((r.status_code, r.json()['assigned']), (200, 5), r.content)
+        self.assertEqual(self.MA.objects.filter(user=self.emp1).count(), 5)
+        cls = {c['template_id']: c for c in self.overview(self.mech_tl)['classes']}[3001]
+        self.assertEqual((cls['state'], cls['assigned'], cls['remaining']), ('FULL', 5, 0))
+        r = self.full(self.mech_tl, [3001], self.emp2)                       # already assigned
+        self.assertEqual((r.status_code, r.json()['code']), (409, 'assigned'))
+        self.assertEqual(self.MA.objects.count(), 5)
+        self.assertEqual(self.full(self.mech_tl, [3001], self.emp3).status_code, 400)   # not in the team
+
+    # ---- Split
+
+    def test_split_counts_remaining_and_never_over_assigns(self):
+        r = self.split(self.mech_tl, 3001, [(self.emp1, 2), (self.emp2, 2)])
+        self.assertEqual((r.status_code, r.json()['assigned']), (200, 4), r.content)
+        data = self.overview(self.mech_tl)
+        cls = {c['template_id']: c for c in data['classes']}[3001]
+        self.assertEqual((cls['state'], cls['assigned'], cls['remaining']), ('SPLIT', 4, 1))
+        r = self.split(self.mech_tl, 3001, [(self.emp1, 2)])                 # only 1 left
+        self.assertEqual((r.status_code, r.json()['code']), (409, 'too_many'))
+        self.assertEqual(self.split(self.mech_tl, 3001, [(self.emp1, 0)]).status_code, 400)
+        # no material twice
+        codes = list(self.MA.objects.values_list('item_code_id', flat=True))
+        self.assertEqual(len(codes), len(set(codes)))
+        s = data['summary']
+        self.assertEqual((s['total_materials'], s['assigned_materials'], s['remaining_materials'],
+                          s['split_classes'], s['fully_assigned_classes']), (7, 4, 3, 1, 0))
+        users = {u['user_name']: u['materials'] for u in data['users']}
+        self.assertEqual((users['Emp1'], users['Emp2']), (2, 2))
+        # Fully Assigned refuses a partly split class; removing an assignment frees its materials
+        self.assertEqual(self.full(self.mech_tl, [3001], self.emp1).status_code, 409)
+        first = cls['allocations'][0]['id']
+        r = self.api(self.mech_tl).delete(f'{API}class-assignment/{first}/?team={self.mech.id}')
+        self.assertEqual(r.status_code, 204)
+        self.assertEqual({c['template_id']: c for c in self.overview(self.mech_tl)['classes']}[3001]['remaining'], 3)
+        actions = list(WorkflowEvent.objects.filter(action__startswith='CLASS_').values_list('action', flat=True))
+        self.assertEqual(sorted(actions), ['CLASS_ASSIGNED', 'CLASS_ASSIGNED', 'CLASS_UNASSIGNED'])
+
+    # ---- who may do what
+
+    def test_only_the_teams_tl_manages_admin_and_pm_view_only(self):
+        self.assertEqual(self.full(self.elec_tl, [3001], self.emp1).status_code, 404)    # not their team
+        self.assertEqual(self.api(self.elec_tl).get(f'{API}class-assignment/', {'team': self.mech.id}).status_code,
+                         404)
+        self.assertEqual(self.api(self.emp1).get(f'{API}class-assignment/').status_code, 404)
+        for viewer in (self.admin, self.pm):
+            data = self.overview(viewer)
+            self.assertFalse(data['can_manage'])
+            self.assertEqual({t['code'] for t in data['teams']}, {'MECH', 'ELEC'})
+            self.assertEqual(self.full(viewer, [3001], self.emp1).status_code, 403)
+        self.assertTrue(self.overview(self.mech_tl)['can_manage'])
+        self.assertEqual({t['code'] for t in self.overview(self.mech_tl)['teams']}, {'MECH'})
+
+
+class AssignedOnlyMembersTests(DisciplineFixture):
+    """Members of an assigned-only team (Mechanical) see, open and submit only the materials assigned to them."""
+
+    def setUp(self):
+        super().setUp()
+        Team.objects.filter(pk=self.mech.pk).update(assigned_only=True)
+        self.mech.refresh_from_db()
+        r = self.split(self.mech_tl, 3001, [(self.emp1, 2), (self.emp2, 2)])
+        self.assertEqual(r.status_code, 200, r.content)
+        self.mine = set(self.MA.objects.filter(user=self.emp1).values_list('item_code_id', flat=True))
+        self.theirs = set(self.MA.objects.filter(user=self.emp2).values_list('item_code_id', flat=True))
+        self.free = {'3001', '3002', '3003', '3004', '3005'} - self.mine - self.theirs
+
+    def test_member_sees_only_their_assigned_materials(self):
+        self.assertEqual(self.codes(self.emp1), self.mine)
+        self.assertEqual(self.codes(self.emp2), self.theirs)
+        self.assertEqual(services.restrict_materials(ItemSource.objects.all(), self.emp1).count(), 2)   # My Work
+        names = {c['class_name'] for c in self.api(self.emp1).get('/api/class-dropdown/').json()}
+        self.assertEqual(names, {'BEARING'})                    # GASKET 1001/1002: nothing assigned
+
+    def test_member_cannot_open_or_submit_other_materials(self):
+        other, free = sorted(self.theirs)[0], sorted(self.free)[0]
+        for code in (other, free, '1001'):
+            r = self.api(self.emp1).get('/api/im-dropdown/', {'item_code': code, 'template_id': 3001})
+            self.assertEqual((r.status_code, r.json()['error']), (403, services.NOT_ASSIGNED), code)
+        mine = sorted(self.mine)[0]
+        self.assertEqual(self.api(self.emp1).get('/api/im-dropdown/', {'item_code': mine, 'template_id': 3001})
+                         .status_code, 200)
+        with self.assertRaises(services.WorkflowError):
+            services.save_draft(self.emp1, self.payload(code=other, template_id=3001), submit=True)
+        req = services.save_draft(self.emp1, self.payload(code=mine, template_id=3001), submit=True)
+        self.assertEqual((req.status, req.team_id), (MCR.SUBMITTED, self.mech.id))     # to the Mechanical TL
+
+    def test_tl_admin_pm_and_other_teams_unchanged(self):
+        self.assertEqual(len(self.codes(self.mech_tl)), 7)       # TL: whole discipline
+        self.assertEqual(len(self.codes(self.admin)), 8)
+        self.assertEqual(len(self.codes(self.pm)), 8)
+        self.assertIsNone(services.assigned_only_team(self.emp3))   # not a Mechanical member
+        Team.objects.filter(pk=self.mech.pk).update(assigned_only=False)   # switched off: as before
+        self.assertIsNone(services.assigned_only_team(self.emp1))

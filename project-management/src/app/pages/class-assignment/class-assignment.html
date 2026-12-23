@@ -1,0 +1,230 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-th-large text-primary me-2"></i>
+          <h5 class="mb-0 page-title">Class
+            <span class="tl-team" *ngIf="data">· {{ data.team.code }} – {{ data.team.name }} ({{ data.team.discipline }} discipline)</span>
+            <span class="tl-team" *ngIf="view === 'users'">· User-wise assigned classes</span>
+          </h5>
+        </div>
+        <div class="ms-auto" *ngIf="data">
+          <button *ngIf="view === 'classes'" pButton type="button" size="small" label="User-wise View" icon="pi pi-users"
+            [outlined]="true" (click)="view = 'users'"></button>
+          <button *ngIf="view === 'users'" pButton type="button" size="small" label="Back to Classes" icon="pi pi-arrow-left"
+            [outlined]="true" (click)="view = 'classes'"></button>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2 ca-compact">
+
+      <div class="tl-error" *ngIf="error"><i class="pi pi-times-circle"></i> {{ error }}</div>
+
+      <div class="tl-note" *ngIf="data && !canManage">
+        <i class="pi pi-eye"></i> View only: only the Team Leader of {{ data.team.name }} assigns its classes.
+      </div>
+
+      <!-- ---------- assignment summary ---------- -->
+      <div class="tl-tiles" *ngIf="data">
+        <div class="tl-tile ca-tile-total">
+          <span class="tl-tile-value">{{ data.summary.total_materials | number }}</span>
+          <span class="tl-tile-label">{{ data.team.discipline }} materials</span>
+        </div>
+        <div class="tl-tile ca-tile-total">
+          <span class="tl-tile-value">{{ data.summary.total_classes | number }}</span>
+          <span class="tl-tile-label">Classes</span>
+        </div>
+        <div class="tl-tile tl-tile-approved">
+          <span class="tl-tile-value">{{ data.summary.fully_assigned_classes | number }}</span>
+          <span class="tl-tile-label">Fully assigned classes</span>
+        </div>
+        <div class="tl-tile tl-tile-pending">
+          <span class="tl-tile-value">{{ data.summary.split_classes | number }}</span>
+          <span class="tl-tile-label">Split classes</span>
+        </div>
+        <div class="tl-tile tl-tile-approved">
+          <span class="tl-tile-value">{{ data.summary.assigned_materials | number }}</span>
+          <span class="tl-tile-label">Assigned materials</span>
+        </div>
+        <div class="tl-tile tl-tile-rejected">
+          <span class="tl-tile-value">{{ data.summary.remaining_materials | number }}</span>
+          <span class="tl-tile-label">Unassigned materials</span>
+        </div>
+      </div>
+
+      <p-card *ngIf="view === 'classes'">
+        <!-- ---------- actions (top) and filters ---------- -->
+        <div class="tl-toolbar">
+          <div class="tl-filter" *ngIf="(data?.teams?.length ?? 0) > 1">
+            <label for="ca-team">Team</label>
+            <p-select inputId="ca-team" [options]="data?.teams ?? []" optionLabel="name" optionValue="id"
+              [(ngModel)]="teamId" (onChange)="changeTeam()"></p-select>
+          </div>
+          <div class="tl-filter">
+            <label for="ca-search">Class</label>
+            <input id="ca-search" pInputText type="text" [(ngModel)]="search" placeholder="Search class" />
+          </div>
+          <div class="tl-filter">
+            <label for="ca-state">Status</label>
+            <p-select inputId="ca-state" [options]="stateOptions" optionLabel="label" optionValue="value"
+              [(ngModel)]="stateFilter" [showClear]="true" placeholder="All"></p-select>
+          </div>
+          <ng-container *ngIf="canManage">
+            <div class="tl-filter">
+              <label for="ca-user">User</label>
+              <p-select inputId="ca-user" [options]="data?.members ?? []" optionLabel="name" optionValue="id"
+                [(ngModel)]="assignee" [showClear]="true" [filter]="true" placeholder="Select user"
+                emptyMessage="No members in this team"></p-select>
+            </div>
+            <div class="tl-actions">
+              <button pButton type="button" label="Fully Assigned" icon="pi pi-check-square"
+                [disabled]="busy || !selected.length" (click)="fullyAssign()"></button>
+              <button pButton type="button" label="Split" icon="pi pi-share-alt" severity="secondary" [outlined]="true"
+                [disabled]="busy || selected.length !== 1" (click)="openSplit()"></button>
+            </div>
+          </ng-container>
+        </div>
+        <div class="ca-selected" *ngIf="canManage && selected.length">
+          {{ selected.length }} class(es) selected ·
+          {{ selected.reduce(sum, 0) | number }} materials
+          <button pButton type="button" size="small" label="Clear" [text]="true" (click)="selected = []"></button>
+        </div>
+
+        <!-- ---------- classes ---------- -->
+        <p-table [value]="classes" [(selection)]="selected" dataKey="template_id" [paginator]="true" [rows]="10"
+          [loading]="loading" showGridlines size="small" sortField="class_name" [sortOrder]="1"
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords} classes" [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th style="width: 3rem" *ngIf="canManage"><p-tableHeaderCheckbox /></th>
+              <th pSortableColumn="class_name">Class <p-sortIcon field="class_name" /></th>
+              <th pSortableColumn="total" class="ca-num">Materials <p-sortIcon field="total" /></th>
+              <th pSortableColumn="assigned" class="ca-num">Assigned <p-sortIcon field="assigned" /></th>
+              <th pSortableColumn="remaining" class="ca-num">Unassigned <p-sortIcon field="remaining" /></th>
+              <th>Status</th>
+              <th>Assigned to</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-c>
+            <tr>
+              <td *ngIf="canManage"><p-tableCheckbox [value]="c" /></td>
+              <td>{{ c.class_name }}</td>
+              <td class="ca-num">{{ c.total | number }}</td>
+              <td class="ca-num">{{ c.assigned | number }}</td>
+              <td class="ca-num">{{ c.remaining | number }}</td>
+              <td><p-tag [value]="stateLabel(c)" [severity]="stateSeverity(c)"></p-tag></td>
+              <td>
+                <span class="ca-alloc" *ngFor="let a of c.allocations">
+                  {{ a.user_name }} · {{ a.count | number }}
+                  <button *ngIf="canManage" type="button" class="ca-alloc-x" [attr.aria-label]="'Remove ' + a.user_name"
+                    title="Remove this assignment" (click)="unassign(c, a)"><i class="pi pi-times"></i></button>
+                </span>
+                <span *ngIf="!c.allocations.length" class="ca-muted">—</span>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td [attr.colspan]="canManage ? 7 : 6" class="tl-empty">
+              {{ loading ? 'Loading…' : 'No classes found.' }}
+            </td></tr>
+          </ng-template>
+        </p-table>
+      </p-card>
+
+      <!-- ---------- user-wise assigned classes (header button "User-wise View") ---------- -->
+      <p-card *ngIf="view === 'users' && data">
+        <div class="tl-toolbar">
+          <div class="tl-filter" *ngIf="(data.teams?.length ?? 0) > 1">
+            <label for="ca-team-u">Team</label>
+            <p-select inputId="ca-team-u" [options]="data.teams" optionLabel="name" optionValue="id"
+              [(ngModel)]="teamId" (onChange)="changeTeam()"></p-select>
+          </div>
+          <div class="tl-filter">
+            <label for="ca-user-search">User</label>
+            <input id="ca-user-search" pInputText type="text" [(ngModel)]="userSearch" placeholder="Search user" />
+          </div>
+          <div class="tl-filter">
+            <label for="ca-user-class">Class</label>
+            <input id="ca-user-class" pInputText type="text" [(ngModel)]="userClassSearch" placeholder="Search class" />
+          </div>
+        </div>
+        <p-table [value]="userRows" dataKey="user_id" [paginator]="true" [rows]="6" [loading]="loading" showGridlines
+          size="small" sortField="user_name" [sortOrder]="1"
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords} users" [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th pSortableColumn="user_name">User <p-sortIcon field="user_name" /></th>
+              <th pSortableColumn="classCount" class="ca-num">Classes <p-sortIcon field="classCount" /></th>
+              <th pSortableColumn="materials" class="ca-num">Assigned materials <p-sortIcon field="materials" /></th>
+              <th>Assigned classes</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-u>
+            <tr>
+              <td>{{ u.user_name }} <span class="ca-muted" *ngIf="!u.is_member">(no longer in the team)</span></td>
+              <td class="ca-num">{{ u.classCount | number }}</td>
+              <td class="ca-num">{{ u.materials | number }}</td>
+              <td>
+                <span class="ca-alloc" *ngFor="let a of u.items" [title]="a.mode === 'FULL' ? 'Fully assigned' : 'Split'">
+                  {{ a.class_name }} · {{ a.count | number }}
+                  <span class="ca-mode">{{ a.mode === 'FULL' ? 'Full' : 'Split' }}</span>
+                </span>
+                <span *ngIf="!u.items.length" class="ca-muted">No classes assigned</span>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="4" class="tl-empty">
+              {{ data.users.length ? 'No users match the search.' : 'No members in this team yet (Team Management).' }}
+            </td></tr>
+          </ng-template>
+        </p-table>
+      </p-card>
+    </div>
+
+    <!-- ---------- Split ---------- -->
+    <p-dialog styleClass="wf-scope" [(visible)]="splitOpen" [modal]="true" [style]="{ width: 'min(620px, 96vw)' }"
+      [draggable]="false" header="Split class">
+      <ng-container *ngIf="splitClass">
+        <div class="ca-split-facts">
+          <span><b>Class</b> {{ splitClass.class_name }}</span>
+          <span><b>Total</b> {{ splitClass.total | number }}</span>
+          <span><b>Already assigned</b> {{ splitClass.assigned | number }}</span>
+          <span><b>Unassigned</b> {{ splitClass.remaining | number }}</span>
+        </div>
+
+        <div class="ca-split-row" *ngFor="let r of splitRows; let i = index">
+          <p-select [options]="data?.members ?? []" optionLabel="name" optionValue="id" [(ngModel)]="r.user_id"
+            [filter]="true" placeholder="Select user" appendTo="body" styleClass="ca-split-user"
+            [attr.aria-label]="'User ' + (i + 1)"></p-select>
+          <input pInputText type="number" min="1" step="1" [(ngModel)]="r.count" placeholder="Materials"
+            class="ca-split-count" [attr.aria-label]="'Materials for user ' + (i + 1)" />
+          <button pButton type="button" icon="pi pi-trash" severity="danger" [text]="true" title="Remove row"
+            [disabled]="splitRows.length === 1" (click)="removeSplitRow(i)"></button>
+        </div>
+        <button pButton type="button" label="Add user" icon="pi pi-plus" [text]="true" (click)="addSplitRow()"></button>
+
+        <div class="ca-split-total" [class.ca-over]="splitLeft < 0">
+          Allocated <b>{{ splitAllocated | number }}</b> · Remaining after this split
+          <b>{{ splitLeft | number }}</b>
+        </div>
+        <p-message *ngIf="splitError || (splitLeft < 0 && splitProblem)" severity="error" styleClass="mt-2">
+          {{ splitError || splitProblem }}
+        </p-message>
+      </ng-container>
+      <ng-template pTemplate="footer">
+        <button pButton type="button" label="Cancel" severity="secondary" [outlined]="true" (click)="splitOpen = false"></button>
+        <button pButton type="button" label="Assign" icon="pi pi-check" [disabled]="busy || !!splitProblem"
+          (click)="saveSplit()"></button>
+      </ng-template>
+    </p-dialog>
+
+    <p-confirmdialog key="classAssign" styleClass="wf-scope" />
+  </div>
+
+</app-page-layout>

@@ -51,6 +51,7 @@ import { LongTextSearch } from './pages/long-text-search/long-text-search';
 import { Report } from './pages/report/report';
 import { MyRequests } from './pages/my-requests/my-requests';
 import { TlDashboard } from './pages/tl-dashboard/tl-dashboard';
+import { ClassAssignment } from './pages/class-assignment/class-assignment';
 import { TeamManagement } from './pages/team-management/team-management';
 import { WorkflowHistory } from './pages/workflow-history/workflow-history';
 import { WorkflowHome } from './pages/workflow-home/workflow-home';
@@ -131,6 +132,7 @@ export const routes: Routes = [
       { path: 'my-requests', component: MyRequests },
       { path: 'tl-dashboard', component: TlDashboard },
       { path: 'pm-dashboard', component: TlDashboard, data: { stage: 'pm' } },
+      { path: 'class-assignment', component: ClassAssignment },
       { path: 'team-management', component: TeamManagement },
       { path: 'workflow-history', component: WorkflowHistory },
       // My Work: landing dashboard of the "user" role (see pageGuard) and the screens behind its cards.
@@ -153,7 +155,7 @@ export const routes: Routes = [
       // of its own: it opens for anyone who can view at least one of these screens (see pageGuard).
       {
         path: 'workflow', component: WorkflowHome,
-        data: { viewIfAny: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'team-management', 'workflow-history'] },
+        data: { viewIfAny: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'class-assignment', 'team-management', 'workflow-history'] },
       },
 
     ]

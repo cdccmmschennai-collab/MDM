@@ -16,6 +16,7 @@ Each change locks the request row, checks the move is allowed and writes a Workf
 import copy
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Case, CharField, Exists, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Concat
@@ -89,13 +90,14 @@ def material_class(template_id):
 def class_scope(user):
     """The material classes a user may see, open and submit, as (noun_id, modifier1_id or None = any modifier).
     None = no restriction: admins, Project Managers and users who neither lead nor belong to a team (as before).
-    Team members and Team Leaders: only the classes of their team(s) (TeamMaterialClass); a class no team owns is
-    not theirs either."""
+    Team members, and Team Leaders of a team without a discipline: only the classes of their team(s)
+    (TeamMaterialClass); a class no team owns is not theirs either. A team's TL with a discipline is limited by the
+    discipline instead (discipline_scope)."""
     if not user or not user.is_authenticated or user_is_admin(user) or is_project_manager(user):
         return None
-    team_ids = set(led_teams(user).values_list('id', flat=True))
+    team_ids = set(led_teams(user).filter(discipline__isnull=True).values_list('id', flat=True))
     own = user_team(user)
-    if own is not None:
+    if own is not None and not own.assigned_only:      # assigned-only members: their assignments instead
         team_ids.add(own.id)
     if not team_ids:
         return None
@@ -125,20 +127,116 @@ def restrict_to_classes(qs, user, prefix=''):
 def class_allowed(user, template_id):
     """May the user see / edit materials of this template (ClassificationMaster.template_id)?"""
     q = class_filter(user)
-    if q is None:
+    if q is None and assigned_only_team(user) is None:
         return True
     try:
         template_id = int(template_id)
     except (TypeError, ValueError):
         return False
+    if q is None:                                      # assigned-only member: a class they have materials of
+        return template_id in assigned_template_ids(user)
     return ClassificationMaster.objects.filter(q, template_id=template_id).exists()
 
 
+# ---------------------------------------------------------------- members who see only their assigned materials
+
+NOT_ASSIGNED = 'This material is not assigned to you. Ask your Team Leader.'
+
+
+def assigned_only_team(user):
+    """The user's team when it is an assigned-only team (Team.assigned_only) and the user is a plain member of it:
+    they see, open and submit only the materials assigned to them (Class screen). None for everyone else: Team
+    Leaders, Admins, Project Managers and members of other teams keep their rules."""
+    if not user or not user.is_authenticated or user_is_admin(user) or is_project_manager(user):
+        return None
+    if is_team_leader(user):
+        return None
+    own = user_team(user)
+    return own if own is not None and own.assigned_only else None
+
+
+def assigned_template_ids(user):
+    """Classes (template ids) of the materials assigned to the user."""
+    return set(ItemSource.objects.filter(assignment__user=user, classification_template__isnull=False)
+               .values_list('classification_template_id', flat=True).distinct())
+
+
+def assignment_refusal(user, item_code):
+    """NOT_ASSIGNED when an assigned-only member works on a material not assigned to them, else None."""
+    if assigned_only_team(user) is None:
+        return None
+    if not item_code or not ItemSource.objects.filter(material_code=str(item_code), assignment__user=user).exists():
+        return NOT_ASSIGNED
+    return None
+
+
 CLASS_NOT_ALLOWED = 'This material class is not assigned to your team.'
+DISCIPLINE_NOT_ALLOWED = 'This material belongs to another discipline.'
+
+
+# ---------------------------------------------------------------- which disciplines a Team Leader may see
+
+def discipline_scope(user):
+    """The disciplines (DisciplineMaster ids) a Team Leader works on: those of the teams they lead (Team.discipline).
+    None = no discipline restriction: admins, Project Managers, team members and anyone else (as before)."""
+    if not user or not user.is_authenticated or user_is_admin(user) or is_project_manager(user):
+        return None
+    ids = set(led_teams(user).filter(discipline__isnull=False).values_list('discipline_id', flat=True))
+    return ids or None
+
+
+DISCIPLINE_TEMPLATES_TTL = 600     # seconds; materials rarely change discipline or class
+
+
+def discipline_template_ids(discipline_ids):
+    """The classes (template ids) that have materials in these disciplines; cached (one scan of the materials)."""
+    key = 'workflow:discipline-templates:' + ','.join(str(i) for i in sorted(discipline_ids))
+    ids = cache.get(key)
+    if ids is None:
+        ids = set(ItemSource.objects.filter(discipline_id__in=discipline_ids, classification_template__isnull=False)
+                  .values_list('classification_template_id', flat=True).distinct())
+        cache.set(key, ids, DISCIPLINE_TEMPLATES_TTL)
+    return ids
+
+
+def allowed_template_ids(user):
+    """Classes (template ids) a discipline TL / assigned-only member may pick, or None (no such restriction)."""
+    if assigned_only_team(user) is not None:
+        return assigned_template_ids(user)
+    disciplines = discipline_scope(user)
+    return None if disciplines is None else discipline_template_ids(disciplines)
+
+
+def restrict_materials(qs, user, prefix=''):
+    """Material rows (ItemSource, or a model whose `prefix` leads to one) the user may see: their team's classes
+    (team members) and their discipline (discipline TLs). Admins and Project Managers: everything."""
+    qs = restrict_to_classes(qs, user, f'{prefix}classification_template__')
+    disciplines = discipline_scope(user)
+    if disciplines is not None:
+        qs = qs.filter(**{f'{prefix}discipline_id__in': disciplines})
+    if assigned_only_team(user) is not None:           # assigned-only members: their assigned materials only
+        qs = qs.filter(**{f'{prefix}assignment__user': user})
+    return qs
+
+
+def material_refusal(user, item_code, template_id):
+    """Message refusing to open / save a material, or None when the user may (class and discipline rules)."""
+    if not class_allowed(user, template_id):
+        return NOT_ASSIGNED if assigned_only_team(user) is not None else CLASS_NOT_ALLOWED
+    refusal = assignment_refusal(user, item_code)
+    if refusal:
+        return refusal
+    disciplines = discipline_scope(user)
+    if disciplines is not None and item_code and not ItemSource.objects.filter(
+            material_code=str(item_code), discipline_id__in=disciplines).exists():
+        return DISCIPLINE_NOT_ALLOWED
+    return None
 
 
 def _check_class_team(user, template_id, own_team):
     """The team the request goes to: the class's team (the user must be in it), else the user's own team."""
+    if own_team is not None and own_team.assigned_only:
+        return own_team                    # the material was assigned by this team's TL: it goes back to them
     class_team, label = material_class(template_id)
     if class_team is None:
         return own_team
@@ -240,7 +338,7 @@ def materials(user, search='', part_number='', status=''):
     qs = ItemSource.objects.select_related(
         'uom', 'discipline', 'classification_template__noun', 'classification_template__modifier1',
         'classification_template__modifier2', 'classification_template__modifier3')
-    qs = restrict_to_classes(qs, user, 'classification_template__')       # team members: their classes only
+    qs = restrict_materials(qs, user)       # team members: their classes; discipline TLs: their discipline
 
     words = (search or '').split()
     if words:
@@ -352,8 +450,9 @@ def save_draft(user, data, submit=False):
     payload, item_code, template_id = _clean_payload(data)
     # a material of another team's class is refused before anything is saved (a user without a team is told at submit)
     _check_class_team(user, template_id, user_team(user))
-    if not class_allowed(user, template_id):
-        raise WorkflowError(CLASS_NOT_ALLOWED, status=403, code='other_team')
+    refusal = material_refusal(user, item_code, template_id)
+    if refusal:
+        raise WorkflowError(refusal, status=403, code='other_team')
     with transaction.atomic():
         req = (MCR.objects.select_for_update(of=('self',))
                .filter(item_code_id=item_code, template_id=template_id, status__in=MCR.OPEN).first())
@@ -406,8 +505,9 @@ def _submit_locked(user, req):
     if team is None:
         raise WorkflowError('You are not assigned to a team. Ask the Admin to add you to your team.')
     team = _check_class_team(user, req.template_id, team)
-    if not class_allowed(user, req.template_id):
-        raise WorkflowError(CLASS_NOT_ALLOWED, status=403, code='other_team')
+    refusal = material_refusal(user, req.item_code_id, req.template_id)
+    if refusal:
+        raise WorkflowError(refusal, status=403, code='other_team')
     if team.leader_id is None:
         raise WorkflowError(f'Team {team.code} has no Team Leader yet. Ask the Admin to assign one.')
     before = req.status

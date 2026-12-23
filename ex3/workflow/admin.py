@@ -5,7 +5,7 @@ from .models import MaterialChangeRequest, Team, TeamMaterialClass, TeamMembersh
 
 @admin.register(Team)
 class TeamAdmin(admin.ModelAdmin):
-    list_display = ('code', 'name', 'leader', 'is_active')
+    list_display = ('code', 'name', 'discipline', 'assigned_only', 'leader', 'is_active')
 
 
 @admin.register(TeamMaterialClass)

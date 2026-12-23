@@ -36,7 +36,7 @@ from core.models import User
 from core.permissions import IsAdminRole, PagePermission, user_is_admin
 from library.models import ItemSource
 
-from . import services
+from . import assignments, services
 from .diff import build_diff
 from .models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
 from .permissions import CanEditMaterials, IsProjectManagerOrAdmin, IsReviewer, IsTeamLeaderOrAdmin
@@ -135,7 +135,7 @@ class MyWorkSummaryView(APIView):
             completed=Count('id', filter=Q(status=MCR.APPROVED)))
         # withdrawn requests were discarded by the user: not counted
         # materials: those the user may see (team members and TLs: their team's classes, as All Materials lists)
-        materials = services.restrict_to_classes(ItemSource.objects.all(), request.user, 'classification_template__')
+        materials = services.restrict_materials(ItemSource.objects.all(), request.user)
         return Response({**counts, 'total': sum(counts.values()), 'materials': materials.count()})
 
 
@@ -319,6 +319,57 @@ class PMRequestsView(APIView):
             qs = qs.filter(decided_at__gte=timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS))
         order = 'tl_decided_at' if st == MCR.PENDING_PM else '-tl_decided_at'     # pending: oldest first
         return paginate(request, qs.order_by(order, 'id'), RequestListSerializer)
+
+
+# ---------------------------------------------------------------- Class: discipline TLs assign classes to members
+
+class ClassAssignmentView(APIView):
+    """GET  class-assignment/?team=          classes of the team's discipline with counts, allocations, summary
+    POST class-assignment/full/  {team, template_ids, user_id}           Fully Assigned
+    POST class-assignment/split/ {team, template_id, allocations: [{user_id, count}]}
+    DELETE class-assignment/<id>/?team=     remove one assignment
+    Discipline TLs: their own team. Admins and Project Managers: every team, view only."""
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def _team_id(request):
+        value = request.query_params.get('team') or (request.data.get('team') if hasattr(request, 'data') else None)
+        return int(value) if str(value or '').isdigit() else None
+
+    def get(self, request, **kwargs):
+        try:
+            team = assignments.team_for(request.user, self._team_id(request))
+        except services.WorkflowError as exc:
+            return error(exc)
+        data = assignments.overview(request.user, team)
+        data['teams'] = [{'id': t.id, 'code': t.code, 'name': t.name, 'discipline': t.discipline.discipline}
+                         for t in assignments.assignment_teams(request.user)]
+        return Response(data)
+
+    def post(self, request, action_name=None, **kwargs):
+        try:
+            team = assignments.team_for(request.user, self._team_id(request), manage=True)
+            if action_name == 'full':
+                batches = assignments.assign_full(request.user, team, request.data.get('template_ids'),
+                                                  request.data.get('user_id'))
+            elif action_name == 'split':
+                batches = assignments.assign_split(request.user, team, request.data.get('template_id'),
+                                                   request.data.get('allocations'))
+            else:
+                return Response({'error': 'Unknown action'}, status=status.HTTP_404_NOT_FOUND)
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response({'assigned': sum(b.count for b in batches), 'assignments': len(batches)})
+
+    def delete(self, request, pk=None, **kwargs):
+        if pk is None:
+            return Response({'error': 'Unknown action'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            team = assignments.team_for(request.user, self._team_id(request), manage=True)
+            assignments.unassign(request.user, team, pk)
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 # ---------------------------------------------------------------- Admin: teams

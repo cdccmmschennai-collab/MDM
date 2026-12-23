@@ -31,6 +31,7 @@ export class WorkflowHistory implements OnInit {
   readonly actions = [
     'SAVED', 'SUBMITTED', 'RESUBMITTED', 'TL_APPROVED', 'APPROVED', 'REJECTED', 'WITHDRAWN',
     'TEAM_CREATED', 'TEAM_UPDATED', 'LEADER_CHANGED', 'MEMBER_ADDED', 'MEMBER_REMOVED',
+    'CLASS_ASSIGNED', 'CLASS_UNASSIGNED',
   ].map(a => ({ value: a, label: a.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()) }));
 
   readonly fmt = formatDateTime;

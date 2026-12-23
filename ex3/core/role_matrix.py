@@ -55,6 +55,7 @@ PAGES = [
     ("my-requests", "My Material Requests"),
     ("tl-dashboard", "TL Approvals"),
     ("pm-dashboard", "PM Approvals"),       # Project Manager role: final approval after the TL (workflow/menu.py)
+    ("class-assignment", "Class"),          # discipline TLs assign classes to their team (PM: view only)
     ("team-management", "Team Management"),
     ("workflow-history", "Workflow History"),
     # My Work: landing dashboard of the "user" role and the screens behind its cards (USER_DASHBOARD_ROUTES)
@@ -76,7 +77,7 @@ CATALOGUE = [
 ]
 SEARCH = ["advanced-search", "item-search", "long-text-search", "report"]
 ADMINISTRATION = ["user-management", "role-permissions", "login-history"]
-WORKFLOW = ["my-requests", "tl-dashboard", "pm-dashboard", "team-management", "workflow-history"]
+WORKFLOW = ["my-requests", "tl-dashboard", "pm-dashboard", "class-assignment", "team-management", "workflow-history"]
 # Granted to the "user" role by migration 0027. Left out of the admin menu (core/views.py UserMenuView): a role that
 # has my-work in its menu lands on it after login.
 USER_DASHBOARD_ROUTES = ["my-work", "new-material-request", "all-materials", "audit-trail"]

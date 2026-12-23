@@ -849,10 +849,20 @@ class ClassificationValueDropdownAPIView(APIView):
         if isItemMaster:
             qs = qs.filter(isCompleted=False)
         # Material Enrichment (page=im): team members and Team Leaders see only their team's classes
-        from workflow.services import class_filter
+        from workflow.services import allowed_template_ids, class_filter, discipline_scope
         class_q = class_filter(request.user) if isItemMaster else None
         if class_q is not None:
             qs = qs.filter(class_q)
+        # ... and discipline Team Leaders only their discipline's materials and classes
+        disciplines = discipline_scope(request.user) if isItemMaster else None
+        if disciplines is not None:
+            qs = qs.filter(item_code__discipline_id__in=disciplines)
+        template_ids = allowed_template_ids(request.user) if isItemMaster else None
+        # ... and members of an assigned-only team (Mechanical) only the materials their TL assigned to them
+        from workflow.services import assigned_only_team
+        assigned_user = request.user if isItemMaster and assigned_only_team(request.user) is not None else None
+        if assigned_user is not None:
+            qs = qs.filter(item_code__assignment__user=assigned_user)
 
         qs = self._apply_filters(qs, '', noun, mod1, mod2, mod3)
         if template_id:
@@ -865,6 +875,10 @@ class ClassificationValueDropdownAPIView(APIView):
                                       'classification_template__', noun, mod1, mod2, mod3)
             if class_q is not None:
                 src = src.filter(class_filter(request.user, 'classification_template__'))
+            if disciplines is not None:
+                src = src.filter(discipline_id__in=disciplines)
+            if assigned_user is not None:
+                src = src.filter(assignment__user=assigned_user)
             if template_id:
                 src = src.filter(classification_template_id=template_id)
 
@@ -937,16 +951,21 @@ class ClassificationValueDropdownAPIView(APIView):
         # the Classification Master templates of the selected Noun (even before materials exist).
         # Material codes (item_code) still come from the materials only. Other screens: unchanged.
         if isItemMaster and level in ('noun', 'modifier1', 'modifier2', 'modifier3', 'template'):
-            data = self._with_all_nouns_and_templates(level, list(data), noun, mod1, mod2, mod3, class_q)
+            data = self._with_all_nouns_and_templates(level, list(data), noun, mod1, mod2, mod3, class_q,
+                                                      template_ids)
 
         return Response(data)
 
-    def _with_all_nouns_and_templates(self, level, data, noun, mod1, mod2, mod3, class_q=None):
+    def _with_all_nouns_and_templates(self, level, data, noun, mod1, mod2, mod3, class_q=None, template_ids=None):
         # class_q: the user's classes only (workflow.services.class_filter); None = all
+        # template_ids: a discipline TL's classes (workflow.services.allowed_template_ids); None = all
         allowed = ClassificationMaster.objects.all() if class_q is None else ClassificationMaster.objects.filter(class_q)
+        if template_ids is not None:
+            allowed = allowed.filter(template_id__in=template_ids)
+        restricted = class_q is not None or template_ids is not None
         if level == 'noun':
             nouns = NounMaster.objects.order_by('noun_name')
-            if class_q is not None:
+            if restricted:
                 nouns = nouns.filter(id__in=allowed.values('noun_id'))
             return [{'noun_id': i, 'noun__noun_name': name} for i, name in nouns.values_list('id', 'noun_name')]
 
@@ -1126,9 +1145,11 @@ class ItemMasterDropdownAPIView(APIView):
         if not item_code:
                 return Response({'error': 'item_code is required'}, status=status.HTTP_400_BAD_REQUEST)
         # team members and Team Leaders: only materials of their team's classes
-        from workflow.services import CLASS_NOT_ALLOWED, class_allowed
-        if not class_allowed(request.user, template_id):
-            return Response({'error': CLASS_NOT_ALLOWED}, status=status.HTTP_403_FORBIDDEN)
+        # ... and discipline Team Leaders only materials of their discipline
+        from workflow.services import material_refusal
+        refusal = material_refusal(request.user, item_code, template_id)
+        if refusal:
+            return Response({'error': refusal}, status=status.HTTP_403_FORBIDDEN)
 
         source_qs = ClassificationValue.objects.filter(item_code=item_code, template_id=template_id)
         
@@ -1183,9 +1204,10 @@ class ItemMasterDropdownAPIView(APIView):
         refusal = direct_save_refusal(request.user)
         if refusal:
             return Response({'error': refusal}, status=status.HTTP_403_FORBIDDEN)
-        from workflow.services import CLASS_NOT_ALLOWED, class_allowed
-        if not class_allowed(request.user, enriched_data.get('template_id')):
-            return Response({'error': CLASS_NOT_ALLOWED}, status=status.HTTP_403_FORBIDDEN)
+        from workflow.services import material_refusal
+        refusal = material_refusal(request.user, enriched_data.get('item_code'), enriched_data.get('template_id'))
+        if refusal:
+            return Response({'error': refusal}, status=status.HTTP_403_FORBIDDEN)
         # another open copy of Material Enrichment Update is editing this material (edit_lock.py)
         from .edit_lock import save_conflict
         conflict = save_conflict(request, enriched_data.get('item_code'))
@@ -3126,11 +3148,19 @@ class ClassDropdownAPIView(APIView):
             sync_classes()
         except Exception:  # noqa: BLE001 - a failed sync must not hide the classes already saved
             logger.exception('Class table sync failed')
-        from workflow.services import restrict_to_classes
-        # team members and Team Leaders: only their team's classes (workflow TeamMaterialClass)
+        from workflow.services import allowed_template_ids, restrict_to_classes
+        # team members: only their team's classes (workflow TeamMaterialClass)
         rows = (restrict_to_classes(ClassMaster.objects.filter(is_active=True), request.user)
                 .order_by('class_name', 'id')
                 .values('id', 'class_name', 'noun_id', 'modifier1_id', 'modifier2_id', 'modifier3_id',
                         'noun__noun_name', 'modifier1__modifier_name', 'modifier2__modifier_name',
                         'modifier3__modifier_name'))
-        return Response(list(rows))
+        rows = list(rows)
+        # discipline Team Leaders: only the classes that have materials in their discipline
+        template_ids = allowed_template_ids(request.user)
+        if template_ids is not None:
+            combos = set(ClassificationMaster.objects.filter(template_id__in=template_ids)
+                         .values_list('noun_id', 'modifier1_id', 'modifier2_id', 'modifier3_id'))
+            rows = [r for r in rows
+                    if (r['noun_id'], r['modifier1_id'], r['modifier2_id'], r['modifier3_id']) in combos]
+        return Response(rows)

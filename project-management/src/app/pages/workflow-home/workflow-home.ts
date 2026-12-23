@@ -42,6 +42,7 @@ const SECTIONS: SectionConfig[] = [
     title: 'Team Leader',
     cards: [
       { route: 'tl-dashboard', icon: 'pi pi-check-square', subtitle: "Review, approve or reject your team's requests" },
+      { route: 'class-assignment', icon: 'pi pi-th-large', subtitle: "Assign your discipline's classes to your team" },
       { route: 'team-management', icon: 'pi pi-sitemap', subtitle: 'Teams, team leaders and members' },
     ],
   },

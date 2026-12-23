@@ -29,7 +29,7 @@ export const HIDDEN_ROUTES = [
 export const USER_ROLE_HIDDEN_MENUS: Record<string, string[]> = {
   'Project': ['project-configuration', 'user-management', 'role-permissions', 'login-history'],
   'Material Enrichment': ['item-master'],
-  'Workflow': ['workflow', 'my-requests', 'tl-dashboard', 'pm-dashboard', 'team-management', 'workflow-history'],
+  'Workflow': ['workflow', 'my-requests', 'tl-dashboard', 'pm-dashboard', 'class-assignment', 'team-management', 'workflow-history'],
 };
 
 /** True when the route (first URL segment) is hidden from the menu. */

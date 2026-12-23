@@ -46,7 +46,7 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boo
   { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
   // Employee -> Team Leader approval: shown only with at least one permitted screen (team members, TLs, admins).
   // Clicking it opens the Workflow home page (pages/workflow-home), which shows these screens as cards.
-  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'team-management', 'workflow-history'], home: 'workflow' },
+  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'class-assignment', 'team-management', 'workflow-history'], home: 'workflow' },
   // main header of its own (was under Project): opens the Report page directly
   { label: 'Report', icon: 'pi pi-chart-bar', routes: ['report'], direct: true },
 ];
