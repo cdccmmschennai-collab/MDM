@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from core.permissions import user_is_admin
 
-from .models import MaterialChangeRequest, Team, WorkflowEvent
+from .models import MaterialChangeRequest, Team, TLNotification, WorkflowEvent
 from .services import MATERIAL_STATUS, display_name, is_project_manager
 
 
@@ -98,6 +98,7 @@ class MaterialRowSerializer(serializers.Serializer):
     class_name = serializers.SerializerMethodField()
     uom = serializers.CharField(source='uom.uom_code')
     discipline = serializers.CharField(source='discipline.discipline')
+    company_code = serializers.CharField()
     status = serializers.CharField(source='workflow_status')
     status_label = serializers.SerializerMethodField()
     selection = serializers.SerializerMethodField()
@@ -139,6 +140,23 @@ class EventSerializer(serializers.ModelSerializer):
 
     def get_subject_name(self, obj):
         return display_name(obj.subject_user)
+
+
+class DailyProductionRowSerializer(RequestListSerializer):
+    """One material the user worked on that day (services.daily_production); class_name is added by the view."""
+    worked_at = serializers.DateTimeField()
+
+    class Meta(RequestListSerializer.Meta):
+        fields = ['id', 'material_code', 'material_name', 'template_id', 'worked_at', 'status', 'status_label']
+
+
+class TLNotificationSerializer(serializers.ModelSerializer):
+    """PM rejection as shown to the TL: Material Code and rejection notes only (id / is_read: to mark it read)."""
+    material_code = serializers.CharField(source='request.item_code_id')
+
+    class Meta:
+        model = TLNotification
+        fields = ['id', 'material_code', 'rejection_notes', 'is_read']
 
 
 class RequestDetailSerializer(RequestListSerializer):

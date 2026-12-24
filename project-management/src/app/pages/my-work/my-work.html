@@ -9,10 +9,18 @@
             <span *ngIf="loading" class="mw-skeleton"></span>
             <span *ngIf="!loading" class="mw-count">{{ summary ? (card.count(summary) | number) : '–' }}</span>
           </ng-container>
+          <ng-container *ngIf="card.analysis">
+            <span *ngIf="analysisLoading" class="mw-skeleton"></span>
+            <span *ngIf="!analysisLoading" class="mw-count">{{ analysis ? (analysis[card.analysis].count | number) : '–' }}</span>
+          </ng-container>
         </span>
         <span class="mw-card-title">{{ card.title }}</span>
         <span class="mw-card-subtitle">{{ card.subtitle }}</span>
         <span class="mw-hint" *ngIf="summary && card.hint && card.hint(summary)">{{ card.hint(summary) }}</span>
+        <ng-container *ngIf="card.analysis && analysis">
+          <span class="mw-progress" *ngIf="analysis[card.analysis] as f" [ngClass]="'mw-' + tone(f)">
+            {{ f.base ? percent(f) + '% ' + (card.progress || 'complete') : 'No records yet' }}</span>
+        </ng-container>
       </button>
     </div>
   </section>

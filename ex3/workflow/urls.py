@@ -2,8 +2,8 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from .views import (
-    ClassAssignmentView, HistoryView, MaterialsView, MyRequestsView, MyWorkSummaryView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
-    PMRequestsView, PMSummaryView, TeamViewSet, TLRequestsView, TLSummaryView, WorkflowMeView,
+    ClassAssignmentView, DailyProductionView, HistoryView, MaterialsView, MyRequestsView, MyWorkSummaryView, NotificationsView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
+    PMRequestsView, PMSummaryView, TeamViewSet, TLRequestsView, TLSummaryView, WorkAnalysisView, WorkflowMeView,
 )
 
 router = SimpleRouter()
@@ -13,6 +13,9 @@ urlpatterns = [
     path('me/', WorkflowMeView.as_view()),
     path('my-requests/', MyRequestsView.as_view()),
     path('my-work/summary/', MyWorkSummaryView.as_view()),
+    path('my-work/daily-production/', DailyProductionView.as_view()),
+    path('my-work/analysis/', WorkAnalysisView.as_view()),
+    path('my-work/analysis/<str:category>/', WorkAnalysisView.as_view()),
     path('materials/', MaterialsView.as_view()),
     path('requests/open/', OpenRequestView.as_view()),
     path('requests/save/', SaveRequestView.as_view()),
@@ -20,6 +23,7 @@ urlpatterns = [
     path('requests/<int:pk>/<str:verb>/', RequestActionView.as_view()),
     path('tl/summary/', TLSummaryView.as_view()),
     path('tl/requests/', TLRequestsView.as_view()),
+    path('notifications/', NotificationsView.as_view()),
     path('pm/summary/', PMSummaryView.as_view()),
     path('pm/requests/', PMRequestsView.as_view()),
     path('class-assignment/', ClassAssignmentView.as_view()),

@@ -100,3 +100,19 @@ label {
     .p-button-icon { font-size: 16px; }
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Compact container (layout only; this screen alone; no markup or logic changes). Slightly narrower, centred,
+// with less top/bottom spacing and card padding. Bootstrap spacing classes (py-2 etc.) are !important, hence
+// the !important on those overrides.
+// ---------------------------------------------------------------------------------------------------------------
+
+// Content area: Bootstrap .container was up to 1320px wide
+.container {
+  max-width: 1200px;
+  padding-top: 0.25rem !important;      // was py-2 (0.5rem)
+  padding-bottom: 0.25rem !important;
+}
+
+// Card padding: PrimeNG default 1.25rem
+:host ::ng-deep .p-card .p-card-body { padding: 0.85rem 1rem; }

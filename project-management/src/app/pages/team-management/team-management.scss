@@ -16,3 +16,21 @@
 .tm-add p-multiselect { flex: 1; min-width: 0; }
 .tm-foot { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
 label { display: block; margin-bottom: 0.25rem; font-weight: 500; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Compact container (layout only; this screen alone; no markup or logic changes). Slightly narrower, centred,
+// with less top/bottom spacing and card padding. Bootstrap spacing classes (py-2 etc.) are !important, hence
+// the !important on those overrides.
+// ---------------------------------------------------------------------------------------------------------------
+
+// Content area (not the header bar): was the full window width
+[page-content] > .container-fluid {
+  max-width: min(96%, 1600px);
+  margin-left: auto;
+  margin-right: auto;
+  padding-top: 0.25rem !important;      // was py-2 (0.5rem)
+  padding-bottom: 0.25rem !important;
+}
+
+// Card padding: PrimeNG default 1.25rem
+:host ::ng-deep .p-card .p-card-body { padding: 0.85rem 1rem; }

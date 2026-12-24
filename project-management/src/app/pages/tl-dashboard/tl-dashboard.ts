@@ -1,9 +1,12 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Observable } from 'rxjs';
+import { Observable, from, of } from 'rxjs';
+import { catchError, concatMap, map } from 'rxjs/operators';
+import { TextareaModule } from 'primeng/textarea';
 import { TableLazyLoadEvent } from 'primeng/table';
 import { SharedModule } from '../../shared/shared-module';
 import { RequestReview } from '../../shared/request-review/request-review';
+import { NotificationService } from '../../services/notification-service';
 import {
   ChangeRequestRow, Page, TlSummary, WorkflowService, editorLink, formatDateTime, statusSeverity,
 } from '../../services/workflow.service';
@@ -22,7 +25,7 @@ type RequestFilter = Parameters<WorkflowService['tlRequests']>[0];
  */
 @Component({
   selector: 'app-tl-dashboard',
-  imports: [SharedModule, RequestReview],
+  imports: [SharedModule, RequestReview, TextareaModule],
   templateUrl: './tl-dashboard.html',
   styleUrl: './tl-dashboard.scss',
 })
@@ -58,10 +61,23 @@ export class TlDashboard implements OnInit, OnDestroy {
   reviewId: number | null = null;
   reviewAction: 'approve' | 'reject' | null = null;
 
+  // TL Approvals: requests ticked in the list (only pending ones on the current page can be ticked)
+  private selectedIds = new Set<number>();
+  // bulk Approve / Reject dialog
+  bulkOpen = false;
+  bulkAction: 'approve' | 'reject' = 'approve';
+  bulkRows: ChangeRequestRow[] = [];
+  bulkRemarks = '';
+  bulkBusy = false;
+  bulkDone = 0;
+  bulkFinished = false;
+  bulkFailures: { row: ChangeRequestRow; message: string }[] = [];
+
   readonly severity = statusSeverity;
   readonly fmt = formatDateTime;
 
-  constructor(private workflow: WorkflowService, private router: Router, route: ActivatedRoute) {
+  constructor(private workflow: WorkflowService, private router: Router, route: ActivatedRoute,
+              private notify: NotificationService) {
     this.stage = route.snapshot.data?.['stage'] === 'pm' ? 'pm' : 'tl';
     this.pendingStatus = this.stage === 'pm' ? 'PENDING_PM' : 'SUBMITTED';
     this.tab = this.pendingStatus;
@@ -144,7 +160,11 @@ export class TlDashboard implements OnInit, OnDestroy {
       status: this.tab, team: this.teamFilter, search: this.search.trim(), from: this.dateFrom, to: this.dateTo,
       page: Math.floor(this.first / this.pageSize) + 1, page_size: this.pageSize,
     }).subscribe({
-      next: page => { this.rows = page.results; this.total = page.count; this.loading = false; },
+      next: page => {
+        this.rows = page.results; this.total = page.count; this.loading = false;
+        // keep only the ticks that are still visible and pending: nothing off-screen is ever decided
+        this.selectedIds = new Set(this.selectedRows.map(r => r.id));
+      },
       error: err => { this.loading = false; this.error = WorkflowService.message(err, 'Could not load requests.'); },
     });
   }
@@ -179,6 +199,98 @@ export class TlDashboard implements OnInit, OnDestroy {
   onDecided(): void {
     this.loadRows();
     this.loadSummary(false);
+  }
+
+  // ---------- TL Approvals: approve / reject the ticked requests together ----------
+
+  /** The checkbox column: TL Approvals only, on the tabs that can list pending requests. */
+  get selectable(): boolean {
+    return this.stage === 'tl' && (this.tab === this.pendingStatus || this.tab === 'ALL');
+  }
+
+  private get pendingRows(): ChangeRequestRow[] {
+    return this.rows.filter(r => r.status === this.pendingStatus);
+  }
+
+  get selectedRows(): ChangeRequestRow[] {
+    return this.pendingRows.filter(r => this.selectedIds.has(r.id));
+  }
+
+  get hasPending(): boolean {
+    return this.pendingRows.length > 0;
+  }
+
+  get allSelected(): boolean {
+    return this.hasPending && this.pendingRows.every(r => this.selectedIds.has(r.id));
+  }
+
+  isSelected(row: ChangeRequestRow): boolean {
+    return this.selectedIds.has(row.id);
+  }
+
+  toggleRow(row: ChangeRequestRow, checked: boolean): void {
+    if (checked) this.selectedIds.add(row.id); else this.selectedIds.delete(row.id);
+  }
+
+  toggleAll(checked: boolean): void {
+    this.selectedIds = new Set(checked ? this.pendingRows.map(r => r.id) : []);
+  }
+
+  clearSelection(): void {
+    this.selectedIds.clear();
+  }
+
+  openBulk(action: 'approve' | 'reject'): void {
+    this.bulkRows = this.selectedRows;
+    if (!this.bulkRows.length) return;
+    this.bulkAction = action;
+    this.bulkRemarks = '';
+    this.bulkDone = 0;
+    this.bulkFinished = false;
+    this.bulkFailures = [];
+    this.bulkOpen = true;
+  }
+
+  /**
+   * Decides the requests one after another through the same API as the single Approve / Reject, so its checks
+   * and history apply to each. One refused request does not stop the others: it is listed with its reason.
+   * A record changed since its request started is never overwritten here (no force): review it on its own.
+   */
+  runBulk(): void {
+    if (this.bulkBusy || this.bulkFinished) return;
+    const action = this.bulkAction;
+    const remarks = this.bulkRemarks.trim();
+    if (action === 'reject' && !remarks) {
+      this.notify.warn('Remarks required', 'Enter the reason for rejection so the employees can correct it.');
+      return;
+    }
+    this.bulkBusy = true;
+    from(this.bulkRows).pipe(
+      concatMap(row => (action === 'approve'
+        ? this.workflow.approve(row.id, remarks)
+        : this.workflow.reject(row.id, remarks)
+      ).pipe(
+        map(() => null),
+        catchError(err => of({ row, message: WorkflowService.message(err) })),
+      )),
+    ).subscribe({
+      next: failure => {
+        this.bulkDone++;
+        if (failure) this.bulkFailures.push(failure);
+      },
+      complete: () => {
+        this.bulkBusy = false;
+        this.bulkFinished = true;
+        const ok = this.bulkRows.length - this.bulkFailures.length;
+        if (ok) {
+          this.notify.success(action === 'approve' ? 'Approved' : 'Rejected', action === 'approve'
+            ? `${ok} request(s) sent to the Project Manager for final approval.`
+            : `${ok} request(s) returned to the employees.`);
+        }
+        if (!this.bulkFailures.length) this.bulkOpen = false;    // otherwise stay open and show the reasons
+        this.onDecided();
+      },
+    });
   }
 
   openInEditor(row: ChangeRequestRow): void {

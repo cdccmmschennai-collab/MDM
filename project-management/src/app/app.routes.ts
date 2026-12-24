@@ -66,6 +66,8 @@ import { EditDetails } from './pages/edit-details/edit-details';
 import { AccountSettings } from './pages/account-settings/account-settings';
 import { MyLoginHistory } from './pages/my-login-history/my-login-history';
 import { MyStatus } from './pages/my-status/my-status';
+import { DailyProductionPage } from './pages/daily-production/daily-production';
+import { WorkAnalysisPage } from './pages/work-analysis/work-analysis';
 import { AuditTrail } from './pages/audit-trail/audit-trail';
 
 export const routes: Routes = [
@@ -144,6 +146,12 @@ export const routes: Routes = [
       { path: 'my-drafts', component: MyDrafts, data: { keepAlive: false, viewIfAny: ['my-work'] } },
       { path: 'submitted-items', component: SubmittedItems, data: { keepAlive: false, viewIfAny: ['my-work'] } },
       { path: 'my-status', component: MyStatus, data: { keepAlive: false, viewIfAny: ['my-work'] } },
+      { path: 'daily-production', component: DailyProductionPage, data: { keepAlive: false, viewIfAny: ['my-work'] } },
+      // four separate containers of My Work, one page component; category = the API's (ex3/workflow/work_analysis.py)
+      { path: 'missing-attributes', component: WorkAnalysisPage, data: { keepAlive: false, viewIfAny: ['my-work'], category: 'missing-attributes' } },
+      { path: 'unchanged-submissions', component: WorkAnalysisPage, data: { keepAlive: false, viewIfAny: ['my-work'], category: 'unchanged-submissions' } },
+      { path: 'basic-text-enrichment', component: WorkAnalysisPage, data: { keepAlive: false, viewIfAny: ['my-work'], category: 'basic-text' } },
+      { path: 'mandatory-pending', component: WorkAnalysisPage, data: { keepAlive: false, viewIfAny: ['my-work'], category: 'mandatory-pending' } },
       // profile menu (top right): the user's own account, for every role
       { path: 'my-profile', component: MyProfile, data: { keepAlive: false, ownAccount: true } },
       { path: 'account-settings', component: AccountSettings, data: { keepAlive: false, ownAccount: true } },

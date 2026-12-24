@@ -55,6 +55,10 @@
           <span class="tl-tile-value">{{ data.summary.remaining_materials | number }}</span>
           <span class="tl-tile-label">Unassigned materials</span>
         </div>
+        <div class="tl-tile ca-tile-total">
+          <span class="tl-tile-value">{{ data.summary.completed_materials | number }}</span>
+          <span class="tl-tile-label">Completed materials</span>
+        </div>
       </div>
 
       <p-card *ngIf="view === 'classes'">
@@ -86,6 +90,9 @@
                 [disabled]="busy || !selected.length" (click)="fullyAssign()"></button>
               <button pButton type="button" label="Split" icon="pi pi-share-alt" severity="secondary" [outlined]="true"
                 [disabled]="busy || selected.length !== 1" (click)="openSplit()"></button>
+              <button pButton type="button" label="View Items" icon="pi pi-list" severity="secondary" [outlined]="true"
+                [disabled]="selected.length !== 1" (click)="openItems()"
+                title="Completed and incomplete material codes of the ticked class"></button>
             </div>
           </ng-container>
         </div>
@@ -104,6 +111,7 @@
               <th style="width: 3rem" *ngIf="canManage"><p-tableHeaderCheckbox /></th>
               <th pSortableColumn="class_name">Class <p-sortIcon field="class_name" /></th>
               <th pSortableColumn="total" class="ca-num">Materials <p-sortIcon field="total" /></th>
+              <th pSortableColumn="completed" class="ca-num">Completed <p-sortIcon field="completed" /></th>
               <th pSortableColumn="assigned" class="ca-num">Assigned <p-sortIcon field="assigned" /></th>
               <th pSortableColumn="remaining" class="ca-num">Unassigned <p-sortIcon field="remaining" /></th>
               <th>Status</th>
@@ -115,6 +123,11 @@
               <td *ngIf="canManage"><p-tableCheckbox [value]="c" /></td>
               <td>{{ c.class_name }}</td>
               <td class="ca-num">{{ c.total | number }}</td>
+              <td class="ca-num">
+                <!-- click: View Items of this class, completed codes (works for read-only viewers too) -->
+                <button type="button" class="ca-link" (click)="openItems(c, 'completed')"
+                  [title]="'View the completed codes of ' + c.class_name">{{ c.completed | number }}</button>
+              </td>
               <td class="ca-num">{{ c.assigned | number }}</td>
               <td class="ca-num">{{ c.remaining | number }}</td>
               <td><p-tag [value]="stateLabel(c)" [severity]="stateSeverity(c)"></p-tag></td>
@@ -129,7 +142,7 @@
             </tr>
           </ng-template>
           <ng-template pTemplate="emptymessage">
-            <tr><td [attr.colspan]="canManage ? 7 : 6" class="tl-empty">
+            <tr><td [attr.colspan]="canManage ? 8 : 7" class="tl-empty">
               {{ loading ? 'Loading…' : 'No classes found.' }}
             </td></tr>
           </ng-template>
@@ -187,6 +200,54 @@
       </p-card>
     </div>
 
+    <!-- ---------- View Items: completed / incomplete material codes of one class ---------- -->
+    <p-dialog styleClass="wf-scope" [(visible)]="itemsOpen" [modal]="true" [style]="{ width: 'min(1000px, 96vw)' }"
+      [draggable]="false" header="Class items">
+      <ng-container *ngIf="itemsClass">
+        <div class="ca-split-facts">
+          <span><b>Class</b> {{ itemsClass.class_name }}</span>
+          <span><b>Total</b> {{ itemsClass.total | number }}</span>
+          <span><b>Completed</b> {{ itemsClass.completed | number }}</span>
+          <span><b>Incomplete</b> {{ (itemsClass.total - itemsClass.completed) | number }}</span>
+        </div>
+        <div class="ca-split-row">
+          <label for="caItemsStatus" class="ca-split-label">Show</label>
+          <p-select inputId="caItemsStatus" [options]="itemStatusOptions" optionLabel="label" optionValue="value"
+            [(ngModel)]="itemsStatus" (onChange)="loadItems()" appendTo="body"></p-select>
+          <span class="ca-split-share" *ngIf="items"><b>{{ items.count | number }}</b> codes</span>
+        </div>
+        <p-message *ngIf="itemsError" severity="error" styleClass="mb-2">{{ itemsError }}</p-message>
+        <p-table [value]="items?.items ?? []" [loading]="itemsLoading" [paginator]="true" [rows]="10" showGridlines
+          size="small" currentPageReportTemplate="Showing {first} to {last} of {totalRecords} codes"
+          [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th>Material Code</th><th>Status</th><th>Completed By</th><th>Completed Date</th>
+              <th>Completed Time</th><th>Returned Note</th><th>Assigned to</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-it>
+            <tr>
+              <td>{{ it.material_code }}</td>
+              <td><p-tag [value]="it.completed ? 'Completed' : 'Incomplete'"
+                  [severity]="it.completed ? 'success' : 'warn'"></p-tag></td>
+              <td>{{ it.completed_by || '—' }}</td>
+              <td class="ca-nowrap">{{ it.completed_date || '—' }}</td>
+              <td class="ca-nowrap">{{ it.completed_time || '—' }}</td>
+              <td class="ca-note">{{ it.returned_note || '—' }}</td>
+              <td>{{ it.assigned_to || '—' }}</td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="7" class="tl-empty">{{ itemsLoading ? 'Loading…' : 'No codes found.' }}</td></tr>
+          </ng-template>
+        </p-table>
+      </ng-container>
+      <ng-template pTemplate="footer">
+        <button pButton type="button" label="Close" severity="secondary" [outlined]="true" (click)="itemsOpen = false"></button>
+      </ng-template>
+    </p-dialog>
+
     <!-- ---------- Split ---------- -->
     <p-dialog styleClass="wf-scope" [(visible)]="splitOpen" [modal]="true" [style]="{ width: 'min(620px, 96vw)' }"
       [draggable]="false" header="Split class">
@@ -198,28 +259,34 @@
           <span><b>Unassigned</b> {{ splitClass.remaining | number }}</span>
         </div>
 
-        <div class="ca-split-row" *ngFor="let r of splitRows; let i = index">
-          <p-select [options]="data?.members ?? []" optionLabel="name" optionValue="id" [(ngModel)]="r.user_id"
-            [filter]="true" placeholder="Select user" appendTo="body" styleClass="ca-split-user"
-            [attr.aria-label]="'User ' + (i + 1)"></p-select>
-          <input pInputText type="number" min="1" step="1" [(ngModel)]="r.count" placeholder="Materials"
-            class="ca-split-count" [attr.aria-label]="'Materials for user ' + (i + 1)" />
-          <button pButton type="button" icon="pi pi-trash" severity="danger" [text]="true" title="Remove row"
-            [disabled]="splitRows.length === 1" (click)="removeSplitRow(i)"></button>
+        <!-- 1. number of users; 2. that many User Name dropdowns (a user can be picked once); each user's share is the
+             equal split of the unassigned materials (remainder one by one to the first users) -->
+        <div class="ca-split-row">
+          <label for="caSplitUsers" class="ca-split-label">No. of users <span class="required">*</span></label>
+          <input pInputText id="caSplitUsers" type="number" min="1" step="1" [(ngModel)]="splitUserCount"
+            (ngModelChange)="onSplitUserCount()" placeholder="Enter user count" class="ca-split-count" />
         </div>
-        <button pButton type="button" label="Add user" icon="pi pi-plus" [text]="true" (click)="addSplitRow()"></button>
+
+        <div class="ca-split-row" *ngFor="let r of splitRows; let i = index">
+          <p-select [options]="splitOptions[i]" optionLabel="name" optionValue="id" [(ngModel)]="r.user_id"
+            (ngModelChange)="onSplitUser()" [filter]="true" [placeholder]="'Select user name ' + (i + 1)"
+            appendTo="body" styleClass="ca-split-user" [attr.aria-label]="'User name ' + (i + 1)"></p-select>
+          <span class="ca-split-share" [attr.aria-label]="'Materials for user ' + (i + 1)">
+            <b>{{ r.count | number }}</b> materials
+          </span>
+        </div>
 
         <div class="ca-split-total" [class.ca-over]="splitLeft < 0">
           Allocated <b>{{ splitAllocated | number }}</b> · Remaining after this split
           <b>{{ splitLeft | number }}</b>
         </div>
-        <p-message *ngIf="splitError || (splitLeft < 0 && splitProblem)" severity="error" styleClass="mt-2">
-          {{ splitError || splitProblem }}
+        <p-message *ngIf="splitError || splitWarning" severity="error" styleClass="mt-2">
+          {{ splitError || splitWarning }}
         </p-message>
       </ng-container>
       <ng-template pTemplate="footer">
         <button pButton type="button" label="Cancel" severity="secondary" [outlined]="true" (click)="splitOpen = false"></button>
-        <button pButton type="button" label="Assign" icon="pi pi-check" [disabled]="busy || !!splitProblem"
+        <button pButton type="button" label="Split" icon="pi pi-share-alt" [disabled]="busy || !!splitProblem"
           (click)="saveSplit()"></button>
       </ng-template>
     </p-dialog>

@@ -43,6 +43,7 @@
               <th>Class</th>
               <th>UOM</th>
               <th>Discipline</th>
+              <th>Company Code</th>
               <th>Status</th>
             </tr>
           </ng-template>
@@ -53,11 +54,12 @@
               <td>{{ row.class_name }}</td>
               <td>{{ row.uom }}</td>
               <td>{{ row.discipline }}</td>
+              <td>{{ row.company_code }}</td>
               <td><p-tag [value]="row.status_label" [severity]="severity(row.status)"></p-tag></td>
             </tr>
           </ng-template>
           <ng-template pTemplate="emptymessage">
-            <tr><td colspan="6" class="am-empty">{{ loading ? 'Loading…' : 'No materials match.' }}</td></tr>
+            <tr><td colspan="7" class="am-empty">{{ loading ? 'Loading…' : 'No materials match.' }}</td></tr>
           </ng-template>
         </p-table>
       </p-card>

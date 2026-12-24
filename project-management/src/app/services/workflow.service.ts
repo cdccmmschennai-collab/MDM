@@ -1,8 +1,9 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { catchError, shareReplay } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
+import { NO_LOADER } from '../interceptor/loader.interceptor';
 
 /**
  * Employee -> Team Leader -> Project Manager approval of material changes (backend: ex3/workflow, /api/workflow/).
@@ -36,6 +37,8 @@ export interface ChangeRequestRow {
   material_code: string;
   material_name: string;
   current_material_name: string;
+  /** TL Approvals list only: the material's class (noun + modifiers) */
+  class_name?: string;
   template_id: number;
   team_code: string | null;
   status: RequestStatus;
@@ -115,7 +118,11 @@ export interface AssignmentClass {
   template_id: number;
   class_name: string;
   total: number;
+  /** incomplete materials assigned to a user (a completed one counts only under `completed`) */
   assigned: number;
+  /** materials already completed (hidden on Material Enrichment Update; never handed out) */
+  completed: number;
+  /** materials neither completed nor assigned: what Fully Assigned / Split can still give out */
   remaining: number;
   /** NONE = nothing assigned, FULL = fully assigned to one user, SPLIT = split between users (maybe not all yet) */
   state: 'NONE' | 'FULL' | 'SPLIT';
@@ -128,12 +135,28 @@ export interface ClassAssignmentOverview {
   can_manage: boolean;
   summary: {
     total_materials: number; total_classes: number; fully_assigned_classes: number; split_classes: number;
-    assigned_materials: number; remaining_materials: number;
+    assigned_materials: number; completed_materials: number; remaining_materials: number;
   };
   classes: AssignmentClass[];
   users: { user_id: number; user_name: string; materials: number; classes: string[]; is_member: boolean }[];
   members: { id: number; name: string }[];
   teams: { id: number; code: string; name: string; discipline: string }[];
+}
+
+/** Class screen "View Items": the material codes of one class with completed yes / no and the assigned user. */
+export type ClassItemStatus = 'incomplete' | 'completed' | 'all';
+export interface ClassItems {
+  template_id: number;
+  class_name: string;
+  status: ClassItemStatus;
+  count: number;
+  items: {
+    material_code: string; completed: boolean; assigned_to: string | null;
+    /** completed materials only: who completed it and when (YYYY-MM-DD, HH:MM:SS) */
+    completed_by: string | null; completed_date: string | null; completed_time: string | null;
+    /** remarks of the latest return (TL / PM rejection) of its change requests */
+    returned_note: string | null;
+  }[];
 }
 
 export interface TeamRow {
@@ -156,6 +179,44 @@ export interface MyWorkSummary {
   materials: number;
 }
 
+/** The user's work on one day against the daily target. completed = material codes first submitted that day. */
+export interface DailyProduction {
+  date: string;
+  target: number;
+  worked: number;
+  completed: number;
+  percent: number;
+  results: {
+    id: number; material_code: string; material_name: string; class_name: string; worked_at: string;
+    status: RequestStatus; status_label: string;
+  }[];
+}
+
+/** The analysis containers of My Work (ex3/workflow/work_analysis.py). */
+export type AnalysisCategory = 'missing-attributes' | 'unchanged-submissions' | 'basic-text' | 'mandatory-pending';
+
+/** count = the container's records; progress = done of base. */
+export interface AnalysisFigures { count: number; base: number; done: number; }
+
+export interface WorkAnalysis extends AnalysisFigures {
+  date: string | null;                                   // null = all dates
+  by_status: { status: string; status_label: string; count: number }[];
+  by_date: (AnalysisFigures & { date: string })[];       // always all dates
+  total: number;                                         // records of the chosen date and status
+  results: {
+    material_code: string; material_name: string; class_name: string; date: string; status: string; status_label: string;
+    missing?: { attribute: string; mandatory: boolean; value: string }[]; attributes?: number; filled?: number;
+    basic_text?: string;
+  }[];
+}
+
+/** Same limits as Daily Production. Above 85%: green; 50% to 85%: orange; below 50%: red; nothing to measure: none. */
+export function progressTone(f: AnalysisFigures): 'green' | 'orange' | 'red' | 'none' {
+  if (!f.base) return 'none';
+  const percent = f.done * 100 / f.base;
+  return percent > 85 ? 'green' : percent >= 50 ? 'orange' : 'red';
+}
+
 /** Row of the user's own lists: also the role of the person who approved / returned it. */
 export interface MyRequestRow extends ChangeRequestRow { reviewer_role: string; }
 
@@ -168,10 +229,15 @@ export interface MaterialRow {
   class_name: string;
   uom: string;
   discipline: string;
+  company_code: string;
   status: MaterialStatus;
   status_label: string;
   selection: ChangeRequestRow['selection'];
 }
+
+/** A material of the TL's team rejected by the Project Manager. */
+export interface TlNotification { id: number; material_code: string; rejection_notes: string; is_read: boolean; }
+export interface TlNotifications { is_team_leader: boolean; unread: number; results: TlNotification[]; }
 
 export interface OpenRequest {
   request: ChangeRequestDetail | null;
@@ -242,6 +308,21 @@ export class WorkflowService {
     return this.http.get<MyWorkSummary>(`${this.base}my-work/summary/`);
   }
 
+  /** date: YYYY-MM-DD; none = today (the server's date). */
+  dailyProduction(date?: string): Observable<DailyProduction> {
+    return this.http.get<DailyProduction>(`${this.base}my-work/daily-production/`, { params: this.params({ date }) });
+  }
+
+  /** Counts of the analysis containers, for the My Work cards. */
+  workAnalysisSummary(): Observable<Record<AnalysisCategory, AnalysisFigures>> {
+    return this.http.get<Record<AnalysisCategory, AnalysisFigures>>(`${this.base}my-work/analysis/`);
+  }
+
+  workAnalysis(category: AnalysisCategory, filter: { date?: string; status?: string; page?: number; page_size?: number }):
+    Observable<WorkAnalysis> {
+    return this.http.get<WorkAnalysis>(`${this.base}my-work/analysis/${category}/`, { params: this.params(filter) });
+  }
+
   /** All materials with their current status; search = code or description words. */
   materials(filter: { search?: string; part_number?: string; status?: string | null; page?: number; page_size?: number }):
     Observable<Page<MaterialRow>> {
@@ -271,6 +352,17 @@ export class WorkflowService {
   tlRequests(filter: { status?: string; team?: number | null; search?: string; from?: string; to?: string;
                        page?: number; page_size?: number }): Observable<Page<ChangeRequestRow>> {
     return this.http.get<Page<ChangeRequestRow>>(`${this.base}tl/requests/`, { params: this.params(filter) });
+  }
+
+  /** The user's own notifications; loaded in the background, so without the page spinner. */
+  notifications(): Observable<TlNotifications> {
+    return this.http.get<TlNotifications>(`${this.base}notifications/`,
+      { context: new HttpContext().set(NO_LOADER, true) });
+  }
+
+  markNotificationsRead(ids: number[]): Observable<{ unread: number }> {
+    return this.http.post<{ unread: number }>(`${this.base}notifications/`, { ids },
+      { context: new HttpContext().set(NO_LOADER, true) });
   }
 
   // ---------- Project Manager (requests the TL approved; same shapes as the TL ones) ----------
@@ -307,6 +399,11 @@ export class WorkflowService {
       Observable<{ assigned: number }> {
     return this.http.post<{ assigned: number }>(`${this.base}class-assignment/split/`,
       { team, template_id: templateId, allocations });
+  }
+
+  classItems(team: number, templateId: number, status: ClassItemStatus): Observable<ClassItems> {
+    return this.http.get<ClassItems>(`${this.base}class-assignment/items/`,
+      { params: this.params({ team, template_id: templateId, status }) });
   }
 
   unassign(team: number, assignmentId: number): Observable<void> {

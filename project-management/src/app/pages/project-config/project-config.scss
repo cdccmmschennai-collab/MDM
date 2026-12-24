@@ -8,3 +8,34 @@
   display: flex;
   align-items: center;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Compact container (layout only; this screen alone). The form used to stretch across the whole
+// Bootstrap container (up to ~1320px wide) with large gaps between the fields. This narrows the card,
+// centres it (Bootstrap's .container already has margin auto), and tightens the vertical spacing.
+// ---------------------------------------------------------------------------------------------
+.container {
+  max-width: 720px;
+}
+
+// Card body padding (PrimeNG renders it inside p-card, so ::ng-deep is needed, kept under :host)
+:host ::ng-deep .p-card .p-card-body {
+  padding: 1rem 1.25rem;
+}
+
+// Gap between fields
+.p-field {
+  margin-bottom: 0.6rem;
+}
+
+// Label to input gap (global .p-field label uses 0.5rem)
+.p-field > label {
+  margin-bottom: 0.25rem;
+}
+
+// Helper text under each input ("Max 8 characters (0/8)" etc.): was mt-2 + Bootstrap's 1rem bottom margin.
+// The empty helper lines under the radio groups now take no space.
+.p-field > p.text-sm {
+  margin-top: 0.2rem !important;   // overrides Bootstrap's mt-2 (which is !important)
+  margin-bottom: 0;
+}

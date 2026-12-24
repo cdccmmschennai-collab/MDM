@@ -1,0 +1,16 @@
+<button *ngIf="visible" type="button" class="nb-bell" title="Notifications"
+  [attr.aria-label]="unread ? 'Notifications, ' + unread + ' unread' : 'Notifications'" (click)="panel.toggle($event)">
+  <i class="pi pi-bell" aria-hidden="true"></i>
+  <span class="nb-badge" *ngIf="unread">{{ unread > 99 ? '99+' : unread }}</span>
+</button>
+
+<p-popover #panel (onShow)="load(true)">
+  <div class="nb-panel">
+    <div class="nb-title">Rejected by Project Manager</div>
+    <div class="nb-empty" *ngIf="!rows.length">No notifications.</div>
+    <div class="nb-item" *ngFor="let n of rows" [class.nb-new]="!n.is_read">
+      <div><b>Material Code:</b> {{ n.material_code }}</div>
+      <div class="nb-notes"><b>Rejection Notes:</b> {{ n.rejection_notes }}</div>
+    </div>
+  </div>
+</p-popover>

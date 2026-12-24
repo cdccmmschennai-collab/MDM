@@ -2,7 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { SharedModule } from '../../shared/shared-module';
 import { KeepAliveRouteStrategy } from '../../services/keep-alive-route-strategy';
-import { MyWorkSummary, WorkflowService } from '../../services/workflow.service';
+import { AnalysisCategory, AnalysisFigures, MyWorkSummary, WorkflowService, progressTone } from '../../services/workflow.service';
 
 interface WorkCard {
   title: string;
@@ -12,6 +12,8 @@ interface WorkCard {
   fresh?: boolean;                                // open it anew instead of as the user left it
   count?: (s: MyWorkSummary) => number;           // no count: the card shows none
   hint?: (s: MyWorkSummary) => string;
+  analysis?: AnalysisCategory;                    // count and progress of this analysis container
+  progress?: string;                              // "80% <progress>"; default: complete
 }
 
 /**
@@ -27,13 +29,16 @@ interface WorkCard {
 export class MyWork implements OnInit {
   summary: MyWorkSummary | null = null;
   loading = true;
+  analysis: Record<AnalysisCategory, AnalysisFigures> | null = null;
+  analysisLoading = true;
+  readonly tone = progressTone;
 
   readonly sections: { title: string; cards: WorkCard[] }[] = [
     {
       title: 'My Work',
       cards: [
         {
-          title: 'New Material Request', icon: 'pi pi-plus-circle', route: 'item-master-2',
+          title: 'Enrichment Queue', icon: 'pi pi-plus-circle', route: 'item-master-2',
           subtitle: 'Classify a material, fill in its attributes and submit it',
         },
         {
@@ -65,6 +70,31 @@ export class MyWork implements OnInit {
           title: 'My Status', icon: 'pi pi-chart-bar', route: 'my-status',
           subtitle: 'Overall summary of your work',
         },
+        {
+          title: 'Daily Production', icon: 'pi pi-gauge', route: 'daily-production',
+          subtitle: 'Your work per day against the daily target',
+        },
+      ],
+    },
+    {
+      title: 'Production Analysis',
+      cards: [
+        {
+          title: 'Missing Attributes – All Attributes', icon: 'pi pi-list-check', route: 'missing-attributes',
+          subtitle: 'Material codes with attributes not filled in', analysis: 'missing-attributes',
+        },
+        {
+          title: 'Unchanged Material Submissions', icon: 'pi pi-equals', route: 'unchanged-submissions',
+          subtitle: 'Submitted exactly as received', analysis: 'unchanged-submissions', progress: 'unchanged',
+        },
+        {
+          title: 'Basic Text Enrichment', icon: 'pi pi-align-left', route: 'basic-text-enrichment',
+          subtitle: 'Material codes submitted with Basic Text', analysis: 'basic-text',
+        },
+        {
+          title: 'Mandatory Attributes Pending', icon: 'pi pi-exclamation-triangle', route: 'mandatory-pending',
+          subtitle: 'Partly filled in, mandatory ones missing', analysis: 'mandatory-pending',
+        },
       ],
     },
   ];
@@ -76,6 +106,14 @@ export class MyWork implements OnInit {
       next: s => { this.summary = s; this.loading = false; },
       error: () => this.loading = false,          // the cards still work; their counts show "–"
     });
+    this.workflow.workAnalysisSummary().subscribe({
+      next: a => { this.analysis = a; this.analysisLoading = false; },
+      error: () => this.analysisLoading = false,
+    });
+  }
+
+  percent(f: AnalysisFigures): number {
+    return f.base ? Math.floor(f.done * 100 / f.base) : 0;
   }
 
   open(card: WorkCard): void {

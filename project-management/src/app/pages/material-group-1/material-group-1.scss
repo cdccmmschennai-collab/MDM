@@ -190,16 +190,17 @@ $mg1-content-width: 960px; // the "Existing UOM" box: centred, narrower than the
   color: $mg1-muted;
 }
 
-// Material Group ID shown as a small code tag (like UOM Code on UOM Master 1)
+// Material Group ID shown as a small tag (like Manufacturer Code on Manufacturer Details 1)
 .mg1-code {
   display: inline-block;
   padding: 0.15rem 0.55rem;
   border-radius: 6px;
   background: #f3f4f6;
   border: 1px solid $mg1-border;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  // same font as the rest of the table, like the code on Manufacturer Details 1 (was a monospace font)
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   color: $mg1-text;
 }
 

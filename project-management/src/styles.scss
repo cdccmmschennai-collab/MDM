@@ -27,12 +27,23 @@ body {
   font-family: Inter, sans-serif;   /* Other text */
 }
 
+/* Digits of Inter, the font numbers have everywhere else. Put before a heading font it takes over only 0-9
+   (unicode-range): Georgia draws old-style digits of uneven height. The letters keep the heading font.
+   The file holds only these ten digits and is part of the app, so it needs no internet access. */
+@font-face {
+  font-family: 'InterDigits';
+  src: url('./fonts/inter-digits.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+
 /* Headings: page titles, h1-h6, dialog and card titles */
 h1, h2, h3, h4, h5, h6,
 .page-title,
 .p-dialog-title,
 .p-card-title {
-  font-family: Georgia, serif;
+  font-family: 'InterDigits', Georgia, serif;
 }
 
 table {

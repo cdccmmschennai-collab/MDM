@@ -25,7 +25,7 @@
   &:hover { color: #e06f00; text-decoration: underline; }
 }
 
-.ac-title { margin: 0; font-family: Georgia, serif; font-size: 24px; font-weight: 600; color: var(--ac-text); }
+.ac-title { margin: 0; font-family: 'InterDigits', Georgia, serif; font-size: 24px; font-weight: 600; color: var(--ac-text); }
 .ac-subtitle { margin: 4px 0 16px; font-size: 0.9rem; color: var(--ac-muted); }
 
 .ac-card {
@@ -45,7 +45,7 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-family: Georgia, serif;
+  font-family: 'InterDigits', Georgia, serif;
   font-size: 1.05rem;
   font-weight: 700;
   color: var(--ac-text);

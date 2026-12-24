@@ -1,0 +1,103 @@
+<div class="mp-page">
+  <a class="mp-home" routerLink="/my-work"><span aria-hidden="true">‹</span> Home</a>
+
+  <div class="dp-head">
+    <h2 class="mp-title">{{ text.title }}</h2>
+    <div class="dp-date">
+      <label for="wa-date">Date</label>
+      <input id="wa-date" pInputText type="date" [ngModel]="date" (ngModelChange)="onDate($event || '')" [max]="today" />
+      <button pButton type="button" label="All dates" severity="secondary" [outlined]="true" [disabled]="!date"
+        (click)="onDate('')"></button>
+    </div>
+  </div>
+
+  <div class="dp-error" *ngIf="error" role="alert"><i class="pi pi-times-circle"></i> {{ error }}</div>
+
+  <!-- ---------- analysis ---------- -->
+  <section class="dp-box dp-analysis" *ngIf="data as d" aria-labelledby="wa-analysis-title">
+    <div class="dp-gauge" [ngClass]="'dp-' + tone(d)" role="progressbar" aria-label="Progress"
+      aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="percent(d)"
+      [attr.aria-valuetext]="d.base ? percent(d) + '%' : 'No records'">
+      <svg viewBox="0 0 200 112" aria-hidden="true">
+        <path class="dp-track" d="M 18 100 A 82 82 0 0 1 182 100" pathLength="100" />
+        <path class="dp-arc" *ngIf="percent(d)" d="M 18 100 A 82 82 0 0 1 182 100" pathLength="100"
+          [attr.stroke-dasharray]="percent(d) + ' 100'" />
+      </svg>
+      <div class="dp-percent">{{ d.base ? percent(d) + '%' : '–' }}</div>
+      <div class="dp-of">{{ d.done | number }} of {{ d.base | number }} {{ text.done }}</div>
+    </div>
+
+    <div class="dp-figures">
+      <h3 id="wa-analysis-title">Analysis · {{ d.date ? (d.date | date: 'dd MMM yyyy') : 'All dates' }}</h3>
+      <div class="wa-counts">
+        <button type="button" class="wa-count" [class.wa-on]="!status" [attr.aria-pressed]="!status" (click)="show('')">
+          <span>{{ text.count }}</span><b>{{ d.count | number }}</b>
+        </button>
+        <button type="button" class="wa-count" *ngFor="let s of d.by_status" [class.wa-on]="status === s.status"
+          [attr.aria-pressed]="status === s.status" (click)="show(s.status)">
+          <span>{{ statusLabel[s.status] || s.status_label }}</span><b>{{ s.count | number }}</b>
+        </button>
+      </div>
+      <p>{{ text.rule }} Click a count to see its records.</p>
+    </div>
+  </section>
+
+  <!-- ---------- per date ---------- -->
+  <section class="dp-box" *ngIf="data?.by_date?.length" aria-labelledby="wa-dates-title">
+    <h3 id="wa-dates-title">Date-wise Analysis</h3>
+    <div class="wa-days">
+      <button type="button" class="wa-day" *ngFor="let day of data!.by_date" [class.wa-on]="date === day.date"
+        [attr.aria-pressed]="date === day.date" (click)="onDate(day.date)">
+        <span>{{ day.date | date: 'dd MMM yyyy' }}</span>
+        <span class="wa-bar" [ngClass]="'dp-' + tone(day)" aria-hidden="true"><i [style.width.%]="percent(day)"></i></span>
+        <span class="wa-share">{{ percent(day) }}% · {{ day.done | number }} of {{ day.base | number }} {{ text.done }}</span>
+        <b>{{ day.count | number }} {{ day.count === 1 ? 'code' : 'codes' }}</b>
+      </button>
+    </div>
+  </section>
+
+  <!-- ---------- records ---------- -->
+  <section class="dp-box" *ngIf="data as d" aria-labelledby="wa-details-title">
+    <h3 id="wa-details-title">Details · {{ d.total | number }} material {{ d.total === 1 ? 'code' : 'codes' }}
+      <ng-container *ngIf="status">· {{ statusLabel[status] }}</ng-container></h3>
+    <div class="mp-table">
+      <p-table [value]="d.results" [lazy]="true" [lazyLoadOnInit]="false" (onPage)="onPage($event)" [totalRecords]="d.total"
+        [paginator]="true" [alwaysShowPaginator]="false" [rows]="pageSize" [first]="first" [loading]="loading"
+        dataKey="material_code" [tableStyle]="{ 'min-width': '900px' }"
+        currentPageReportTemplate="Showing {first} to {last} of {totalRecords}" [showCurrentPageReport]="true">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Material Code</th>
+            <th>Material Description</th>
+            <th>Class</th>
+            <th *ngIf="text.detail" class="wa-detail">{{ text.detail }}</th>
+            <th class="mp-nowrap">{{ text.date }}</th>
+            <th>Status</th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td>{{ row.material_code }}</td>
+            <td>{{ row.material_name }}</td>
+            <td>{{ row.class_name }}</td>
+            <td *ngIf="text.detail" class="wa-detail">
+              <ng-container *ngIf="row.missing">
+                <span class="wa-filled">{{ row.filled }} of {{ row.attributes }} attributes filled in</span>
+                <span class="wa-attr" *ngFor="let a of row.missing" [class.wa-mandatory]="a.mandatory"
+                  [title]="(a.mandatory ? 'Mandatory' : 'Optional') + (a.value ? ', placeholder ' + a.value : ', empty')"
+                  >{{ a.attribute }}<ng-container *ngIf="a.mandatory"> *</ng-container></span>
+              </ng-container>
+              <div class="wa-text" *ngIf="row.basic_text" [title]="row.basic_text">{{ row.basic_text }}</div>
+            </td>
+            <td class="mp-nowrap">{{ row.date | date: 'dd MMM yyyy' }}</td>
+            <td><p-tag [value]="statusLabel[row.status] || row.status_label" [severity]="severity(row.status)"></p-tag></td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr><td [attr.colspan]="text.detail ? 6 : 5" class="mp-empty">{{ text.empty }}</td></tr>
+        </ng-template>
+      </p-table>
+    </div>
+    <p class="wa-legend" *ngIf="category === 'missing-attributes' && d.results.length">* mandatory attribute</p>
+  </section>
+</div>

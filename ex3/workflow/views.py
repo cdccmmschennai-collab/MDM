@@ -4,6 +4,9 @@ API of the material change workflow, under /api/workflow/.
 Employee   GET  me/                                  workflow mode of the logged-in user (+ team, TL)
            GET  my-requests/?status=                 own requests (drafts are visible to their author only)
            GET  my-work/summary/                     own requests by status (My Work cards, My Status)
+           GET  my-work/daily-production/?date=      materials worked on that day, completed count against the target
+           GET  my-work/analysis/                    counts of the four analysis containers (work_analysis.py)
+           GET  my-work/analysis/<category>/?date=&status=&page=&page_size=   one container: figures and records
            GET  materials/?search=&part_number=&status=   all materials + status (All Materials, duplicate check)
            GET  requests/open/?item_code=&template_id=   own open request for a material (+ who else has one)
            POST requests/save/   {enriched_data, enriched_mf_data, isenrichedCompleted, submit}
@@ -13,6 +16,8 @@ TL         GET  tl/summary/                          counts for the dashboard ti
            POST requests/<id>/approve/ {remarks, force} | reject/ {remarks}   (approve = send on to the PM)
 PM         GET  pm/summary/, pm/requests/?...         as the TL ones, for requests the TL approved (all teams)
            POST requests/<id>/approve/ | reject/      approve = write the material record
+TL         GET  notifications/                       own notifications: materials the PM rejected (code + notes)
+           POST notifications/ {ids}                 mark them read
 All        GET  requests/<id>/                       detail + diff + history (only requests the user may see)
 Admin      teams/ (list, create, update), teams/<id>/leader/, teams/<id>/members/, teams/users/
 Admin, TL, PM  GET  history/?team=&action=&item_code=&user=&from=&to=   (+ history/export/)
@@ -36,11 +41,12 @@ from core.models import User
 from core.permissions import IsAdminRole, PagePermission, user_is_admin
 from library.models import ItemSource
 
-from . import assignments, services
+from . import assignments, services, work_analysis
 from .diff import build_diff
-from .models import MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
+from .models import MaterialChangeRequest as MCR, Team, TeamMembership, TLNotification, WorkflowEvent
 from .permissions import CanEditMaterials, IsProjectManagerOrAdmin, IsReviewer, IsTeamLeaderOrAdmin
-from .serializers import (EventSerializer, MaterialRowSerializer, MyRequestSerializer, RequestDetailSerializer, RequestListSerializer, TeamSerializer)
+from .serializers import (DailyProductionRowSerializer, EventSerializer, MaterialRowSerializer, MyRequestSerializer, RequestDetailSerializer, RequestListSerializer, TeamSerializer,
+                          TLNotificationSerializer)
 
 DECIDED_WINDOW_DAYS = 30      # Approved / Rejected tabs: last 30 days unless a date range is given
 MAX_PAGE_SIZE = 200
@@ -137,6 +143,57 @@ class MyWorkSummaryView(APIView):
         # materials: those the user may see (team members and TLs: their team's classes, as All Materials lists)
         materials = services.restrict_materials(ItemSource.objects.all(), request.user)
         return Response({**counts, 'total': sum(counts.values()), 'materials': materials.count()})
+
+
+class DailyProductionView(APIView):
+    """Daily Production: the user's own work on one day (default today) against the daily target."""
+    permission_classes = [PagePermission]
+    page_route = 'my-work'
+
+    def get(self, request):
+        raw = request.query_params.get('date')
+        try:
+            day = parse_date(raw) if raw else timezone.now().date()
+        except ValueError:          # well formed but not a date (2026-02-31)
+            day = None
+        if day is None:
+            return Response({'error': 'date must be YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
+        requests, completed = services.daily_production(request.user, day)
+        rows = DailyProductionRowSerializer(requests, many=True).data
+        names = assignments.class_names({r['template_id'] for r in rows})
+        for r in rows:
+            r['class_name'] = names.get(r['template_id'], '')
+        target = services.DAILY_PRODUCTION_TARGET
+        return Response({'date': day, 'target': target, 'worked': len(rows), 'completed': completed,
+                         'percent': round(completed * 100 / target), 'results': rows})
+
+
+class WorkAnalysisView(APIView):
+    """The analysis containers of My Work (work_analysis.py): the user's own work. Without a category: the counts of all
+    of them. date: one day, default all dates."""
+    permission_classes = [PagePermission]
+    page_route = 'my-work'
+
+    def get(self, request, category=None):
+        if category is None:
+            return Response(work_analysis.summary(request.user))
+        if category not in work_analysis.CATEGORIES:
+            return Response({'error': 'Unknown container.'}, status=status.HTTP_404_NOT_FOUND)
+        params = request.query_params
+        day = None
+        if params.get('date'):
+            try:
+                day = parse_date(params['date'])
+            except ValueError:      # well formed but not a date (2026-02-31)
+                pass
+            if day is None:
+                return Response({'error': 'date must be YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            page = max(1, int(params.get('page', 1)))
+            size = min(MAX_PAGE_SIZE, max(1, int(params.get('page_size', 25))))
+        except ValueError:
+            page, size = 1, 25
+        return Response(work_analysis.analysis(request.user, category, day, params.get('status', ''), page, size))
 
 
 class MaterialsView(APIView):
@@ -275,7 +332,35 @@ class TLRequestsView(APIView):
         elif not ranged and st == MCR.WITHDRAWN:
             qs = qs.filter(updated_at__gte=since)
         order = 'submitted_at' if st == MCR.SUBMITTED else '-submitted_at'     # pending: oldest first
-        return paginate(request, qs.order_by(order, 'id'), RequestListSerializer)
+        response = paginate(request, qs.order_by(order, 'id'), RequestListSerializer)
+        # Class column: one query for the whole page
+        rows = response.data['results']
+        names = assignments.class_names({r['template_id'] for r in rows})
+        for r in rows:
+            r['class_name'] = names.get(r['template_id'], '')
+        return response
+
+
+class NotificationsView(APIView):
+    """The logged-in user's own notifications (PM rejections of their team's materials), latest first."""
+    permission_classes = [IsAuthenticated]
+    MAX_ROWS = 50
+
+    def get(self, request):
+        own = TLNotification.objects.filter(recipient=request.user)
+        return Response({
+            'is_team_leader': services.is_team_leader(request.user),
+            'unread': own.filter(is_read=False).count(),
+            'results': TLNotificationSerializer(own.select_related('request')[:self.MAX_ROWS], many=True).data,
+        })
+
+    def post(self, request):
+        ids = request.data.get('ids')
+        if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+            return Response({'error': 'ids must be a list of notification ids.'}, status=status.HTTP_400_BAD_REQUEST)
+        own = TLNotification.objects.filter(recipient=request.user)
+        own.filter(id__in=ids).update(is_read=True)
+        return Response({'unread': own.filter(is_read=False).count()})
 
 
 # ---------------------------------------------------------------- PM dashboard (requests the TL approved)
@@ -325,6 +410,7 @@ class PMRequestsView(APIView):
 
 class ClassAssignmentView(APIView):
     """GET  class-assignment/?team=          classes of the team's discipline with counts, allocations, summary
+    GET  class-assignment/items/?team=&template_id=&status=incomplete|completed|all   material codes of a class
     POST class-assignment/full/  {team, template_ids, user_id}           Fully Assigned
     POST class-assignment/split/ {team, template_id, allocations: [{user_id, count}]}
     DELETE class-assignment/<id>/?team=     remove one assignment
@@ -336,9 +422,14 @@ class ClassAssignmentView(APIView):
         value = request.query_params.get('team') or (request.data.get('team') if hasattr(request, 'data') else None)
         return int(value) if str(value or '').isdigit() else None
 
-    def get(self, request, **kwargs):
+    def get(self, request, action_name=None, **kwargs):
         try:
             team = assignments.team_for(request.user, self._team_id(request))
+            if action_name == 'items':          # GET class-assignment/items/?team=&template_id=&status=
+                return Response(assignments.class_items(team, request.query_params.get('template_id'),
+                                                         request.query_params.get('status') or 'incomplete'))
+            if action_name is not None:
+                return Response({'error': 'Unknown action'}, status=status.HTTP_404_NOT_FOUND)
         except services.WorkflowError as exc:
             return error(exc)
         data = assignments.overview(request.user, team)

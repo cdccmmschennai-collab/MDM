@@ -54,3 +54,34 @@
   .ca-split-row { flex-wrap: wrap; }
   .ca-split-count { width: 100%; }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Compact container (layout only; this screen alone; no markup or logic changes). Slightly narrower, centred,
+// with less top/bottom spacing and card padding. Bootstrap spacing classes (py-2 etc.) are !important, hence
+// the !important on those overrides.
+// ---------------------------------------------------------------------------------------------------------------
+
+// Content area (not the header bar): was the full window width
+[page-content] > .container-fluid {
+  max-width: min(96%, 1600px);
+  margin-left: auto;
+  margin-right: auto;
+  padding-top: 0.25rem !important;      // was py-2 (0.5rem)
+  padding-bottom: 0.25rem !important;
+}
+
+// Split dialog: user-count label and each user's share (equal split) beside the User Name dropdown
+.ca-split-label { flex: 1 1 auto; font-weight: 600; color: #52525b; }
+.ca-split-share { width: 8.5rem; color: #52525b; white-space: nowrap; }
+@media (max-width: 575.98px) { .ca-split-share { width: 100%; } }
+
+// Completed count in the class table: opens View Items (completed codes) for that class
+.ca-link {
+  padding: 0; border: 0; background: none; color: #e06f00; font: inherit; text-decoration: underline; cursor: pointer;
+  &:hover { color: #f57c00; }
+  &:focus-visible { outline: 2px solid #f57c00; outline-offset: 2px; }
+}
+
+// Class items popup: dates / times on one line, long returned notes wrap
+.ca-nowrap { white-space: nowrap; }
+.ca-note { max-width: 260px; white-space: pre-wrap; word-break: break-word; }

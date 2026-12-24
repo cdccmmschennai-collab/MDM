@@ -1,17 +1,20 @@
 """Employee -> Team Leader approval of material changes (workflow app). Needs PostgreSQL."""
+from datetime import timedelta
 from unittest import mock
 
+from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from core.models import Page, Role, RolePermission, User
 from library.models import (
-    AttributeMaster, ClassificationMaster, DisciplineMaster, ItemMaster, ItemMasterAttribute, ItemSource,
+    AttributeMaster, ClassificationMaster, ClassificationMasterAttribute, ClassificationValueAttribute, DataSourceMaster,
+    DisciplineMaster, ItemMaster, ItemMasterAttribute, ItemSource,
     ManufacturerDetails, ManufacturerReferenceDetails, MaterialGroup, NounMaster, UomMaster, ValueMaster,
 )
-from library.models import ModifierMaster
+from library.models import ClassificationValue, ModifierMaster
 from workflow import services
-from workflow.models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, WorkflowEvent
+from workflow.models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, TLNotification, WorkflowEvent
 
 API = '/api/workflow/'
 
@@ -155,6 +158,7 @@ class EmployeeTests(WorkflowTestCase):
         row = self.dashboard(self.mech_tl).json()['results'][0]
         self.assertEqual((row['employee_name'], row['material_code'], row['material_name'], row['status']),
                          ('Emp1', '1001', 'GASKET NEW', 'SUBMITTED'))
+        self.assertEqual(row['class_name'], 'GASKET')
         self.assertIsNotNone(row['submitted_at'])
 
     def test_submitted_request_cannot_be_edited(self):
@@ -350,7 +354,8 @@ class MyWorkTests(WorkflowTestCase):
 
     def test_needs_the_page_right(self):
         other = User.objects.create_user('norole', password='x')
-        for url in ('my-work/summary/', 'materials/'):
+        for url in ('my-work/summary/', 'my-work/daily-production/', 'my-work/analysis/',
+                    'my-work/analysis/basic-text/', 'materials/'):
             self.assertEqual(self.api(other).get(API + url).status_code, 403, url)
             self.assertEqual(self.api(self.emp1).get(API + url).status_code, 200, url)
 
@@ -399,6 +404,44 @@ class MyWorkTests(WorkflowTestCase):
                          ['DRAFT', 'SUBMITTED', 'REJECTED', 'DRAFT', 'SUBMITTED', 'PENDING_PM', 'APPROVED'])
         self.assertTrue(all(e['actor_name'] and e['at'] for e in events))
 
+    def production(self, user, date=None):
+        r = self.api(user).get(f'{API}my-work/daily-production/', {'date': date} if date else {})
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_daily_production(self):
+        self.submit(self.emp1, code='1001')
+        self.save(self.emp1, code='1002')                        # a draft: worked on, not completed
+        d = self.production(self.emp1)
+        self.assertEqual((d['target'], d['worked'], d['completed'], d['percent']), (50, 2, 1, 2))
+        self.assertEqual([(r['material_code'], r['material_name'], r['class_name'], r['status']) for r in d['results']],
+                         [('1002', 'GASKET NEW', 'GASKET', 'DRAFT'), ('1001', 'GASKET NEW', 'GASKET', 'SUBMITTED')])
+        self.assertTrue(all(r['worked_at'].startswith(d['date']) for r in d['results']))
+        for user in (self.emp2, self.mech_tl):                   # own work only
+            self.assertEqual((self.production(user)['worked'], self.production(user)['completed']), (0, 0))
+
+    def test_daily_production_by_date_counts_a_material_once(self):
+        rid = self.submit(self.emp1)
+        today = self.production(self.emp1)['date']
+        for e in WorkflowEvent.objects.filter(request_id=rid):   # all of that was yesterday
+            WorkflowEvent.objects.filter(pk=e.pk).update(at=e.at - timedelta(days=1))
+        yesterday = str(MCR.objects.get(pk=rid).submitted_at.date() - timedelta(days=1))
+        self.assertEqual(self.production(self.emp1)['results'], [])
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/reject/', {'remarks': 'x'}, format='json')
+        self.assertEqual(self.production(self.emp1)['worked'], 0)            # the TL's work, not the user's
+        self.submit(self.emp1)                                               # corrected and sent again today
+        d = self.production(self.emp1, today)
+        self.assertEqual((d['worked'], d['completed']), (1, 0))
+        d = self.production(self.emp1, yesterday)
+        self.assertEqual((d['date'], d['worked'], d['completed']), (yesterday, 1, 1))
+        for bad in ('nonsense', '2026-02-31'):
+            self.assertEqual(self.api(self.emp1).get(f'{API}my-work/daily-production/', {'date': bad}).status_code, 400)
+
+    def test_daily_production_leaves_out_withdrawn_requests(self):
+        self.save(self.emp1)
+        self.api(self.emp1).post(f'{API}requests/{MCR.objects.get().id}/withdraw/', format='json')
+        self.assertEqual(self.production(self.emp1)['worked'], 0)
+
     def test_other_users_work_is_never_included(self):
         self.submit(self.emp1, code='1001')
         self.save(self.emp1, code='1002')
@@ -436,6 +479,7 @@ class MyWorkTests(WorkflowTestCase):
         self.assertEqual(self.materials(self.emp1, part_number='X-1'), {})
         row = self.materials(self.emp1)['1002']
         self.assertEqual((row['class_name'], row['selection']['noun']), ('GASKET', self.noun.id))
+        self.assertEqual(row['company_code'], 'C1')
         mfr = ManufacturerDetails.objects.first() or ManufacturerDetails.objects.create()
         ManufacturerReferenceDetails.objects.create(material_number_id='1002', manufacturer=mfr,
                                                     manufacturer_part_number='AX-100')
@@ -520,6 +564,58 @@ class ClassRoutingAndPMTests(WorkflowTestCase):
         self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', format='json')
         events = self.api(self.pm).get(f'{API}history/').json()
         self.assertEqual({e['action'] for e in events['results']}, {'SUBMITTED', 'TL_APPROVED'})
+
+
+class PMRejectionNotificationTests(WorkflowTestCase):
+    """The PM rejects: the team's TL is told the Material Code and the rejection notes. Nothing else changes."""
+
+    def notifications(self, user):
+        return self.api(user).get(f'{API}notifications/').json()
+
+    def pm_rejects(self, author=None, notes='check rating', **kw):
+        rid = self.submit(author or self.emp1, **kw)
+        self.api(self.admin).post(f'{API}requests/{rid}/approve/', format='json')
+        r = self.api(self.pm).post(f'{API}requests/{rid}/reject/', {'remarks': notes}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        return rid
+
+    def test_only_the_teams_tl_gets_code_and_notes(self):
+        self.pm_rejects()                       # approved by an admin for the TL: still the MECH TL's notification
+        data = self.notifications(self.mech_tl)
+        self.assertEqual((data['unread'], data['is_team_leader']), (1, True))
+        row, = data['results']
+        self.assertEqual(set(row), {'id', 'material_code', 'rejection_notes', 'is_read'})
+        self.assertEqual((row['material_code'], row['rejection_notes'], row['is_read']), ('1001', 'check rating', False))
+        for user in (self.elec_tl, self.inst_tl, self.emp1, self.pm, self.admin):
+            self.assertEqual(self.notifications(user)['results'], [])
+        # the request is back with its author, as before
+        self.assertEqual(self.api(self.emp1).get(f'{API}my-requests/', {'status': 'REJECTED'}).json()['count'], 1)
+
+    def test_no_notification_for_other_decisions(self):
+        rid = self.submit(self.emp1)
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/reject/', {'remarks': 'no'}, format='json')    # TL rejects
+        rid = self.submit(self.emp3, code='1002')
+        self.api(self.elec_tl).post(f'{API}requests/{rid}/approve/', format='json')
+        self.assertEqual(self.api(self.pm).post(f'{API}requests/{rid}/reject/', {}, format='json').status_code, 400)
+        self.assertEqual(self.api(self.pm).post(f'{API}requests/{rid}/approve/', format='json').status_code, 200)
+        self.assertFalse(TLNotification.objects.exists())
+
+    def test_notes_are_kept_and_only_own_ones_can_be_marked_read(self):
+        self.pm_rejects(notes='first')
+        self.pm_rejects(notes='second')
+        rows = self.notifications(self.mech_tl)['results']
+        self.assertEqual([r['rejection_notes'] for r in rows], ['second', 'first'])
+        url, body = f'{API}notifications/', {'ids': [rows[0]['id']]}
+        self.api(self.elec_tl).post(url, body, format='json')
+        self.assertEqual(self.notifications(self.mech_tl)['unread'], 2)
+        self.assertEqual(self.api(self.mech_tl).post(url, body, format='json').json(), {'unread': 1})
+        self.assertEqual(self.api(self.mech_tl).post(url, {'ids': 'x'}, format='json').status_code, 400)
+
+    def test_a_failed_notification_never_stops_the_rejection(self):
+        with mock.patch.object(TLNotification.objects, 'create', side_effect=DatabaseError('down')), \
+                self.assertLogs('workflow.services', 'ERROR'):
+            rid = self.pm_rejects()
+        self.assertEqual(MCR.objects.get(pk=rid).status, MCR.REJECTED)
 
 
 class UserTeamSyncTests(WorkflowTestCase):
@@ -701,6 +797,192 @@ class DisciplineFixture(WorkflowTestCase):
 
 
 
+class WorkAnalysisTests(DisciplineFixture):
+    """The four analysis containers of My Work: each has its own rule, own work only."""
+
+    def setUp(self):
+        super().setUp()
+        RolePermission.objects.update_or_create(role=self.role, page=Page.objects.get(route='my-work'),
+                                                defaults={'can_view': True})
+        # GASKET (1001): TYPE and SIZE mandatory, COLOUR optional, ADDITIONAL INFORMATION-1 never counted
+        mk = lambda name: AttributeMaster.objects.create(attribute_value=name)
+        self.size, self.colour, self.extra = mk('SIZE'), mk('COLOUR'), mk('ADDITIONAL INFORMATION-1')
+        for seq, (attr, mandatory) in enumerate(((self.attr, True), (self.size, True), (self.colour, False),
+                                                 (self.extra, True)), 1):
+            ClassificationMasterAttribute.objects.create(template=self.template, attribute=attr, sequence_number=seq,
+                                                         mandatory=mandatory)
+        self.dash = ValueMaster.objects.create(item_value_description='---', item_value_abbreviation='---')
+        ItemSource.objects.filter(material_code='1002').update(basic_text='client  text')
+
+    def work(self, code, values, submit=False, user=None, basic_text='', **kw):
+        body = self.payload(code=code, **kw)
+        body['enriched_data']['attributes'] = [{'attribute': a.id, 'value_id': v and v.id, 'sequence_number': i}
+                                               for i, (a, v) in enumerate(values.items(), 1)]
+        body['enriched_data']['basic_text'] = basic_text
+        r = self.api(user or self.emp1).post(f'{API}requests/save/', {**body, 'submit': submit}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()['id']
+
+    def get(self, category, user=None, **params):
+        r = self.api(user or self.emp1).get(f'{API}my-work/analysis/{category}/', params)
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def figures(self, category, **kw):
+        d = self.get(category, **kw)
+        return d['count'], d['done'], d['base']
+
+    def test_missing_and_mandatory(self):
+        full = {self.attr: self.v_new, self.size: self.v_new, self.colour: self.v_new}
+        self.work('1001', {**full, self.colour: None})                       # only an optional one is missing
+        self.work('1002', {self.attr: self.v_new, self.size: self.dash})     # placeholder; COLOUR has no row
+        d = self.get('missing-attributes')
+        self.assertEqual({r['material_code']: [(m['attribute'], m['mandatory'], m['value']) for m in r['missing']]
+                          for r in d['results']},
+                         {'1001': [('COLOUR', False, '')], '1002': [('SIZE', True, '---'), ('COLOUR', False, '')]})
+        row = next(r for r in d['results'] if r['material_code'] == '1002')
+        self.assertEqual((row['material_name'], row['class_name'], row['status'], row['filled'], row['attributes']),
+                         ('GASKET NEW', 'GASKET', 'DRAFT', 1, 3))
+        d = self.get('mandatory-pending')
+        self.assertEqual([(r['material_code'], [m['attribute'] for m in r['missing']]) for r in d['results']],
+                         [('1002', ['SIZE'])])
+        self.assertEqual((d['count'], d['done'], d['base']), (1, 1, 2))
+        self.work('1002', {self.attr: self.dash})                            # nothing filled in: not "partly"
+        self.assertEqual(self.figures('mandatory-pending'), (0, 1, 1))
+        self.work('1001', full)
+        self.assertEqual(self.figures('missing-attributes'), (1, 1, 2))
+
+    def client_copy(self, code='1002'):
+        """What the editor sends for a material saved as received: the client's data, "Existing Data" as source."""
+        src = ItemSource.objects.get(material_code=code)
+        body = self.payload(code=code, short_desc=src.short_desc, po_text=src.po_text or '')
+        e = body['enriched_data']
+        e['basic_text'] = src.basic_text or ''
+        e['attributes'] = [{'attribute': self.attr.id, 'value_id': self.v_old.id, 'datasource': self.existing.id},
+                           {'attribute': self.size.id, 'value_id': None, 'datasource': None}]
+        body['enriched_mf_data'] = [{'uuid': 1, 'manufacturer': self.mfr.id, 'manufacturer_part_number': 'AX-1',
+                                     'hers_number': None, 'tag_number': 'T1'}]
+        return body
+
+    def send(self, body, submit=True):
+        r = self.api(self.emp1).post(f'{API}requests/save/', {**body, 'submit': submit}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()['id']
+
+    def client_data(self):
+        """1002 as received: TYPE = OLD and one manufacturer reference."""
+        self.existing, _ = DataSourceMaster.objects.get_or_create(dataSource_value='Existing Data')
+        self.mfr = ManufacturerDetails.objects.create()
+        ManufacturerReferenceDetails.objects.create(material_number_id='1002', manufacturer=self.mfr,
+                                                    manufacturer_part_number='AX-1', tag_number='T1')
+        cv = ClassificationValue.objects.create(item_code_id='1002', template_id=1001, noun=self.noun)
+        ClassificationValueAttribute.objects.create(template=cv, attribute=self.attr, value=self.v_old, sequence_number=1)
+
+    def test_unchanged_submission(self):
+        self.client_data()
+        rid = self.send(self.client_copy(), submit=False)
+        self.assertEqual(self.figures('unchanged-submissions'), (0, 0, 0))       # a draft is not submitted
+        self.send(self.client_copy())
+        d = self.get('unchanged-submissions')
+        self.assertEqual((d['count'], d['done'], d['base']), (1, 1, 1))
+        row, = d['results']
+        self.assertEqual((row['material_code'], row['material_name'], row['class_name'], row['status']),
+                         ('1002', 'SRC 1002', 'GASKET', 'SUBMITTED'))
+        self.work('1001', {}, submit=True)                                       # description and texts changed
+        self.assertEqual(self.figures('unchanged-submissions'), (1, 1, 2))
+        # returned and being corrected: what was submitted still counts; sent again with a change: no longer
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/reject/', {'remarks': 'x'}, format='json')
+        body = self.client_copy()
+        body['enriched_data']['short_desc'] = 'CORRECTED'
+        self.send(body, submit=False)
+        d = self.get('unchanged-submissions')
+        self.assertEqual([(r['material_name'], r['status']) for r in d['results']], [('SRC 1002', 'DRAFT')])
+        self.send(body)
+        self.assertEqual(self.figures('unchanged-submissions'), (0, 0, 2))
+
+    def test_any_change_is_not_an_unchanged_submission(self):
+        self.client_data()
+        rid = self.send(self.client_copy())
+        event = WorkflowEvent.objects.get(request_id=rid, action='SUBMITTED')
+
+        def count(change):
+            body = self.client_copy()
+            change(body['enriched_data'], body['enriched_mf_data'])
+            WorkflowEvent.objects.filter(pk=event.pk).update(payload=body)
+            return self.figures('unchanged-submissions')[0]
+
+        self.assertEqual(count(lambda e, mf: None), 1)
+        self.assertEqual(count(lambda e, mf: e.update(basic_text='client  text\r\n')), 1)   # line ending only
+        other = ManufacturerDetails.objects.create(manufacturer_code='2', manufacturer_name='OTHER')
+        web = DataSourceMaster.objects.create(dataSource_value='Some Web')
+        for name, change in {
+            'description': lambda e, mf: e.update(short_desc='NEW'),
+            'company code': lambda e, mf: e.update(company_code='C2'),
+            'basic text': lambda e, mf: e.update(basic_text='client text'),
+            'po text': lambda e, mf: e.update(po_text='x'),
+            'inspection text': lambda e, mf: e.update(inspection_text='x'),
+            'internal comments': lambda e, mf: e.update(internal_comments='x'),
+            'uom': lambda e, mf: e.update(uom=0),
+            'value': lambda e, mf: e['attributes'][0].update(value_id=self.v_new.id),
+            'value removed': lambda e, mf: e['attributes'][0].update(value_id=None),
+            'value added': lambda e, mf: e['attributes'][1].update(value_id=self.v_new.id),
+            'url': lambda e, mf: e['attributes'][0].update(dataURL='http://x'),
+            'source': lambda e, mf: e['attributes'][0].update(datasource=web.id),
+            'part number': lambda e, mf: mf[0].update(manufacturer_part_number='AX-2'),
+            'manufacturer': lambda e, mf: mf[0].update(manufacturer=other.id),
+            'tag': lambda e, mf: mf[0].update(tag_number=''),
+            'reference removed': lambda e, mf: mf.clear(),
+            'reference added': lambda e, mf: mf.append(dict(mf[0])),
+        }.items():
+            self.assertEqual(count(change), 0, name)
+
+    def test_basic_text(self):
+        """Every submitted code with a Basic Text counts, changed or not; once per code."""
+        rid = self.work('1002', {}, submit=True, basic_text='client  text')  # the client's text as it was
+        self.assertEqual(self.figures('basic-text'), (1, 1, 1))
+        self.work('1001', {}, basic_text='better')
+        self.assertEqual(self.figures('basic-text'), (1, 1, 2))              # a draft is not submitted
+        self.work('1001', {}, submit=True, basic_text='better')
+        d = self.get('basic-text')
+        self.assertEqual((d['count'], d['done'], d['base']), (2, 2, 2))
+        self.assertEqual({(r['material_code'], r['basic_text'], r['status']) for r in d['results']},
+                         {('1001', 'better', 'SUBMITTED'), ('1002', 'client  text', 'SUBMITTED')})
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/reject/', {'remarks': 'x'}, format='json')
+        self.work('1002', {}, basic_text='client  text')                     # returned, being corrected
+        self.assertEqual(self.figures('basic-text'), (2, 2, 2))
+        self.work('1002', {}, submit=True, basic_text='client  text')        # sent again: still one code
+        self.assertEqual(self.figures('basic-text'), (2, 2, 2))
+        self.work('3001', {}, submit=True, template_id=3001)                 # no Basic Text at all
+        self.assertEqual(self.figures('basic-text'), (2, 2, 2))
+
+    def test_dates_and_summary(self):
+        a, b = self.work('1001', {self.attr: self.v_new}), self.work('1002', {self.attr: self.v_new})
+        today = MCR.objects.get(pk=b).created_at.date()
+        yesterday = today - timedelta(days=1)
+        for model, field in ((WorkflowEvent.objects.filter(request_id=a), 'at'), (MCR.objects.filter(pk=a), 'created_at')):
+            for o in model:
+                model.model.objects.filter(pk=o.pk).update(**{field: getattr(o, field) - timedelta(days=1)})
+        for category in ('missing-attributes', 'mandatory-pending'):
+            d = self.get(category, date=str(yesterday))
+            self.assertEqual((d['date'], d['count'], [r['material_code'] for r in d['results']]),
+                             (str(yesterday), 1, ['1001']), category)
+            self.assertEqual([(x['date'], x['count'], x['base']) for x in d['by_date']],
+                             [(str(today), 1, 1), (str(yesterday), 1, 1)])
+            self.assertEqual([r['material_code'] for r in self.get(category)['results']], ['1002', '1001'])
+            self.assertEqual(self.figures(category, date='2020-01-01'), (0, 0, 0))
+        counts = self.api(self.emp1).get(f'{API}my-work/analysis/').json()
+        self.assertEqual({k: v['count'] for k, v in counts.items()},
+                         {'missing-attributes': 2, 'unchanged-submissions': 0, 'basic-text': 0, 'mandatory-pending': 2})
+        self.assertEqual({v['base'] for v in self.api(self.emp2).get(f'{API}my-work/analysis/').json().values()}, {0})
+        for url, code in (('nonsense/', 404), ('basic-text/?date=2026-02-31', 400), ('basic-text/?date=x', 400)):
+            self.assertEqual(self.api(self.emp1).get(f'{API}my-work/analysis/{url}').status_code, code)
+
+    def test_withdrawn_is_left_out(self):
+        rid = self.work('1001', {self.attr: self.v_new})
+        self.api(self.emp1).post(f'{API}requests/{rid}/withdraw/', format='json')
+        self.assertEqual({v['base'] for v in self.api(self.emp1).get(f'{API}my-work/analysis/').json().values()}, {0})
+
+
 class DisciplineAndClassAssignmentTests(DisciplineFixture):
     """Discipline TLs see their discipline only and assign its classes (Fully Assigned / Split) to their team."""
 
@@ -780,6 +1062,62 @@ class DisciplineAndClassAssignmentTests(DisciplineFixture):
             self.assertEqual(self.full(viewer, [3001], self.emp1).status_code, 403)
         self.assertTrue(self.overview(self.mech_tl)['can_manage'])
         self.assertEqual({t['code'] for t in self.overview(self.mech_tl)['teams']}, {'MECH'})
+
+
+    # ---- completed materials: not counted as open, never handed out, listed by "View Items"
+
+    def _complete_some(self):
+        """3005 completed (ClassificationValue), 3004 completed (ItemMaster, no ClassificationValue),
+        3003 has an incomplete ClassificationValue (still open)."""
+        bearing = ClassificationMaster.objects.get(template_id=3001).noun
+        ClassificationValue.objects.create(template_id=3001, noun=bearing, item_code_id='3005', isCompleted=True)
+        ClassificationValue.objects.create(template_id=3001, noun=bearing, item_code_id='3003', isCompleted=False)
+        ItemMaster.objects.create(template=self.template, noun=self.noun, item_code_id='3004', short_desc='DONE',
+                                  uom=self.uom, discipline=self.disc, material_group=self.group, company_code='C1',
+                                  isCompleted=True)
+
+    def test_completed_materials_are_counted_and_never_assigned(self):
+        self._complete_some()
+        cls = {c['template_id']: c for c in self.overview(self.mech_tl)['classes']}[3001]
+        self.assertEqual((cls['total'], cls['completed'], cls['assigned'], cls['remaining']), (5, 2, 0, 3))
+        r = self.split(self.mech_tl, 3001, [(self.emp1, 2), (self.emp2, 2)])     # only 3 open
+        self.assertEqual((r.status_code, r.json()['code']), (409, 'too_many'))
+        r = self.split(self.mech_tl, 3001, [(self.emp1, 2), (self.emp2, 1)])
+        self.assertEqual((r.status_code, r.json()['assigned']), (200, 3), r.content)
+        self.assertEqual(set(self.MA.objects.values_list('item_code_id', flat=True)), {'3001', '3002', '3003'})
+        s = self.overview(self.mech_tl)['summary']
+        self.assertEqual((s['completed_materials'], s['remaining_materials']), (2, 2))   # + 1001, 1002 (other class)
+        # an assigned material completed later: counted under Completed only, its assignment history stays
+        bearing = ClassificationMaster.objects.get(template_id=3001).noun
+        ClassificationValue.objects.create(template_id=3001, noun=bearing, item_code_id='3001', isCompleted=True)
+        cls = {c['template_id']: c for c in self.overview(self.mech_tl)['classes']}[3001]
+        self.assertEqual((cls['total'], cls['assigned'], cls['remaining'], cls['completed']), (5, 2, 0, 3))
+        self.assertEqual(sum(a['count'] for a in cls['allocations']), 3)
+        self.assertEqual(self.MA.objects.count(), 3)
+
+    def test_fully_assigned_gives_only_open_materials(self):
+        self._complete_some()
+        r = self.full(self.mech_tl, [3001], self.emp1)
+        self.assertEqual((r.status_code, r.json()['assigned']), (200, 3), r.content)
+        self.assertEqual(set(self.MA.objects.values_list('item_code_id', flat=True)), {'3001', '3002', '3003'})
+
+    def test_class_items_lists_completed_and_incomplete(self):
+        self._complete_some()
+        self.split(self.mech_tl, 3001, [(self.emp1, 1)])                       # 3001 -> Emp1
+        url = f'{API}class-assignment/items/'
+        get = lambda user, st: self.api(user).get(url, {'team': self.mech.id, 'template_id': 3001, 'status': st})
+        r = get(self.mech_tl, 'incomplete')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual([(i['material_code'], i['completed'], i['assigned_to']) for i in r.json()['items']],
+                         [('3001', False, 'Emp1'), ('3002', False, None), ('3003', False, None)])
+        done = get(self.mech_tl, 'completed').json()['items']
+        self.assertEqual([i['material_code'] for i in done], ['3004', '3005'])
+        self.assertTrue(all(i['completed_date'] and i['completed_time'] for i in done))
+        self.assertTrue(all(i['completed_date'] is None for i in r.json()['items']))
+        self.assertEqual(get(self.pm, 'all').json()['count'], 5)               # PM / admin: read only, allowed
+        self.assertEqual(get(self.mech_tl, 'bad').status_code, 400)
+        self.assertEqual(self.api(self.elec_tl).get(url, {'team': self.mech.id, 'template_id': 3001}).status_code,
+                         404)                                                   # another team's TL
 
 
 class AssignedOnlyMembersTests(DisciplineFixture):

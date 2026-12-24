@@ -81,55 +81,103 @@
           </div>
         </div>
 
+        <!-- ---------- TL Approvals: decide the ticked requests together ---------- -->
+        <div class="tl-bulk" *ngIf="selectable && selectedRows.length">
+          <b>{{ selectedRows.length }} selected</b>
+          <button pButton type="button" size="small" icon="pi pi-check" label="Approve Selected" severity="success"
+            (click)="openBulk('approve')"></button>
+          <button pButton type="button" size="small" icon="pi pi-times" label="Reject Selected" severity="danger"
+            [outlined]="true" (click)="openBulk('reject')"></button>
+          <button pButton type="button" size="small" label="Clear selection" severity="secondary" [text]="true"
+            (click)="clearSelection()"></button>
+        </div>
+
         <!-- ---------- requests ---------- -->
         <p-table [value]="rows" [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [totalRecords]="total"
           [paginator]="true" [rows]="pageSize" [first]="first" [rowsPerPageOptions]="[25, 50, 100]"
           [loading]="loading" dataKey="id" showGridlines
           currentPageReportTemplate="Showing {first} to {last} of {totalRecords} requests" [showCurrentPageReport]="true">
+          <!-- TL Approvals and PM Approvals have their own column order; the Status and Actions cells are shared -->
           <ng-template pTemplate="header">
-            <tr>
+            <tr *ngIf="stage === 'tl'">
+              <th class="tl-check" *ngIf="selectable">
+                <p-checkbox [binary]="true" [ngModel]="allSelected" (ngModelChange)="toggleAll($event)"
+                  [disabled]="!hasPending" ariaLabel="Select all pending requests on this page"></p-checkbox>
+              </th>
+              <th>Material Code</th>
+              <th>Class</th>
+              <th>Material Description</th>
+              <th>Submission Date &amp; Time</th>
+              <th>Status</th>
+              <th>Username</th>
+              <th style="width: 1%">Actions</th>
+            </tr>
+            <tr *ngIf="stage === 'pm'">
               <th>Employee Name</th>
               <th>Material Code</th>
               <th>Material Name</th>
               <th *ngIf="multiTeam || summary?.teams?.length === 0">Team</th>
-              <th>{{ stage === 'pm' ? 'TL Approval' : 'Submission Date' }}</th>
+              <th>TL Approval</th>
               <th>Approval Status</th>
               <th style="width: 1%">Actions</th>
             </tr>
           </ng-template>
           <ng-template pTemplate="body" let-row>
-            <tr>
+            <tr *ngIf="stage === 'tl'">
+              <td class="tl-check" *ngIf="selectable">
+                <p-checkbox *ngIf="row.status === pendingStatus" [binary]="true" [ngModel]="isSelected(row)"
+                  (ngModelChange)="toggleRow(row, $event)" [ariaLabel]="'Select ' + row.material_code"></p-checkbox>
+              </td>
+              <td><a href="javascript:void(0)" (click)="open(row)">{{ row.material_code }}</a></td>
+              <td>{{ row.class_name }}</td>
+              <td>{{ row.material_name }}</td>
+              <td>
+                {{ fmt(row.submitted_at) }}
+                <span class="tl-rev" *ngIf="row.revision > 1" title="Resubmitted after rejection">Rev {{ row.revision }}</span>
+              </td>
+              <td><ng-container *ngTemplateOutlet="statusCell; context: { $implicit: row }"></ng-container></td>
+              <td>
+                {{ row.employee_name }}
+                <div class="tl-by" *ngIf="multiTeam && row.team_code">Team: {{ row.team_code }}</div>
+              </td>
+              <td><div class="tl-row-actions"><ng-container *ngTemplateOutlet="actionsCell; context: { $implicit: row }"></ng-container></div></td>
+            </tr>
+            <tr *ngIf="stage === 'pm'">
               <td>{{ row.employee_name }}</td>
               <td><a href="javascript:void(0)" (click)="open(row)">{{ row.material_code }}</a></td>
               <td>{{ row.material_name }}</td>
               <td *ngIf="multiTeam || summary?.teams?.length === 0">{{ row.team_code }}</td>
               <td>
-                {{ fmt(row.submitted_at) }}
-                <div class="tl-by" *ngIf="stage === 'pm' && row.tl_reviewer_name">TL: {{ row.tl_reviewer_name }} · {{ fmt(row.tl_decided_at) }}</div>
+                {{ fmt(row.tl_decided_at) }}
                 <span class="tl-rev" *ngIf="row.revision > 1" title="Resubmitted after rejection">Rev {{ row.revision }}</span>
+                <div class="tl-by" *ngIf="row.tl_reviewer_name">TL: {{ row.tl_reviewer_name }}</div>
+                <div class="tl-by">Submitted: {{ fmt(row.submitted_at) }}</div>
               </td>
-              <td>
-                <p-tag [value]="row.status === pendingStatus ? 'Pending' : row.status_label" [severity]="severity(row.status)"></p-tag>
-                <div class="tl-by" *ngIf="row.reviewer_name">{{ row.reviewer_name }} · {{ fmt(row.decided_at) }}</div>
-              </td>
-              <td class="tl-row-actions">
-                <button pButton type="button" size="small" icon="pi pi-eye" label="Review" [outlined]="true"
-                  (click)="open(row)"></button>
-                <ng-container *ngIf="row.status === pendingStatus">
-                  <button pButton type="button" size="small" icon="pi pi-check" label="Approve" severity="success"
-                    (click)="open(row, 'approve')"></button>
-                  <button pButton type="button" size="small" icon="pi pi-times" label="Reject" severity="danger"
-                    [outlined]="true" (click)="open(row, 'reject')"></button>
-                </ng-container>
-              </td>
+              <td><ng-container *ngTemplateOutlet="statusCell; context: { $implicit: row }"></ng-container></td>
+              <td><div class="tl-row-actions"><ng-container *ngTemplateOutlet="actionsCell; context: { $implicit: row }"></ng-container></div></td>
             </tr>
           </ng-template>
           <ng-template pTemplate="emptymessage">
-            <tr><td colspan="7" class="tl-empty">
+            <tr><td [attr.colspan]="selectable ? 8 : 7" class="tl-empty">
               {{ tab === pendingStatus ? 'No requests waiting for your approval.' : 'No requests found.' }}
             </td></tr>
           </ng-template>
         </p-table>
+
+        <ng-template #statusCell let-row>
+          <p-tag [value]="row.status === pendingStatus ? 'Pending' : row.status_label" [severity]="severity(row.status)"></p-tag>
+          <div class="tl-by" *ngIf="row.reviewer_name">{{ row.reviewer_name }} · {{ fmt(row.decided_at) }}</div>
+        </ng-template>
+        <ng-template #actionsCell let-row>
+          <button pButton type="button" size="small" icon="pi pi-eye" label="Review" [outlined]="true"
+            (click)="open(row)"></button>
+          <ng-container *ngIf="row.status === pendingStatus">
+            <button pButton type="button" size="small" icon="pi pi-check" label="Approve" severity="success"
+              (click)="open(row, 'approve')"></button>
+            <button pButton type="button" size="small" icon="pi pi-times" label="Reject" severity="danger"
+              [outlined]="true" (click)="open(row, 'reject')"></button>
+          </ng-container>
+        </ng-template>
       </p-card>
     </div>
 
@@ -138,6 +186,43 @@
       header="Review material change" [dismissableMask]="true" (onHide)="reviewId = null">
       <app-request-review *ngIf="reviewId" [requestId]="reviewId" [action]="reviewAction"
         (decided)="onDecided()"></app-request-review>
+    </p-dialog>
+
+    <!-- ---------- TL Approvals: Approve / Reject the ticked requests ---------- -->
+    <p-dialog styleClass="wf-scope" [(visible)]="bulkOpen" [modal]="true" [style]="{ width: 'min(560px, 96vw)' }"
+      [draggable]="false" [closable]="!bulkBusy" [closeOnEscape]="!bulkBusy"
+      [header]="bulkAction === 'approve' ? 'Approve selected requests' : 'Reject selected requests'">
+      <ng-container *ngIf="!bulkFinished">
+        <p>
+          {{ bulkRows.length }} request(s) will be
+          {{ bulkAction === 'approve' ? 'sent to the Project Manager for final approval' : 'returned to the employees' }}:
+        </p>
+        <ul class="tl-bulk-list">
+          <li *ngFor="let r of bulkRows"><b>{{ r.material_code }}</b> · {{ r.material_name }} · {{ r.employee_name }}</li>
+        </ul>
+        <label for="tl-bulk-remarks">Remarks {{ bulkAction === 'reject' ? '(required)' : '(optional)' }}</label>
+        <textarea id="tl-bulk-remarks" class="tl-bulk-remarks" pTextarea rows="3" maxlength="2000"
+          [(ngModel)]="bulkRemarks" [disabled]="bulkBusy"
+          [placeholder]="bulkAction === 'reject' ? 'Reason for rejection – sent with every selected request' : 'Saved with every selected request'"></textarea>
+        <div class="tl-bulk-actions">
+          <span *ngIf="bulkBusy"><i class="pi pi-spin pi-spinner"></i> {{ bulkDone }} of {{ bulkRows.length }}</span>
+          <button pButton type="button" label="Cancel" severity="secondary" [outlined]="true" [disabled]="bulkBusy"
+            (click)="bulkOpen = false"></button>
+          <button pButton type="button" [icon]="bulkAction === 'approve' ? 'pi pi-check' : 'pi pi-times'"
+            [label]="(bulkAction === 'approve' ? 'Approve ' : 'Reject ') + bulkRows.length"
+            [severity]="bulkAction === 'approve' ? 'success' : 'danger'" [disabled]="bulkBusy" (click)="runBulk()"></button>
+        </div>
+      </ng-container>
+      <ng-container *ngIf="bulkFinished && bulkFailures.length">
+        <p>{{ bulkRows.length - bulkFailures.length }} of {{ bulkRows.length }} done. These were not
+          {{ bulkAction === 'approve' ? 'approved' : 'rejected' }}; open each one with Review:</p>
+        <ul class="tl-bulk-list">
+          <li *ngFor="let f of bulkFailures"><b>{{ f.row.material_code }}</b>: {{ f.message }}</li>
+        </ul>
+        <div class="tl-bulk-actions">
+          <button pButton type="button" label="Close" (click)="bulkOpen = false"></button>
+        </div>
+      </ng-container>
     </p-dialog>
   </div>
 

@@ -13,6 +13,7 @@ import { LoaderService } from '../../services/loader.service';
 import { MASTER_OLD_ROUTES, isHiddenRoute } from '../../services/hidden-routes';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { PopoverModule } from 'primeng/popover';
+import { NotificationBell } from '../../shared/notification-bell/notification-bell';
 
 interface MenuGroup {
   label: string;
@@ -93,7 +94,7 @@ const TABS_STORAGE_KEY = 'app-page-tabs';
 
 @Component({
   selector: 'app-layout',
-  imports: [RouterOutlet, CommonModule, ButtonModule, ToastModule, ProgressSpinnerModule, PopoverModule],
+  imports: [RouterOutlet, CommonModule, ButtonModule, ToastModule, ProgressSpinnerModule, PopoverModule, NotificationBell],
   templateUrl: './layout.html',
   styleUrl: './layout.scss',
 })

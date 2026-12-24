@@ -14,10 +14,12 @@ Material change workflow: every status change and every team / TL change goes th
 Each change locks the request row, checks the move is allowed and writes a WorkflowEvent in one transaction.
 """
 import copy
+import logging
+from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Case, CharField, Exists, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Concat
 from django.utils import timezone
@@ -28,7 +30,11 @@ from library.models import (
     ClassificationMaster, ItemMaster, ItemMasterManufacturerReference, ItemSource, ManufacturerReferenceDetails,
 )
 
-from .models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, WorkflowEvent
+from .models import (
+    MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, TLNotification, WorkflowEvent,
+)
+
+logger = logging.getLogger(__name__)
 
 PM_ROLE = 'Project Manager'
 TL_ROLE = 'Team Leader'
@@ -377,6 +383,36 @@ def materials(user, search='', part_number='', status=''):
     return qs.order_by('material_code')
 
 
+# ---------------------------------------------------------------- Daily Production (My Work)
+
+DAILY_PRODUCTION_TARGET = 50        # material codes per user and day
+
+
+def daily_production(user, day):
+    """
+    What the user did on one day, from the workflow history (read only): (requests, completed count).
+    requests: one per material code the user saved or submitted that day, latest first, with worked_at = the last time.
+    completed: the material codes the user submitted for approval for the first time that day. Sending a returned
+    material again is work on that day, but the material is not counted a second time.
+    Requests the user withdrew are left out, as in the other My Work counts.
+    """
+    start = datetime.combine(day, time.min)
+    events = (WorkflowEvent.objects
+              .filter(actor=user, request__author=user, at__gte=start, at__lt=start + timedelta(days=1),
+                      action__in=(WorkflowEvent.SAVED, WorkflowEvent.SUBMITTED, WorkflowEvent.RESUBMITTED))
+              .exclude(request__status=MCR.WITHDRAWN)
+              .select_related('request__item_code').defer('payload').order_by('-at', '-id'))
+    worked, completed = {}, set()
+    for e in events:
+        code = e.request.item_code_id
+        if code not in worked:
+            e.request.worked_at = e.at
+            worked[code] = e.request
+        if e.action == WorkflowEvent.SUBMITTED:
+            completed.add(code)
+    return list(worked.values()), len(completed)
+
+
 # ---------------------------------------------------------------- helpers
 
 def _event(req=None, action='', actor=None, from_status='', to_status='', remarks='', payload=None,
@@ -621,7 +657,21 @@ def reject(user, req_id, remarks):
         req.remarks = remarks
         req.save(update_fields=['status', 'reviewer', 'decided_at', 'remarks', 'updated_at'])
         _event(req, WorkflowEvent.REJECTED, user, before, MCR.REJECTED, remarks=remarks)
+        if before == MCR.PENDING_PM:
+            _notify_tl_of_pm_rejection(req, remarks)
     return req
+
+
+def _notify_tl_of_pm_rejection(req, remarks):
+    """Notify the Team Leader of the request's team. Never stops the rejection: a failure is only logged."""
+    leader_id = req.team.leader_id if req.team else None
+    if leader_id is None:
+        return
+    try:
+        with transaction.atomic():      # savepoint: a failed insert leaves the rejection's transaction usable
+            TLNotification.objects.create(recipient_id=leader_id, request=req, rejection_notes=remarks)
+    except DatabaseError:
+        logger.exception('Could not notify the Team Leader of the rejection of request %s', req.pk)
 
 
 # ---------------------------------------------------------------- Admin: teams

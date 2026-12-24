@@ -221,3 +221,22 @@ class MaterialAssignment(models.Model):
     class Meta:
         db_table = 'mdm_material_assignment'
         indexes = [models.Index(fields=['user'], name='ma_user_idx')]
+
+
+class TLNotification(models.Model):
+    """Tells a Team Leader that the Project Manager rejected a material they had passed on: the Material Code (of the
+    request) and the rejection notes. Information only: the request itself goes back to its author as before."""
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='tl_notifications')
+    request = models.ForeignKey(MaterialChangeRequest, on_delete=models.CASCADE, related_name='tl_notifications')
+    # copied: the request's remarks are overwritten by the next decision
+    rejection_notes = models.TextField()
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'mdm_tl_notification'
+        ordering = ['-id']
+        indexes = [models.Index(fields=['recipient', 'is_read'], name='tln_recipient_read_idx')]
+
+    def __str__(self):
+        return f'{self.request.item_code_id} -> {self.recipient}'

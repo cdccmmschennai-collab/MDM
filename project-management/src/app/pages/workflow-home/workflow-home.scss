@@ -3,11 +3,11 @@
 
 .wh-page { max-width: 1400px; }
 
-.wh-section { margin-bottom: 1.75rem; }
+.wh-section { margin-bottom: 1.1rem; }            /* was 1.75rem (compact) */
 
 .wh-section-title {
-  margin: 0 0 0.85rem;
-  padding-bottom: 0.45rem;
+  margin: 0 0 0.6rem;                  /* was 0.85rem (compact) */
+  padding-bottom: 0.35rem;             /* was 0.45rem (compact) */
   border-bottom: 1px solid #e5e7eb;
   font-size: 0.85rem;
   font-weight: 700;
@@ -19,8 +19,8 @@
 /* SAP Fiori launchpad style: square tiles of one fixed size */
 .wh-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 12rem);
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, 10.5rem);   /* was 12rem (compact) */
+  gap: 0.75rem;                                        /* was 1rem (compact) */
 }
 
 .wh-card {
@@ -29,13 +29,14 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 0.35rem;
-  width: 12rem;
+  width: 10.5rem;                      /* was 12rem (compact); still square */
   aspect-ratio: 1 / 1;
   overflow: hidden;
-  padding: 1rem 1rem 3.25rem;          /* bottom padding keeps text clear of the icon */
-  /* 3D: light top-to-bottom gradient, highlight on the top edge, layered shadow with a deeper bottom edge */
-  background: linear-gradient(180deg, #ffffff 0%, #f7f8fa 100%);
-  border: 1px solid #e5e7eb;
+  padding: 0.85rem 0.85rem 2.75rem;    /* was 1rem 1rem 3.25rem (compact); bottom padding keeps text clear of the icon */
+  /* Same look as the Compact / Comfortable button (.m1-density-btn): white with an orange border; on hover light
+     orange with a darker orange border. Text stays black / grey, the icon stays orange. */
+  background-color: #ffffff;
+  border: 1px solid #f57c00;
   border-radius: 1rem;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
@@ -46,11 +47,11 @@
   text-align: left;
   color: inherit;
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
 
   &:hover {
-    border-color: #f57c00;
-    background: #fff3e6;
+    border-color: #e06f00;
+    background-color: #fff3e6;
     transform: translateY(-3px);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.9),
@@ -76,6 +77,7 @@
   font-weight: 600;
   line-height: 1.3;
   color: #18181b;
+  transition: color 0.2s ease;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
@@ -83,20 +85,23 @@
   font-size: 0.82rem;
   line-height: 1.35;
   color: #6b7280;
+  transition: color 0.2s ease;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 
 /* Fiori: icon at the bottom-left of the tile */
 .wh-card-icon {
   position: absolute;
-  left: 1rem;
-  bottom: 0.9rem;
-  font-size: 1.75rem;
+  left: 0.85rem;                       /* was 1rem (compact), lines up with the text */
+  bottom: 0.75rem;                     /* was 0.9rem (compact) */
+  font-size: 1.5rem;                   /* was 1.75rem (compact) */
   color: #f57c00;
+  transition: color 0.2s ease;
 }
 
 @media (prefers-reduced-motion: reduce) { .wh-card, .wh-card:hover, .wh-card:active { transform: none; transition: none; } }
 
+/* Hover: icon darker orange (text stays black / grey) */
 .wh-card:hover .wh-card-icon { color: #e06f00; }
 
 .wh-empty {
@@ -109,4 +114,17 @@
   .wh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
   .wh-card { width: 100%; padding: 0.85rem 0.85rem 3rem; }
   .wh-section { margin-bottom: 1.25rem; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Compact container (layout only; this screen alone; no markup or logic changes). Slightly narrower, centred,
+// with less top/bottom spacing and card padding. Bootstrap spacing classes (py-2 etc.) are !important, hence
+// the !important on those overrides.
+// ---------------------------------------------------------------------------------------------------------------
+
+// Content area: already capped by .wh-page (1400px); slightly narrower, and py-3 (1rem) top/bottom halved
+[page-content] > .container-fluid.wh-page {
+  max-width: 1320px;
+  padding-top: 0.5rem !important;
+  padding-bottom: 0.5rem !important;
 }

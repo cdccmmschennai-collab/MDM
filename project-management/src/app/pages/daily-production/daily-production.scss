@@ -1,0 +1,37 @@
+/* Daily Production: target gauge and figures, then the material codes of the day (boxes as on My Status). */
+
+.dp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.9rem; }
+.dp-head .mp-title { margin: 0; }
+.dp-date { display: flex; align-items: center; gap: 0.6rem; }
+.dp-date label { font-weight: 500; }
+.dp-error { margin-bottom: 0.9rem; color: #b42318; }
+
+.dp-box { margin-bottom: 1.25rem; padding: 1.1rem 1.25rem 1.25rem; background: #fff; border: 1px solid #e2e6ec; border-radius: 8px; }
+.dp-box h3 { margin: 0 0 0.9rem; font-size: 1.05rem; font-weight: 600; color: #18181b; }
+
+.dp-analysis { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem 2.5rem; }
+
+.dp-green { --tone: #16a34a; }
+.dp-orange { --tone: #f57c00; }
+.dp-red { --tone: #dc2626; }
+
+.dp-gauge {
+  position: relative; flex: 0 0 240px; text-align: center;
+  svg { display: block; width: 100%; }
+  path { fill: none; stroke-width: 18; }
+}
+.dp-track { stroke: #e9ecf1; }
+.dp-arc { stroke: var(--tone); transition: stroke-dasharray 0.4s ease, stroke 0.4s ease; }
+.dp-percent { position: absolute; left: 0; right: 0; top: 62px; font-size: 2.2rem; font-weight: 700; line-height: 1.2; color: var(--tone); font-variant-numeric: tabular-nums; }
+.dp-of { margin-top: 0.25rem; font-weight: 500; color: #5f6673; }
+
+.dp-figures {
+  flex: 1 1 420px;
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 0.9rem; margin: 0; }
+  dl > div { padding: 0.75rem 1rem; border: 1px solid #e5e7eb; border-radius: 8px; }
+  dt { font-weight: 500; color: #3d4f66; }
+  dd { margin: 0.25rem 0 0; font-size: 1.6rem; font-weight: 600; line-height: 1.2; color: #18181b; font-variant-numeric: tabular-nums; }
+  p { margin: 0.75rem 0 0; font-size: 0.85rem; color: #6b7280; }
+}
+
+@media (prefers-reduced-motion: reduce) { .dp-arc { transition: none; } }

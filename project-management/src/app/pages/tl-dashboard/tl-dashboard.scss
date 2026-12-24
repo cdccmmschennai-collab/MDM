@@ -38,8 +38,36 @@
   &:focus-visible { outline: 2px solid #f57c00; outline-offset: -3px; }
 }
 
+// inside the <td>, never on it: a flex <td> is no longer a table cell and falls out of line with its row
 .tl-row-actions { white-space: nowrap; display: flex; gap: 0.35rem; }
 .tl-rev { margin-left: 0.4rem; font-size: 0.75rem; background: #e5e7eb; border-radius: 999px; padding: 0 0.45rem; }
 .tl-by { font-size: 0.75rem; color: #6b7280; margin-top: 0.15rem; }
 .tl-empty { text-align: center; color: #6b7280; padding: 1.5rem; }
+/* TL Approvals: checkbox column, bar above the table and dialog for the ticked requests */
+.tl-check { width: 3rem; text-align: center; }
+.tl-bulk {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; background: #fff3e6;
+  border: 1px solid #f57c00; border-radius: 6px; padding: 0.4rem 0.75rem; margin-bottom: 0.75rem;
+}
+.tl-bulk-list { max-height: 240px; overflow-y: auto; margin: 0 0 0.75rem; padding-left: 1.25rem; }
+.tl-bulk-remarks { width: 100%; }
+.tl-bulk-actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
 label { display: block; margin-bottom: 0.1rem; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Compact container (layout only; this screen alone; no markup or logic changes). Slightly narrower, centred,
+// with less top/bottom spacing and card padding. Bootstrap spacing classes (py-2 etc.) are !important, hence
+// the !important on those overrides.
+// ---------------------------------------------------------------------------------------------------------------
+
+// Content area (not the header bar): was the full window width
+[page-content] > .container-fluid {
+  max-width: min(96%, 1600px);
+  margin-left: auto;
+  margin-right: auto;
+  padding-top: 0.25rem !important;      // was py-2 (0.5rem)
+  padding-bottom: 0.25rem !important;
+}
+
+// Card padding: PrimeNG default 1.25rem
+:host ::ng-deep .p-card .p-card-body { padding: 0.85rem 1rem; }

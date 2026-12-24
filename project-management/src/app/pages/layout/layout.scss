@@ -292,6 +292,23 @@ $topbar-h: 52px;
   outline: none;
 }
 
+/* Top-right profile button only (not the large initials circle in the popover, a <span>): same look as the
+   Compact / Comfortable button (.m1-density-btn) - white with an orange border and orange initials; on hover /
+   keyboard focus light orange with a darker orange border and initials. Size unchanged (same 2px border). */
+button.profile-avatar {
+  background: #ffffff;
+  border-color: #f57c00;
+  color: #f57c00;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+button.profile-avatar:hover,
+button.profile-avatar:focus-visible {
+  background: #fff3e6;
+  border-color: #e06f00;
+  color: #e06f00;
+}
+
 .profile-card {
   min-width: 230px;
 }
