@@ -329,7 +329,7 @@
         </div>
 
         <!-- Part number verification (Gemini + source evidence); advisory, does not block Submit to QC -->
-        <div class="mpn-panel" *ngIf="hasItem && mpnEnabled">
+        <div class="mpn-panel" *ngIf="hasItem && (mpnEnabled || googleRows.length)">
           <div class="mpn-panel-head cp-head" role="button" tabindex="0" [attr.aria-expanded]="mpnPanelOpen"
             (click)="mpnPanelOpen = !mpnPanelOpen"
             (keydown.enter)="mpnPanelOpen = !mpnPanelOpen" (keydown.space)="$event.preventDefault(); mpnPanelOpen = !mpnPanelOpen">
@@ -342,7 +342,77 @@
           </div>
           <div class="cp-body" [class.open]="mpnPanelOpen" [attr.inert]="mpnPanelOpen ? null : ''">
           <div class="cp-inner">
-          <p class="im2-muted im2-pad" *ngIf="!mpnRows.length">No manufacturer part numbers to verify.</p>
+          <p class="im2-muted im2-pad" *ngIf="!mpnRows.length && !googleRows.length">No manufacturer part numbers to verify.</p>
+
+          <!-- Google specification search of a manufacturer row: for review, attributes change only on Save -->
+          <div class="mpn-item" *ngFor="let x of googleRows; trackBy: trackGoogle">
+            <div class="mpn-item-head">
+              <span class="mpn-title">{{ x.search.result?.manufacturer_name || manufacturerName(x.record) }} ·
+                <b>{{ x.record.manufacturer_part_number }}</b></span>
+            </div>
+            <div class="im2-muted">Google search: {{ specQuery(x.record) }}</div>
+            <dl class="mpn-facts">
+              <dt>API status</dt>
+              <dd><span class="mpn-badge" [ngClass]="googleApi(x.search).cls">{{ googleApi(x.search).label }}</span></dd>
+              <ng-container *ngIf="x.search.result as r">
+                <dt>Verification</dt>
+                <dd><span class="mpn-badge" [ngClass]="googleStatus(r.status).cls">{{ googleStatus(r.status).label }}</span></dd>
+              </ng-container>
+            </dl>
+            <p class="im2-muted im2-pad" *ngIf="x.search.busy" role="status">
+              <i class="pi pi-spin pi-spinner"></i> Searching Google for this exact part number… this can take a few minutes.</p>
+            <div class="mpn-msg warn" *ngIf="x.search.error" role="alert">{{ x.search.error }}</div>
+
+            <ng-container *ngIf="x.search.result as r">
+              <dl class="mpn-facts" *ngIf="r.api_status === 'CONNECTED'">
+                <dt>Part number</dt><dd>{{ r.part_ok ? 'Confirmed' : 'Not confirmed' }}</dd>
+                <dt>Manufacturer</dt><dd>{{ r.manufacturer_ok ? 'Confirmed' : 'Not confirmed' }}</dd>
+                <dt>Source</dt>
+                <dd><a *ngIf="isLink(r.source_url); else noGoogleSrc" [href]="r.source_url" target="_blank" rel="noopener noreferrer"
+                    [title]="r.source_url">{{ r.source_website }} <i class="pi pi-external-link"></i></a>
+                  <span class="im2-muted" *ngIf="r.source_url"> {{ specSource(r.source_type) }}</span>
+                  <ng-template #noGoogleSrc>—</ng-template></dd>
+              </dl>
+              <div class="mpn-msg" [class.warn]="r.status !== 'VERIFIED'">{{ r.message }}
+                <div class="im2-muted" *ngIf="r.api_detail">Google's answer: {{ r.api_detail }}</div></div>
+              <div class="mpn-msg warn" *ngIf="r.mismatch_notes">For review only, the product does not match this material: {{ r.mismatch_notes }}</div>
+
+              <ng-container *ngIf="r.status === 'VERIFIED'">
+                <div class="mpn-msg" *ngIf="!r.specifications.length">Specifications: Not Found on the confirmed pages.</div>
+                <div class="spec-scroll" *ngIf="r.specifications.length">
+                  <ng-container *ngFor="let sec of x.search.sections">
+                    <div class="mpn-sub">{{ sec.title }}</div>
+                    <table class="mpn-table">
+                      <tr><th class="spec-tick"></th><th>Attribute</th><th>Value</th><th>Unit</th><th>Source</th><th>Status</th></tr>
+                      <tr *ngFor="let s of sec.specs">
+                        <td><input type="checkbox" *ngIf="canFillSpec(x.search, s)" [(ngModel)]="s.selected"
+                          [ngModelOptions]="{standalone: true}" [attr.aria-label]="'Fill ' + s.attribute_name" /></td>
+                        <td>{{ s.name }}<div class="im2-muted" *ngIf="s.attribute_name">→ {{ s.attribute_name }}</div></td>
+                        <td>{{ s.value }}<span class="mpn-ai-tag" *ngIf="canFillSpec(x.search, s)" title="Will be tagged AI">AI</span></td>
+                        <td>{{ s.unit || '—' }}</td>
+                        <td><a *ngIf="isLink(s.source_url)" [href]="s.source_url" target="_blank" rel="noopener noreferrer"
+                            [title]="s.source_url">{{ specSource(s.source_type) }}</a>
+                          <div class="im2-muted">{{ s.page_read ? 'Verified page' : 'Search result only: check it' }}</div></td>
+                        <td><span class="mpn-badge" [ngClass]="specOutcome(x.search, s).cls" [title]="specOutcome(x.search, s).title">{{ specOutcome(x.search, s).label }}</span></td>
+                      </tr>
+                    </table>
+                  </ng-container>
+                </div>
+                <div class="mpn-msg" *ngIf="r.not_found.length">Not Found: {{ r.not_found.join(', ') }}</div>
+              </ng-container>
+              <!-- Google's Search Suggestions: its terms require showing them with the result -->
+              <iframe *ngIf="x.search.suggestions" class="spec-suggestions" title="Google Search suggestions" [srcdoc]="x.search.suggestions"
+                sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+            </ng-container>
+
+            <div class="spec-actions">
+              <button type="button" class="im2-btn" *ngIf="!x.search.busy" (click)="onSearchSpecs(x.record)"><i class="pi pi-refresh"></i> Refresh</button>
+              <button type="button" class="im2-btn" (click)="cancelSpecs(x.record)">Cancel</button>
+              <button appCan="create,edit" type="button" class="im2-btn im2-btn-primary" *ngIf="x.search.result?.specifications?.length"
+                [disabled]="!specsToFill(x.search).length || workflowReadOnly" (click)="saveSpecs(x.search)">
+                <i class="pi pi-save"></i> Save ({{ specsToFill(x.search).length }})</button>
+            </div>
+          </div>
 
           <div class="mpn-item" *ngFor="let x of mpnRows">
             <div class="mpn-item-head">
@@ -435,7 +505,7 @@
   </div>
 
   <!-- ===================== Manufacturer & Part Numbers ===================== -->
-  <div class="im2-card">
+  <div class="im2-card im2-mfr-card">
     <div class="im2-card-head">
       <h2>Manufacturer &amp; Part Numbers</h2>
       <button data-edit type="button" class="im2-btn im2-btn-primary" (click)="addManufacturerReference()"
@@ -446,27 +516,27 @@
 
     <p-table #enrichedManfuactureTable [value]="enrished_manufacturer_reference" dataKey="uuid" editMode="row"
       [scrollable]="true" styleClass="im2-table im2-mfr-table" [tableStyle]="{ 'table-layout': 'fixed', 'width': '100%' }">
-      <!-- widths: all in % of the card (total 100), so the table fits the screen at any zoom without sideways
+      <!-- widths: HERS Number (12 digits on one line), Assembly Number and Actions fixed to their content, Manufacturer Part Number takes the rest, others in %, so the table fits the screen at any zoom without sideways
            scrolling; long numbers and headers wrap inside their column instead of being cut off -->
       <ng-template pTemplate="header">
         <tr>
-          <th style="width:7%">HERS Number</th>
+          <th style="width:110px" class="im2-one-line">HERS Number</th>
           <th style="width:8%">Manufacturer Number</th>
-          <th style="width:15%">Manufacturer Part Number</th>
-          <th style="width:9%">OEM Part Number</th>
-          <th style="width:9%">OEM Model</th>
-          <th style="width:8%">OEM Serial</th>
-          <th style="width:8%">Drawing Number</th>
-          <th style="width:7%">Position Number</th>
-          <th style="width:7%">Tag Number</th>
-          <th style="width:7%">Assembly Number</th>
-          <th style="width:7%" class="im2-center-col">Check</th>
-          <th style="width:8%" class="im2-center-col">Actions</th>
+          <th style="width:12%">Manufacturer Name</th>
+          <th>Manufacturer Part Number</th>
+          <th style="width:8%">OEM Part Number</th>
+          <th style="width:8%">OEM Model</th>
+          <th style="width:7%">OEM Serial</th>
+          <th style="width:7%">Drawing Number</th>
+          <th style="width:6%">Position Number</th>
+          <th style="width:6%">Tag Number</th>
+          <th style="width:84px">Assembly Number</th>
+          <th style="width:68px" class="im2-center-col">Actions</th>
         </tr>
       </ng-template>
       <ng-template pTemplate="body" let-record let-i="rowIndex" let-editing="editing">
         <tr [pEditableRow]="record">
-          <td>
+          <td class="im2-one-line" [title]="record.hers_number || ''">
             <p-cellEditor>
               <ng-template pTemplate="input">
                 <input pInputText class="im2-cell-input" [(ngModel)]="record.hers_number" maxlength="18"
@@ -486,6 +556,8 @@
               <ng-template pTemplate="output">{{ record.manufacturer_number }}</ng-template>
             </p-cellEditor>
           </td>
+          <!-- read-only: follows the selected manufacturer -->
+          <td>{{ manufacturerName(record) }}</td>
           <td>
             <p-cellEditor>
               <ng-template pTemplate="input">
@@ -507,12 +579,17 @@
                     (click)="$event.stopPropagation(); reverify(record)"><i class="pi pi-search"></i> Verify</button>
                 </div>
                 <!-- Not verified: search normal Google in the user's browser, then confirm with the page link -->
-                <div class="mpn-cell" *ngIf="mpnEnabled && hasItem && canConfirm(record)">
+                <div class="mpn-cell" *ngIf="hasItem && record.manufacturer && record.manufacturer_part_number">
+                  <ng-container *ngIf="mpnEnabled && canConfirm(record)">
                   <a class="mpn-reverify" [href]="googleUrl(record)" target="_blank" rel="noopener noreferrer"
                     title="Search this part number on Google (new tab)" (click)="$event.stopPropagation()">
                     <i class="pi pi-google"></i> Google</a>
                   <button type="button" class="mpn-reverify" title="Confirm with the link of the page that shows this part"
                     (click)="$event.stopPropagation(); toggleConfirm(record)"><i class="pi pi-check"></i> Confirm</button>
+                  </ng-container>
+                  <button type="button" class="mpn-reverify" [title]="'Google Search: ' + specQuery(record)" [disabled]="isSearching(record)"
+                    (click)="$event.stopPropagation(); onSearchSpecs(record)">
+                    <i class="pi" [ngClass]="isSearching(record) ? 'pi-spin pi-spinner' : 'pi-list'"></i> Search Specifications</button>
                 </div>
                 <div class="mpn-confirm" *ngIf="confirmOpen[record.uuid]" (click)="$event.stopPropagation()">
                   <input type="text" pInputText class="im2-cell-input" placeholder="Paste page link (https://…)"
@@ -593,9 +670,6 @@
               </ng-template>
               <ng-template pTemplate="output">{{ record.assembly_number }}</ng-template>
             </p-cellEditor>
-          </td>
-          <td class="im2-center-col">
-            <span class="im2-badge" [ngClass]="mfrCheck(record) === 'Valid' ? 'tone-ok' : 'tone-warn'">{{ mfrCheck(record) }}</span>
           </td>
           <td data-edit class="im2-row-actions">
             <button *ngIf="!editing" pButton type="button" icon="pi pi-pencil" class="p-button-text"

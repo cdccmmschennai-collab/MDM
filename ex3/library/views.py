@@ -2922,6 +2922,37 @@ class MpnVerifyAPIView(APIView):
         return Response(data)
 
 
+class MpnGoogleCheckAPIView(APIView):
+    """
+    POST {manufacturer_id, mpn, item_code, template_id}
+    Material Enrichment Update: Google Search (Gemini) for "<mpn> specification". Verifies the part number and its
+    manufacturer and returns its specifications (library/services/mpn_google_check.py). Saves nothing on the item.
+    """
+    permission_classes = [PagePermission]
+    page_route = 'item-master-2'
+    required_action = 'view'
+
+    def post(self, request):
+        from library.services import mpn_google_check
+        from library.services.mpn_verifier import normalize_mpn
+
+        manufacturer_id, template_id = request.data.get('manufacturer_id'), request.data.get('template_id')
+        mpn = str(request.data.get('mpn') or '').strip()
+        if not str(manufacturer_id or '').isdigit() or not str(template_id or '').isdigit() \
+                or not normalize_mpn(mpn) or len(mpn) > 40:
+            return Response({'error': 'manufacturer_id, template_id and mpn (up to 40 characters) are required'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            return Response(mpn_google_check.check(
+                manufacturer_id, mpn, request.data.get('item_code'), template_id, user_id=request.user.id))
+        except (ManufacturerDetails.DoesNotExist, ClassificationMaster.DoesNotExist):
+            return Response({'error': 'Manufacturer or class not found'}, status=status.HTTP_404_NOT_FOUND)
+        except Exception:  # noqa: BLE001 - never break the page
+            logger.exception('Google part number check failed for %s / %s', manufacturer_id, mpn)
+            return Response({'error': 'The search failed on the server. Try again later.'},
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 class AttributeVerifyAPIView(APIView):
     """
     POST {rows: [{key, attribute_name, value, abbreviation, url}], manufacturers: [{manufacturer_id, mpn}]}
@@ -2966,7 +2997,7 @@ class MpnVerifyHistoryAPIView(APIView):
         rows = MpnVerificationHistory.objects.filter(
             verification__manufacturer_id=manufacturer_id,
             verification__normalized_mpn=normalize_mpn(mpn),
-        ).order_by('-created_date')[:20]
+        ).exclude(triggered_by='google').order_by('-created_date')[:20]     # verification runs only
         users = dict(User.objects.filter(id__in={r.created_by for r in rows if r.created_by})
                      .values_list('id', 'username'))
         return Response([{

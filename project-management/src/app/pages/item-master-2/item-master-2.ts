@@ -1,5 +1,6 @@
 import { AfterViewInit, Component, DoCheck, ElementRef, HostListener, NgZone, OnDestroy, inject } from '@angular/core';
 import { Location } from '@angular/common';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { HttpParams } from '@angular/common/http';
 import { Subscription, catchError, concatMap, forkJoin, from, map, of, takeWhile } from 'rxjs';
@@ -52,6 +53,65 @@ interface AttrVerify {
   snippet?: string;
   /** row signature the result was produced for; an edited row never shows a stale result */
   forKey: string;
+}
+
+/** One specification found by Google for the exact part number (library/services/mpn_google_check.py). */
+interface GoogleSpec {
+  section: 'ELECTRICAL' | 'MECHANICAL' | 'TECHNICAL' | 'GENERAL';
+  name: string;
+  value: string;
+  unit: string;
+  source_url: string;
+  source_type: string;
+  /** Google read the page; false = seen in the search results only */
+  page_read: boolean;
+  /** the class attribute it belongs to (null: the class has none) and its Value Master row (null: none) */
+  attribute_id: number | null;
+  attribute_name: string;
+  value_id: number | null;
+  value_text: string;
+  value_abbreviation: string;
+  datasource_id: number | null;
+  status: 'MATCHED' | 'NO_VALUE_MATCH' | 'NO_ATTRIBUTE' | 'REVIEW' | 'DUPLICATE';
+  /** ticked: Save fills the attribute */
+  selected?: boolean;
+}
+
+/** Result of POST mpn-verify/google/: part number + manufacturer check, and the part's specifications. */
+interface GoogleCheck {
+  status: 'VERIFIED' | 'PART_MISMATCH' | 'MFR_MISMATCH' | 'NOT_FOUND' | 'ERROR' | 'DISABLED' | 'QUOTA_EXCEEDED';
+  /** the Google API itself; says nothing about the part number */
+  api_status: 'CONNECTED' | 'ERROR' | 'QUOTA_EXCEEDED';
+  /** Google's own error text */
+  api_detail: string;
+  message: string;
+  query: string;
+  manufacturer_name: string;
+  part_ok: boolean;
+  manufacturer_ok: boolean;
+  source_website: string;
+  source_url: string;
+  source_type: string;
+  specifications: GoogleSpec[];
+  /** class attributes nothing was found for */
+  not_found: string[];
+  /** false: for review only (the product contradicts the material) */
+  can_fill: boolean;
+  mismatch_notes: string;
+  /** Google's Search Suggestions (HTML), to be shown with the result */
+  suggestions: string;
+}
+
+/** Google search of one manufacturer row, shown in the Part Number Verification container. */
+interface GoogleSearch {
+  /** manufacturer + part number searched: an edited row never shows a stale result */
+  forKey: string;
+  busy: boolean;
+  error: string;
+  result: GoogleCheck | null;
+  sections: { title: string; specs: GoogleSpec[] }[];
+  suggestions: SafeHtml | null;
+  sub?: Subscription;
 }
 
 /** One Class (Noun + Modifier 1-3 combination) from GET class-dropdown/ (library/services/class_master.py). */
@@ -629,6 +689,13 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
   confirmError: Record<number, string> = {};
   confirmCanManual: Record<number, boolean> = {};
   confirmBusy: Record<number, boolean> = {};
+  /** Google specification searches, keyed by manufacturer row uuid */
+  private googleSearches: Record<number, GoogleSearch> = {};
+  /** rows whose number / manufacturer was just entered: searched after a short pause */
+  private googleTimers: Record<number, ReturnType<typeof setTimeout>> = {};
+  private googleKeyBeforeEdit: Record<number, string> = {};
+  private static readonly GOOGLE_DEBOUNCE_MS = 1000;
+  private readonly sanitizer = inject(DomSanitizer);
   private mpnRun = 0;
   private mpnSub?: Subscription;
 
@@ -1441,6 +1508,7 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
   }
 
   ngOnDestroy(): void {
+    this.clearGoogle();
     this.stopFit();
     this.resetAttrVerify();
     // tab closed / logged out: its saved state goes too (a browser refresh never destroys the page)
@@ -1521,13 +1589,20 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
   override onRowSaveManufacture(record: any): void {
     if (!record.material_number) record.material_number = this.formData.item_code ?? null;
     super.onRowSaveManufacture(record);
+    if (this.isAddManufacturerReference) this.googleAutoSearch(record);   // the row was accepted
   }
 
-  mfrCheck(record: any): 'Valid' | 'Review' {
-    const ok = record.material_number == this.formData.item_code
-      && !!record.manufacturer
-      && !!(record.manufacturer_part_number || '').trim();
-    return ok ? 'Valid' : 'Review';
+  override onRowEditInitManufacture(record: any): void {
+    super.onRowEditInitManufacture(record);
+    this.googleKeyBeforeEdit[record.uuid] = this.mpnKey(record);
+  }
+
+  /** Manufacturer Name column (read-only). Looked up by the selected manufacturer first, so the name follows
+   *  a change of the number at once; the name loaded with the record is used until the list has loaded. */
+  manufacturerName(record: any): string {
+    if (!record.manufacturer) return '';
+    return this.manufacturersList.find(mf => mf.id === record.manufacturer)?.manufacturer_name
+      || record.manufacturer_name || '';
   }
 
   // ---------- part number verification (Gemini + source evidence, backend) ----------
@@ -1597,6 +1672,7 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
     this.mpnRun++;
     this.mpnSub?.unsubscribe();
     this.mpnSub = undefined;
+    this.clearGoogle();
     this.mpnResults = {};
     this.mpnEvidenceOpen = {};
     this.mpnHistory = {};
@@ -1713,15 +1789,21 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
       }
       if (this.valueText(row)) continue;   // has a value: user-owned, never overwritten
 
-      row.value_id = a.value_id;
-      row.value_details = { id: a.value_id, item_value_description: a.value_text,
-                            item_value_abbreviation: a.value_abbreviation };
-      row.valueText = a.value_text;
-      if (a.datasource_id) row.datasource = a.datasource_id;
-      row.dataURL = a.source_url;
-      this.aiFilled.add(a.attribute_id);
-      this.aiFilledValue.set(a.attribute_id, a.value_id);
+      this.setSourcedValue(row, a);
     }
+  }
+
+  /** Put a value confirmed on a source page (with its source) in an attribute row, tagged "AI" until the user changes it. */
+  private setSourcedValue(row: any, a: Pick<MpnAttribute,
+    'attribute_id' | 'value_id' | 'value_text' | 'value_abbreviation' | 'datasource_id' | 'source_url'>): void {
+    row.value_id = a.value_id;
+    row.value_details = { id: a.value_id, item_value_description: a.value_text,
+                          item_value_abbreviation: a.value_abbreviation };
+    row.valueText = a.value_text;
+    if (a.datasource_id) row.datasource = a.datasource_id;
+    row.dataURL = a.source_url;
+    this.aiFilled.add(a.attribute_id);
+    this.aiFilledValue.set(a.attribute_id, a.value_id!);
   }
 
   isAiFilled(row: any): boolean {
@@ -1794,6 +1876,172 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
         this.confirmError[uuid] = 'Confirmation request failed.';
       },
     });
+  }
+
+  // ---------- Google specification search (Gemini, on the server): automatic after a part number is entered, or on click ----------
+
+  private static readonly SPEC_SECTIONS: { key: GoogleSpec['section']; title: string }[] = [
+    { key: 'ELECTRICAL', title: 'Electrical Specifications' },
+    { key: 'MECHANICAL', title: 'Mechanical Specifications' },
+    { key: 'TECHNICAL', title: 'Technical Specifications' },
+    { key: 'GENERAL', title: 'General Specifications' },
+  ];
+
+  /** The query the server searches for this row; the user only enters the part number. */
+  specQuery(record: any): string {
+    return `${(record?.manufacturer_part_number || '').trim()} specification`;
+  }
+
+  /** Searches of the rows as they are now, for the Part Number Verification container. */
+  get googleRows(): { record: any; search: GoogleSearch }[] {
+    return this.enrished_manufacturer_reference
+      .map((record: any) => ({ record, search: this.googleSearches[record.uuid] }))
+      .filter(x => x.search?.forKey === this.mpnKey(x.record));
+  }
+
+  trackGoogle(_: number, x: { record: any }): number {
+    return x.record.uuid;
+  }
+
+  isSearching(record: any): boolean {
+    const g = this.googleSearches[record.uuid];
+    return !!g?.busy && g.forKey === this.mpnKey(record);
+  }
+
+  /** A row was entered or its manufacturer / part number changed: search once, after a short pause. */
+  private googleAutoSearch(record: any): void {
+    const uuid = record.uuid;
+    const key = this.mpnKey(record);
+    const before = this.googleKeyBeforeEdit[uuid];
+    delete this.googleKeyBeforeEdit[uuid];
+    clearTimeout(this.googleTimers[uuid]);
+    if (!this.canVerify(record) || before === key) return;
+    this.googleTimers[uuid] = setTimeout(() => {
+      const row: any = this.enrished_manufacturer_reference.find(r => r.uuid === uuid);
+      if (row && this.mpnKey(row) === key) this.searchSpecs(row);
+    }, ItemMaster2.GOOGLE_DEBOUNCE_MS);
+  }
+
+  /** Search Specifications button: always a fresh search; brings its result into view. */
+  onSearchSpecs(record: any): void {
+    this.searchSpecs(record);
+    setTimeout(() => this.host.querySelector('.mpn-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+  }
+
+  /** Google Search for this exact part number. Only shows the result: attributes change when the user clicks Save. */
+  private searchSpecs(record: any): void {
+    if (!this.hasItem || !this.canVerify(record)) return;
+    clearTimeout(this.googleTimers[record.uuid]);
+    this.googleSearches[record.uuid]?.sub?.unsubscribe();
+    const search: GoogleSearch = { forKey: this.mpnKey(record), busy: true, error: '', result: null, sections: [], suggestions: null };
+    this.googleSearches[record.uuid] = search;
+    this.mpnPanelOpen = true;
+    search.sub = this.apiService.create<any>('mpn-verify/google', {
+      manufacturer_id: record.manufacturer,
+      mpn: (record.manufacturer_part_number || '').trim(),
+      item_code: this.formData.item_code,
+      template_id: this.formData.template_id,
+    }).subscribe({
+      next: (res: any) => {
+        const result = res as GoogleCheck;
+        search.busy = false;
+        search.result = result;
+        // a page Google did not read itself: the user has to tick the value
+        result.specifications.forEach(s => s.selected = s.page_read);
+        search.sections = ItemMaster2.SPEC_SECTIONS
+          .map(x => ({ title: x.title, specs: result.specifications.filter(s => s.section === x.key) }))
+          .filter(x => x.specs.length);
+        // Google's own HTML; shown in a sandboxed frame (no scripts, no access to this page)
+        search.suggestions = result.suggestions
+          ? this.sanitizer.bypassSecurityTrustHtml(`<base target="_blank">${result.suggestions}`) : null;
+      },
+      error: err => {
+        search.busy = false;
+        search.error = err?.error?.error || 'The search failed. Check the connection and try again.';
+      },
+    });
+  }
+
+  /** Cancel: discard everything proposed for this row, also an answer still on its way. */
+  cancelSpecs(record: any): void {
+    this.googleSearches[record.uuid]?.sub?.unsubscribe();
+    delete this.googleSearches[record.uuid];
+  }
+
+  private clearGoogle(): void {
+    Object.values(this.googleSearches).forEach(g => g.sub?.unsubscribe());
+    Object.values(this.googleTimers).forEach(t => clearTimeout(t));
+    this.googleSearches = {};
+    this.googleTimers = {};
+    this.googleKeyBeforeEdit = {};
+  }
+
+  private specTarget(s: GoogleSpec): any {
+    return s.attribute_id == null ? null : this.enrished_attributeForm.find(r => this.attrId(r) === s.attribute_id);
+  }
+
+  specCurrent(s: GoogleSpec): string {
+    return this.valueText(this.specTarget(s));
+  }
+
+  /** Save may fill this one: its attribute is empty (or "---") and the value is in the Value Master. */
+  canFillSpec(g: GoogleSearch, s: GoogleSpec): boolean {
+    const row = this.specTarget(s);
+    return !!g.result?.can_fill && s.status === 'MATCHED' && !!s.value_id && !!row && !this.isFilled(row);
+  }
+
+  /** What Save would do with a specification, for the attributes as they are now. */
+  specOutcome(g: GoogleSearch, s: GoogleSpec): { label: string; cls: string; title: string } {
+    const row = this.specTarget(s);
+    if (row && this.isFilled(row)) return { label: 'Kept existing value', cls: 'mpn-processing', title: 'Current value: ' + this.valueText(row) };
+    if (!row) return { label: 'Not in Value Master', cls: 'mpn-unverified', title: 'This class has no such attribute' };
+    if (s.status === 'REVIEW') return { label: 'Values differ', cls: 'mpn-partial', title: 'Different values were found for this attribute' };
+    if (s.status === 'DUPLICATE') return { label: 'Duplicate', cls: 'mpn-unverified', title: 'The same value is listed above' };
+    if (!s.value_id) return { label: 'Not in Value Master', cls: 'mpn-partial', title: 'The Value Master has no such value' };
+    if (!this.canFillSpec(g, s)) return { label: 'Not filled', cls: 'mpn-partial', title: 'The product does not match this material' };
+    return { label: 'To be filled', cls: 'mpn-verified', title: 'Filled when you click Save' };
+  }
+
+  specsToFill(g: GoogleSearch): GoogleSpec[] {
+    return (g.result?.specifications ?? []).filter(s => s.selected && this.canFillSpec(g, s));
+  }
+
+  /** Save: put the ticked values in their empty attributes, tagged AI. Save Draft / Submit then store the material. */
+  saveSpecs(g: GoogleSearch): void {
+    if (!this.specsToFill(g).length || !this.beginEdit()) return;
+    let filled = 0;
+    for (const s of this.specsToFill(g)) {
+      this.setSourcedValue(this.specTarget(s), {
+        attribute_id: s.attribute_id!, value_id: s.value_id, value_text: s.value_text,
+        value_abbreviation: s.value_abbreviation, datasource_id: s.datasource_id, source_url: s.source_url,
+      });
+      this.aiConflicts.delete(s.attribute_id!);   // the user has decided
+      filled++;
+    }
+    this.notify.success('Specifications added', `${filled} attribute(s) filled. Use Save Draft or Submit to store them.`);
+  }
+
+  specSource(type: string): string {
+    return type === 'MANUFACTURER' ? 'Manufacturer website' : type === 'DATASHEET' ? 'Manufacturer datasheet'
+      : 'Distributor / other website';
+  }
+
+  googleStatus(status: GoogleCheck['status']): { label: string; cls: string } {
+    switch (status) {
+      case 'VERIFIED': return { label: 'Verified', cls: 'mpn-verified' };
+      case 'PART_MISMATCH':
+      case 'MFR_MISMATCH': return { label: 'Not Verified', cls: 'mpn-invalid' };    // the message says which one
+      case 'NOT_FOUND': return { label: 'Not Found', cls: 'mpn-unverified' };
+      default: return { label: 'Not checked', cls: 'mpn-unverified' };
+    }
+  }
+
+  /** API status: Google itself, shown apart from the part number's verification status. */
+  googleApi(g: GoogleSearch): { label: string; cls: string } {
+    if (g.busy) return { label: 'Search in Progress', cls: 'mpn-processing' };
+    if (g.result?.api_status === 'CONNECTED') return { label: 'Connected', cls: 'mpn-verified' };
+    if (g.result?.api_status === 'QUOTA_EXCEEDED') return { label: 'Quota Exceeded', cls: 'mpn-partial' };
+    return { label: 'API Error', cls: 'mpn-invalid' };
   }
 
   toggleEvidence(record: any): void {

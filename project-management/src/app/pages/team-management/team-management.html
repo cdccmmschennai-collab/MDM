@@ -7,7 +7,7 @@
           <i class="pi pi-sitemap text-primary me-2"></i>
           <h5 class="mb-0 page-title">Team Management</h5>
           <button pButton type="button" class="ms-auto" icon="pi pi-plus" label="New team" size="small"
-            (click)="newTeamOpen = true"></button>
+            (click)="openNewTeam()"></button>
         </div>
       </div>
     </nav>
@@ -74,6 +74,20 @@
         <button pButton type="button" label="Cancel" severity="secondary" [outlined]="true" (click)="newTeamOpen = false"></button>
         <button pButton type="button" label="Create" icon="pi pi-check" [disabled]="!newCode.trim() || !newName.trim()"
           (click)="createTeam()"></button>
+      </ng-template>
+    </p-dialog>
+    <!-- New team clicked by a user who is not an Admin -->
+    <p-dialog styleClass="wf-scope" [(visible)]="adminOnlyOpen" header="Access denied" [modal]="true"
+      [style]="{ width: 'min(420px, 96vw)' }" [draggable]="false" [resizable]="false">
+      <div class="d-flex align-items-start gap-3" role="alert">
+        <i class="pi pi-lock text-danger fs-4" aria-hidden="true"></i>
+        <div>
+          <b>Only the Admin can create a new team.</b>
+          <div>Please contact your Admin if you need one.</div>
+        </div>
+      </div>
+      <ng-template pTemplate="footer">
+        <button pButton type="button" label="OK" (click)="adminOnlyOpen = false"></button>
       </ng-template>
     </p-dialog>
     <p-confirmdialog styleClass="wf-scope" />

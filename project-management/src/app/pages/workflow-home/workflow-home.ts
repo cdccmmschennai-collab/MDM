@@ -65,7 +65,8 @@ const SECTIONS: SectionConfig[] = [
   selector: 'app-workflow-home',
   imports: [SharedModule],
   templateUrl: './workflow-home.html',
-  styleUrl: './workflow-home.scss',
+  // the My Work page's own stylesheet first, so both pages always look the same
+  styleUrls: ['../my-work/my-work.scss', './workflow-home.scss'],
 })
 export class WorkflowHome implements OnInit, OnDestroy {
   sections: WorkflowSection[] = [];

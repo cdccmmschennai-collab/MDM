@@ -27,6 +27,8 @@ export class TeamManagement implements OnInit {
   newTeamOpen = false;
   newCode = '';
   newName = '';
+  /** "only the Admin can create a team" popup */
+  adminOnlyOpen = false;
 
   constructor(private workflow: WorkflowService, private notify: NotificationService,
               private confirm: ConfirmationService) {}
@@ -138,6 +140,16 @@ export class TeamManagement implements OnInit {
     this.workflow.updateTeam(team.id, { is_active: !team.is_active }).subscribe({
       next: t => this.replace(t),
       error: err => this.notify.error('Update failed', WorkflowService.message(err)),
+    });
+  }
+
+  /** "New team": the form for the Admin, a message for anyone else (Team Leaders...). The API refuses them too. */
+  openNewTeam(): void {
+    // asked again on each click: the cached answer may be of the user logged in before on this browser tab
+    this.workflow.refreshMe();
+    this.workflow.me().subscribe(me => {
+      if (me && !me.is_admin) this.adminOnlyOpen = true;
+      else this.newTeamOpen = true;      // no answer (null): the form as before, the API still decides
     });
   }
 
