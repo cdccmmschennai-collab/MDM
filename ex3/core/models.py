@@ -97,6 +97,8 @@ class LoginHistory(models.Model):
     session_id = models.UUIDField(unique=True, null=True, blank=True)  # JWT "sid" claim
     login_at = models.DateTimeField(auto_now_add=True)
     logout_at = models.DateTimeField(null=True, blank=True)
+    # last request of the session (core/auth.py); the end of a session whose user never clicked Logout
+    last_seen_at = models.DateTimeField(null=True, blank=True)
     logout_reason = models.CharField(max_length=10, choices=REASON_CHOICES, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=255, blank=True)

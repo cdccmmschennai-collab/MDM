@@ -9,6 +9,8 @@ import uuid
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import update_last_login
+from django.core.cache import cache
+from django.utils import timezone
 from rest_framework import exceptions
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
@@ -18,6 +20,10 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from core.models import LoginHistory
 
 SID_CLAIM = 'sid'
+
+LAST_SEEN_EVERY = 60        # seconds between two updates of LoginHistory.last_seen_at
+# GET requests the pages repeat by themselves (notification bell, edit lock, dashboard refresh): not the user working
+BACKGROUND_PATHS = ('/api/workflow/notifications/', '/api/workflow/tl/summary/', '/api/workflow/pm/summary/')
 
 
 def client_ip(request):
@@ -61,6 +67,16 @@ def session_closed(sid):
     return LoginHistory.objects.filter(session_id=sid, logout_at__isnull=False).exists()
 
 
+def record_activity(request, sid):
+    """Keeps the session's last_seen_at up to date (working hours in User History), at most once a minute."""
+    if not sid or request.path.startswith('/api/item-edit-lock/'):
+        return
+    if request.method == 'GET' and request.path.startswith(BACKGROUND_PATHS):
+        return
+    if cache.add(f'last-seen:{sid}', 1, LAST_SEEN_EVERY):
+        LoginHistory.objects.filter(session_id=sid, logout_at__isnull=True).update(last_seen_at=timezone.now())
+
+
 class TrackedTokenObtainPairSerializer(TokenObtainPairSerializer):
     """POST /api/token/ - records successful and failed logins."""
 
@@ -90,6 +106,12 @@ class TrackedTokenRefreshSerializer(TokenRefreshSerializer):
 
 class SessionJWTAuthentication(JWTAuthentication):
     """JWTAuthentication that also rejects access tokens of logged-out sessions."""
+
+    def authenticate(self, request):
+        result = super().authenticate(request)
+        if result:
+            record_activity(request, result[1].get(SID_CLAIM))
+        return result
 
     def get_validated_token(self, raw_token):
         token = super().get_validated_token(raw_token)

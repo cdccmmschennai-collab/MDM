@@ -397,3 +397,49 @@ class MyAccountTests(RoleTestBase):
         self.assertEqual(self.user.first_name, '')
         for url in (self.URL, '/api/my-login-history/'):
             self.assertEqual(APIClient().get(url).status_code, 401)
+
+
+class ProjectCodeTests(RoleTestBase):
+    """Second step of the login. Project 1100 comes from library migration 0015."""
+    URL = '/api/project-code/'
+
+    def test_every_user_can_open_project_1100(self):
+        for key in self.users:
+            resp = self.client_for(key).post(self.URL, {'project_code': ' 1100 '}, format='json')
+            self.assertEqual(resp.status_code, 200, key)
+            self.assertEqual(resp.json(), {'project_code': '1100', 'client_name': 'Abu Dhabi National Oil Company'})
+
+    def test_wrong_or_missing_code_is_refused(self):
+        for code in ('9999', '110', '', None):
+            resp = self.client_for('ce').post(self.URL, {'project_code': code}, format='json')
+            self.assertEqual(resp.status_code, 400, code)
+            self.assertIn('detail', resp.json())
+
+    def test_login_is_required(self):
+        self.assertEqual(APIClient().post(self.URL, {'project_code': '1100'}, format='json').status_code, 401)
+
+
+class LastSeenTests(RoleTestBase):
+    """LoginHistory.last_seen_at: when the session was last used (working hours in User History)."""
+
+    def setUp(self):
+        tokens = APIClient().post('/api/token/', {'username': 'ce', 'password': PASSWORD}, format='json').json()
+        self.refresh = tokens['refresh']
+        self.client = APIClient()
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+
+    def seen(self):
+        return LoginHistory.objects.get(username='ce').last_seen_at
+
+    def test_requests_of_the_user_are_recorded(self):
+        self.assertEqual(self.client.get('/api/me/').status_code, 200)
+        first = self.seen()
+        self.assertIsNotNone(first)
+        self.client.get('/api/me/')
+        self.assertEqual(self.seen(), first)        # not written again within the minute
+
+    def test_background_checks_are_not(self):
+        for url in ('/api/workflow/notifications/', '/api/workflow/tl/summary/'):
+            self.client.get(url)
+        self.client.post('/api/item-edit-lock/', {}, format='json')
+        self.assertIsNone(self.seen())

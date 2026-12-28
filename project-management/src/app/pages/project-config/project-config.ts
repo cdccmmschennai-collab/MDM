@@ -26,14 +26,8 @@ export class ProjectConfig extends BaseCrudComponent<ProjectConfigModel> {
   selectedSeqcodePrefix: number | null = null;
   delimiters = [
 
-
     { name: 'Comma (,)', key: ',' },
-    { name: 'Hyphen (-)', key: '-' },
-    { name: 'Pipe (|)', key: '|' },
-    { name: 'Space', key: ' ' },
-    { name: 'Underscore (_)', key: '_' }
-
-
+    { name: 'Space', key: ' ' }
   ];
 
   NMcodeList: number[] = [7, 8, 12];

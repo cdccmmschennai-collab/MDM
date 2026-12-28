@@ -1,0 +1,165 @@
+<app-page-layout class="wf-scope">
+
+  <div page-header>
+    <nav class="navbar bg-white gpheader">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center">
+          <i class="pi pi-users text-primary me-2"></i>
+          <h5 class="mb-0 page-title">User History</h5>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <div page-content>
+    <div class="container-fluid py-2">
+      <p-card>
+        <div class="wh-toolbar">
+          <div class="wh-filter">
+            <label>User Name</label>
+            <p-select [options]="users" optionLabel="name" optionValue="id" [(ngModel)]="user" [showClear]="true"
+              [filter]="true" filterBy="name" placeholder="All users" styleClass="wh-select"></p-select>
+          </div>
+          <div class="wh-filter">
+            <label>Daily Target</label>
+            <p-select [options]="targets" optionLabel="label" optionValue="value" [(ngModel)]="target"
+              [showClear]="true" placeholder="All" styleClass="wh-select"></p-select>
+          </div>
+          <div class="wh-filter">
+            <label>From</label>
+            <input pInputText type="date" [(ngModel)]="dateFrom" [max]="dateTo" />
+          </div>
+          <div class="wh-filter">
+            <label>To</label>
+            <input pInputText type="date" [(ngModel)]="dateTo" [min]="dateFrom" />
+          </div>
+          <div class="wh-actions">
+            <button pButton type="button" label="Search" icon="pi pi-search" (click)="search()"></button>
+            <button pButton type="button" label="Reset" icon="pi pi-refresh" severity="secondary" [outlined]="true"
+              (click)="reset()"></button>
+            <button *ngIf="canSetTargets" pButton type="button" label="Set Targets" icon="pi pi-flag" severity="secondary"
+              [outlined]="true" (click)="openTargets()"></button>
+          </div>
+        </div>
+
+        <p-table [value]="rows" [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [totalRecords]="total"
+          [paginator]="true" [rows]="pageSize" [first]="first" [rowsPerPageOptions]="[50, 100, 200]"
+          [loading]="loading" showGridlines [tableStyle]="{ 'min-width': '1100px' }"
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries" [showCurrentPageReport]="true">
+          <ng-template pTemplate="header">
+            <tr>
+              <th>Date</th>
+              <th>User Name</th>
+              <th>Login Time</th>
+              <th>Logout Time</th>
+              <th>Daily Target</th>
+              <th>Target Achievement</th>
+              <th>Completed Work</th>
+              <th>Pending Work</th>
+              <th>Working Hours</th>
+              <th>Activity History</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-r>
+            <tr>
+              <td class="wh-nowrap">{{ r.date | date: 'dd MMM yyyy' }}</td>
+              <td>{{ r.user_name }}<span class="uh-sub" *ngIf="r.role">{{ r.role }}</span></td>
+              <td class="wh-nowrap">{{ fmt(r.login_time) || '—' }}</td>
+              <td class="wh-nowrap"><ng-container *ngTemplateOutlet="logout; context: { $implicit: r }"></ng-container></td>
+              <td class="uh-num">{{ r.target ?? '—' }}</td>
+              <td><ng-container *ngTemplateOutlet="achievement; context: { $implicit: r }"></ng-container></td>
+              <td class="uh-num">{{ r.completed }}</td>
+              <td class="uh-num">{{ r.pending ?? '—' }}</td>
+              <td class="wh-nowrap">{{ hours(r.working_seconds) }}</td>
+              <td class="wh-nowrap">
+                <button pButton type="button" size="small" icon="pi pi-eye" [label]="'View (' + r.activities + ')'"
+                  [outlined]="true" [attr.aria-label]="'View activity of ' + r.user_name + ' on ' + r.date"
+                  (click)="view(r)"></button>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="10" class="wh-empty">No user activity for these filters.</td></tr>
+          </ng-template>
+        </p-table>
+      </p-card>
+    </div>
+  </div>
+
+</app-page-layout>
+
+<ng-template #logout let-r>
+  <ng-container *ngIf="r.logout_time; else noLogout">{{ fmt(r.logout_time) }}</ng-container>
+  <ng-template #noLogout>
+    <ng-container *ngIf="r.login_time; else none">
+      {{ r.session_open ? 'Session open' : 'No logout' }}<span class="uh-sub">Last active {{ fmt(r.last_active) }}</span>
+    </ng-container>
+  </ng-template>
+  <ng-template #none>—</ng-template>
+</ng-template>
+
+<ng-template #achievement let-r>
+  <p-tag *ngIf="r.target !== null; else noTarget" [value]="r.target_completed ? 'Completed' : 'Not completed'"
+    [severity]="r.target_completed ? 'success' : 'warn'"></p-tag>
+  <ng-template #noTarget>No target</ng-template>
+</ng-template>
+
+<!-- ---------- one user, one day ---------- -->
+<p-dialog styleClass="wf-scope" [(visible)]="detailOpen" [modal]="true" [style]="{ width: 'min(1000px, 96vw)' }"
+  [header]="detail ? detail.summary.user_name + ' · ' + (detail.summary.date | date: 'dd MMM yyyy') : ''">
+  <ng-container *ngIf="detail as d">
+    <dl class="uh-summary">
+      <div><dt>Login time</dt><dd>{{ fmt(d.summary.login_time) || '—' }}</dd></div>
+      <div><dt>Logout time</dt><dd><ng-container *ngTemplateOutlet="logout; context: { $implicit: d.summary }"></ng-container></dd></div>
+      <div><dt>Working hours</dt><dd>{{ hours(d.summary.working_seconds) }}</dd></div>
+      <div><dt>Daily target</dt><dd>{{ d.summary.target ?? '—' }}</dd></div>
+      <div><dt>Completed</dt><dd>{{ d.summary.completed }}</dd></div>
+      <div><dt>Pending</dt><dd>{{ d.summary.pending ?? '—' }}</dd></div>
+      <div><dt>Target achievement</dt><dd><ng-container *ngTemplateOutlet="achievement; context: { $implicit: d.summary }"></ng-container></dd></div>
+    </dl>
+    <p-table [value]="d.activities" showGridlines [paginator]="true" [rows]="25" [alwaysShowPaginator]="false">
+      <ng-template pTemplate="header">
+        <tr><th>Time</th><th>Action</th><th>Material Code</th><th>User</th><th>Status</th><th>Remarks</th></tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-a>
+        <tr>
+          <td class="wh-nowrap">{{ a.at | date: 'HH:mm:ss' }}</td>
+          <td class="wh-action">{{ a.action_label }}</td>
+          <td>{{ a.material_code }}</td>
+          <td>{{ a.subject_name }}</td>
+          <td class="wh-nowrap"><ng-container *ngIf="a.to_status">{{ a.from_status || '—' }} → {{ a.to_status }}</ng-container></td>
+          <td class="wh-remarks">{{ a.remarks }}</td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage">
+        <tr><td colspan="6" class="wh-empty">No activity recorded on this date.</td></tr>
+      </ng-template>
+    </p-table>
+  </ng-container>
+</p-dialog>
+
+<!-- ---------- daily targets ---------- -->
+<p-dialog styleClass="wf-scope" [(visible)]="targetsOpen" [modal]="true" [style]="{ width: 'min(520px, 96vw)' }"
+  [draggable]="false" header="Set daily target">
+  <div class="uh-field">
+    <label>Users</label>
+    <p-multiselect [options]="targetUsers" optionLabel="label" optionValue="id" [(ngModel)]="chosenUsers"
+      [filter]="true" filterBy="label" placeholder="Select users" appendTo="body" display="chip"
+      styleClass="w-100"></p-multiselect>
+  </div>
+  <div class="uh-field">
+    <label for="uh-target">Daily target (materials per day)</label>
+    <input id="uh-target" pInputText type="number" min="1" max="9999" step="1" [(ngModel)]="newTarget" />
+  </div>
+  <div class="uh-field">
+    <label for="uh-from">From</label>
+    <input id="uh-from" pInputText type="date" [(ngModel)]="targetFrom" [min]="today" />
+  </div>
+  <p class="uh-note">Applies from this date until another target is set. Past days keep their target.</p>
+  <ng-template pTemplate="footer">
+    <button pButton type="button" label="Cancel" severity="secondary" [outlined]="true"
+      (click)="targetsOpen = false"></button>
+    <button pButton type="button" label="Save" icon="pi pi-check" [disabled]="!targetsValid || savingTargets"
+      (click)="saveTargets()"></button>
+  </ng-template>
+</p-dialog>

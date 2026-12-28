@@ -16,6 +16,14 @@ export class Login implements OnInit {
   password: string = '';
   error = '';
 
+  projectCode = '';
+  projectBusy = false;
+
+  /** Logged in, project code still to be entered (also after a browser refresh at this step). */
+  get projectStep(): boolean {
+    return this.authService.isLoggedIn() && !this.authService.hasProject();
+  }
+
   /** Microsoft sign-in settings from the server; null = not set up (button hidden). */
   msConfig: MicrosoftLoginConfig | null = null;
   msBusy = false;
@@ -34,7 +42,7 @@ export class Login implements OnInit {
     this.msBusy = true;
     this.error = '';
     this.authService.loginWithMicrosoft(this.msConfig).subscribe({
-      next: () => { this.msBusy = false; this.router.navigate(['/']); },
+      next: () => { this.msBusy = false; this.askProjectCode(); },
       error: (err) => {
         this.msBusy = false;
         // closing the popup is not an error worth showing
@@ -46,6 +54,38 @@ export class Login implements OnInit {
     });
   }
 
+  /** Login succeeded: the template now shows the Project Code field (see projectStep). */
+  private askProjectCode(): void {
+    this.error = '';
+    this.password = '';
+    this.projectCode = '';
+  }
+
+  submitProjectCode(): void {
+    if (this.projectBusy) return;
+    const code = this.projectCode.trim();
+    if (!code) {
+      this.error = 'Project Code is required.';
+      return;
+    }
+    this.projectBusy = true;
+    this.error = '';
+    this.authService.openProject(code).subscribe({
+      next: () => { this.projectBusy = false; this.router.navigate(['/']); },
+      error: (err) => {
+        this.projectBusy = false;
+        this.error = err?.status === 401 ? 'Your session has expired. Please log in again.'
+          : err?.error?.detail || 'Could not check the Project Code. Please try again.';
+      },
+    });
+  }
+
+  /** Leave the project code step, e.g. to log in as another user. */
+  backToLogin(): void {
+    this.error = '';
+    this.authService.logout();
+  }
+
   login() {
     // // Dummy login check
     // if (this.username === 'admin' && this.password === 'admin') {
@@ -55,7 +95,7 @@ export class Login implements OnInit {
     // }
 
         this.authService.login(this.username, this.password).subscribe({
-          next: () => this.router.navigate(['/']),
+          next: () => this.askProjectCode(),
           error: (err) => this.error = 'Login failed'
         });
   

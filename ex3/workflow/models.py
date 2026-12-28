@@ -13,6 +13,7 @@ TeamMaterialClass  material class (noun + modifier1 of the template) -> team: a 
 ClassAssignment    a TL hands materials of one class (template) of their team's discipline to a team member:
                    FULL = the whole class to one user, SPLIT = a number of its materials. MaterialAssignment holds the
                    materials of each assignment (one row per material code, never two: no material is given twice).
+UserDailyTarget    the daily target of a user on a day (daily_targets.py).
 WorkflowEvent      append-only history: who saved, submitted, approved, rejected, and team / TL changes.
 
 The TL dashboard is not a per-TL record: it is the requests of the teams the logged-in user leads
@@ -240,3 +241,23 @@ class TLNotification(models.Model):
 
     def __str__(self):
         return f'{self.request.item_code_id} -> {self.recipient}'
+
+
+class UserDailyTarget(models.Model):
+    """The daily target (material codes) of one user on one day, kept so past results never change (daily_targets.py)."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='daily_targets')
+    date = models.DateField()
+    target = models.PositiveIntegerField()
+    # True: set by a TL / admin, applies from this day until the next one that was set. False: stored automatically
+    is_set = models.BooleanField(default=False)
+    set_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'mdm_user_daily_target'
+        ordering = ['-date', 'user_id']
+        constraints = [models.UniqueConstraint(fields=['user', 'date'], name='uq_user_daily_target')]
+
+    def __str__(self):
+        return f'{self.user} {self.date}: {self.target}'

@@ -54,6 +54,7 @@ import { TlDashboard } from './pages/tl-dashboard/tl-dashboard';
 import { ClassAssignment } from './pages/class-assignment/class-assignment';
 import { TeamManagement } from './pages/team-management/team-management';
 import { WorkflowHistory } from './pages/workflow-history/workflow-history';
+import { UserHistory } from './pages/user-history/user-history';
 import { WorkflowHome } from './pages/workflow-home/workflow-home';
 import { MyWork } from './pages/my-work/my-work';
 import { NewMaterialRequest } from './pages/new-material-request/new-material-request';
@@ -137,6 +138,7 @@ export const routes: Routes = [
       { path: 'class-assignment', component: ClassAssignment },
       { path: 'team-management', component: TeamManagement },
       { path: 'workflow-history', component: WorkflowHistory },
+      { path: 'user-history', component: UserHistory },
       // My Work: landing dashboard of the "user" role (see pageGuard) and the screens behind its cards.
       // The user's own lists and counts are not kept alive: they are read again on every visit, so a save, submit
       // or resubmit in the editor shows at once. My Drafts, Submitted Items and My Status open for whoever has My Work.
@@ -163,7 +165,7 @@ export const routes: Routes = [
       // of its own: it opens for anyone who can view at least one of these screens (see pageGuard).
       {
         path: 'workflow', component: WorkflowHome,
-        data: { viewIfAny: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'class-assignment', 'team-management', 'workflow-history'] },
+        data: { viewIfAny: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'class-assignment', 'team-management', 'workflow-history', 'user-history'] },
       },
 
     ]

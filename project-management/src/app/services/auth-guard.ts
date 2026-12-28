@@ -10,7 +10,8 @@ export class AuthGuard implements CanActivate,CanActivateChild  {
   constructor(private auth: AuthService, private router: Router) {}
 
   canActivate(): boolean {
-    if (this.auth.isLoggedIn()) {
+    // logged in without a project code yet: the login page asks for it
+    if (this.auth.isLoggedIn() && this.auth.hasProject()) {
       return true;
     }
     

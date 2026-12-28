@@ -385,7 +385,7 @@ def materials(user, search='', part_number='', status=''):
 
 # ---------------------------------------------------------------- Daily Production (My Work)
 
-DAILY_PRODUCTION_TARGET = 50        # material codes per user and day
+DAILY_PRODUCTION_TARGET = 50        # material codes per user and day, unless another one was set (daily_targets.py)
 
 
 def daily_production(user, day):

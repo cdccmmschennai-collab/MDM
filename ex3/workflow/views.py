@@ -21,6 +21,10 @@ TL         GET  notifications/                       own notifications: material
 All        GET  requests/<id>/                       detail + diff + history (only requests the user may see)
 Admin      teams/ (list, create, update), teams/<id>/leader/, teams/<id>/members/, teams/users/
 Admin, TL, PM  GET  history/?team=&action=&item_code=&user=&from=&to=   (+ history/export/)
+               GET  user-history/?user=&target=completed|not_completed&from=&to=&page=&page_size=   per user and day
+               GET  user-history/<user id>/?date=   that day's row and activities (user_history.py)
+Admin, TL      GET  user-targets/                    users whose daily target may be set, with today's target
+               POST user-targets/ {user_ids, target, date}   their target from that date on (daily_targets.py)
 """
 from datetime import timedelta
 from io import BytesIO
@@ -41,7 +45,7 @@ from core.models import User
 from core.permissions import IsAdminRole, PagePermission, user_is_admin
 from library.models import ItemSource
 
-from . import assignments, services, work_analysis
+from . import assignments, daily_targets, services, user_history, work_analysis
 from .diff import build_diff
 from .models import MaterialChangeRequest as MCR, Team, TeamMembership, TLNotification, WorkflowEvent
 from .permissions import CanEditMaterials, IsProjectManagerOrAdmin, IsReviewer, IsTeamLeaderOrAdmin
@@ -163,7 +167,7 @@ class DailyProductionView(APIView):
         names = assignments.class_names({r['template_id'] for r in rows})
         for r in rows:
             r['class_name'] = names.get(r['template_id'], '')
-        target = services.DAILY_PRODUCTION_TARGET
+        target = daily_targets.target_for(request.user, day)
         return Response({'date': day, 'target': target, 'worked': len(rows), 'completed': completed,
                          'percent': round(completed * 100 / target), 'results': rows})
 
@@ -589,3 +593,82 @@ class HistoryView(APIView):
                             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         resp['Content-Disposition'] = 'attachment; filename="workflow_history.xlsx"'
         return resp
+
+
+class UserHistoryView(APIView):
+    """User History: login / logout, daily target, work done, working hours and activities per user and day
+    (user_history.py, also who sees whom). With a user id: one day of that user."""
+    permission_classes = [IsReviewer]
+    DEFAULT_DAYS = 30
+
+    @staticmethod
+    def _date(request, name, default):
+        raw = request.query_params.get(name)
+        if not raw:
+            return default
+        try:
+            return parse_date(raw)
+        except ValueError:          # well formed but not a date (2026-02-31)
+            return None
+
+    def get(self, request, user_id=None):
+        users = user_history.visible_users(request.user)
+        today = timezone.now().date()
+        if user_id is not None:
+            user = get_object_or_404(users, pk=user_id)
+            day = self._date(request, 'date', today)
+            if day is None:
+                return self._bad_date()
+            row = next(iter(user_history.rows(request.user, [user], day, day)), None)
+            if row is None:
+                return Response({'error': 'No activity on this date.'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'summary': row, 'activities': user_history.activities(request.user, user, day)})
+
+        last = self._date(request, 'to', today)
+        first = self._date(request, 'from', last and last - timedelta(days=self.DEFAULT_DAYS))
+        if first is None or last is None:
+            return self._bad_date()
+        params = request.query_params
+        users = list(users)
+        chosen = [u for u in users if str(u.id) == params['user']] if params.get('user') else users
+        rows = user_history.rows(request.user, chosen, first, last)
+        wanted = {'completed': True, 'not_completed': False}.get(params.get('target'))
+        if wanted is not None:      # users without a daily target are in neither list
+            rows = [r for r in rows if r['target_completed'] is wanted]
+        try:
+            page = max(1, int(params.get('page', 1)))
+            size = min(MAX_PAGE_SIZE, max(1, int(params.get('page_size', 25))))
+        except ValueError:
+            page, size = 1, 25
+        return Response({'count': len(rows), 'page': page, 'page_size': size,
+                         'results': rows[(page - 1) * size: page * size],
+                         'users': [{'id': u.id, 'name': services.display_name(u)} for u in users],
+                         'can_set_targets': daily_targets.can_set(request.user)})
+
+    @staticmethod
+    def _bad_date():
+        return Response({'error': 'Dates must be YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class UserTargetsView(APIView):
+    """Daily targets (User History, Set Targets). Admin: every user with a target; TL: the members of their teams."""
+    permission_classes = [IsTeamLeaderOrAdmin]
+
+    def get(self, request):
+        users = daily_targets.settable_users(request.user)
+        today = timezone.now().date()
+        targets = daily_targets.Targets([u.pk for u in users], today, today)
+        return Response({'today': today, 'users': [
+            {'id': u.id, 'name': services.display_name(u), 'target': targets.get(u.id, today)} for u in users]})
+
+    def post(self, request):
+        raw = request.data.get('date')
+        try:
+            day = parse_date(str(raw)) if raw else timezone.now().date()
+        except ValueError:          # well formed but not a date (2026-02-31)
+            day = None
+        try:
+            count = daily_targets.set_targets(request.user, request.data.get('user_ids'), request.data.get('target'), day)
+        except services.WorkflowError as exc:
+            return error(exc)
+        return Response({'updated': count})

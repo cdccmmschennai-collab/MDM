@@ -1,5 +1,20 @@
 <div class="d-flex justify-content-center align-items-center vh-100">
   <div class="card p-4" style="width: 400px;">
+    <!-- Step 2, after a successful login: project code -->
+    <ng-container *ngIf="projectStep; else loginStep">
+      <h3 class="text-center">Project Code</h3>
+      <form (ngSubmit)="submitProjectCode()">
+        <div class="mb-3">
+          <label class="form-label" for="projectCode">Project Code</label>
+          <input type="text" id="projectCode" [(ngModel)]="projectCode" name="projectCode" class="form-control"
+            maxlength="8" autocomplete="off" placeholder="Enter Project Code" required>
+        </div>
+        <button class="btn btn-primary w-100" [disabled]="projectBusy">Continue</button>
+      </form>
+      <button type="button" class="btn btn-link w-100" (click)="backToLogin()">Back to Login</button>
+    </ng-container>
+    <!-- Step 1: username / password or Microsoft -->
+    <ng-template #loginStep>
     <h3 class="text-center">Login</h3>
     <form (ngSubmit)="login()">
       <div class="mb-3">
@@ -23,6 +38,7 @@
         {{ msBusy ? 'Signing in…' : 'Sign in with Microsoft' }}
       </button>
     </ng-container>
+    </ng-template>
       <div *ngIf="error" style="color:red;">{{ error }}</div>
   </div>
 </div>

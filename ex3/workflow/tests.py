@@ -1,20 +1,21 @@
 """Employee -> Team Leader approval of material changes (workflow app). Needs PostgreSQL."""
-from datetime import timedelta
+import uuid
+from datetime import datetime, timedelta
 from unittest import mock
 
 from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from core.models import Page, Role, RolePermission, User
+from core.models import LoginHistory, Page, Role, RolePermission, User
 from library.models import (
     AttributeMaster, ClassificationMaster, ClassificationMasterAttribute, ClassificationValueAttribute, DataSourceMaster,
     DisciplineMaster, ItemMaster, ItemMasterAttribute, ItemSource,
     ManufacturerDetails, ManufacturerReferenceDetails, MaterialGroup, NounMaster, UomMaster, ValueMaster,
 )
 from library.models import ClassificationValue, ModifierMaster
-from workflow import services
-from workflow.models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, TLNotification, WorkflowEvent
+from workflow import daily_targets, services
+from workflow.models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, TLNotification, UserDailyTarget, WorkflowEvent
 
 API = '/api/workflow/'
 
@@ -1160,3 +1161,154 @@ class AssignedOnlyMembersTests(DisciplineFixture):
         self.assertIsNone(services.assigned_only_team(self.emp3))   # not a Mechanical member
         Team.objects.filter(pk=self.mech.pk).update(assigned_only=False)   # switched off: as before
         self.assertIsNone(services.assigned_only_team(self.emp1))
+
+
+class UserHistoryTests(WorkflowTestCase):
+    """User History: per user and day the logins, target, work done, working hours and activities."""
+    URL = f'{API}user-history/'
+    DAY = datetime(2026, 12, 1)
+
+    def setUp(self):
+        super().setUp()
+        RolePermission.objects.update_or_create(role=self.role, page=Page.objects.get(route='my-work'),
+                                                defaults={'can_view': True})
+
+    def session(self, user, login, logout=None, seen=None):
+        """Times as (hour, minute) of DAY."""
+        at = lambda t: t and self.DAY + timedelta(hours=t[0], minutes=t[1])
+        s = LoginHistory.objects.create(user=user, username=user.username, status='success', session_id=uuid.uuid4(),
+                                        logout_at=at(logout), last_seen_at=at(seen))
+        LoginHistory.objects.filter(pk=s.pk).update(login_at=at(login))
+
+    def rows(self, viewer, **params):
+        r = self.api(viewer).get(self.URL, params)
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()['results']
+
+    def set_targets(self, by, users, target, date=None):
+        return self.api(by).post(f'{API}user-targets/', {'user_ids': [u.id for u in users], 'target': target,
+                                                         **({'date': str(date)} if date else {})}, format='json')
+
+    def day(self, viewer=None, user=None):
+        return self.rows(viewer or self.admin, user=(user or self.emp1).id, **{'from': '2026-12-01', 'to': '2026-12-01'})
+
+    def test_login_logout_and_working_hours(self):
+        self.session(self.emp1, (9, 0), logout=(11, 0))
+        self.session(self.emp1, (10, 0), logout=(12, 30))        # second browser at the same time: counted once
+        self.session(self.emp1, (14, 0), seen=(15, 15))          # tab closed without Logout
+        row, = self.day()
+        self.assertEqual((row['login_time'], row['logout_time'], row['last_active'], row['session_open']),
+                         ('2026-12-01T09:00:00', None, '2026-12-01T15:15:00', False))
+        self.assertEqual(row['working_seconds'], (3 * 60 + 30 + 75) * 60)
+
+    def test_logout_time_is_the_last_one(self):
+        self.session(self.emp1, (9, 0), logout=(11, 0))
+        self.session(self.emp1, (13, 0), logout=(17, 0))
+        self.assertEqual(self.day()[0]['logout_time'], '2026-12-01T17:00:00')
+
+    def test_session_over_midnight_is_split(self):
+        self.session(self.emp1, (23, 0), logout=(25, 30))
+        rows = self.rows(self.admin, user=self.emp1.id, **{'from': '2026-12-01', 'to': '2026-12-02'})
+        self.assertEqual([(r['date'], r['working_seconds']) for r in rows],
+                         [('2026-12-02', 5400), ('2026-12-01', 3600)])
+
+    def test_old_login_without_last_use_ends_at_the_last_action(self):
+        self.save(self.emp1)
+        WorkflowEvent.objects.filter(actor=self.emp1).update(at=self.DAY + timedelta(hours=10))
+        self.session(self.emp1, (9, 0))
+        self.session(self.emp1, (11, 0))                         # nothing known after this login
+        self.assertEqual(self.day()[0]['working_seconds'], 3600)
+
+    def test_target_and_work(self):
+        rid = self.submit(self.emp1)
+        self.save(self.emp1, code='1002')                        # a draft is not completed work
+        row, = self.rows(self.admin, user=self.emp1.id)
+        self.assertEqual((row['target'], row['completed'], row['pending'], row['target_completed'], row['activities']),
+                         (50, 1, 49, False, 3))
+        today = UserDailyTarget.objects.get(user=self.emp1).date
+        self.assertEqual(self.set_targets(self.admin, [self.emp1], 1).status_code, 200)
+        row, = self.rows(self.admin, target='completed')
+        self.assertEqual((row['user_id'], row['date'], row['pending'], row['target_completed']),
+                         (self.emp1.id, str(today), 0, True))
+        self.assertEqual(self.rows(self.admin, target='not_completed'), [])
+        # Team Leader and Project Manager have no target: their decisions are the work done
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/approve/', {}, format='json')
+        self.api(self.pm).post(f'{API}requests/{rid}/approve/', {}, format='json')
+        for reviewer in (self.mech_tl, self.pm):                 # the TL's role has My Work here
+            row, = self.rows(self.admin, user=reviewer.id)
+            self.assertEqual((row['target'], row['target_completed'], row['completed'], row['pending']),
+                             (None, None, 1, None))
+
+    def test_who_sees_whom(self):
+        for u in (self.admin, self.pm, self.mech_tl, self.emp1, self.emp3):
+            self.session(u, (9, 0), logout=(10, 0))
+        seen = lambda viewer: {r['username'] for r in self.rows(viewer, **{'from': '2026-12-01', 'to': '2026-12-01'})}
+        self.assertEqual(seen(self.admin), {'admin', 'pm', 'mechtl', 'emp1', 'emp3'})
+        self.assertEqual(seen(self.pm), {'pm', 'mechtl', 'emp1', 'emp3'})
+        self.assertEqual(seen(self.mech_tl), {'mechtl', 'emp1'})
+        self.assertEqual(self.day(self.mech_tl, self.emp3), [])
+        self.assertEqual(self.api(self.emp1).get(self.URL).status_code, 403)
+        self.assertEqual(self.api(self.mech_tl).get(f'{self.URL}{self.emp3.id}/').status_code, 404)
+
+    def test_details(self):
+        self.submit(self.emp1)
+        self.save(self.emp1, code='1002')
+        url = f'{self.URL}{self.emp1.id}/'
+        d = self.api(self.admin).get(url).json()
+        self.assertEqual([a['action'] for a in d['activities']], ['SAVED', 'SUBMITTED', 'SAVED'])
+        self.assertEqual(d['summary']['completed'], 1)
+        # drafts stay private, as in Workflow History
+        d = self.api(self.mech_tl).get(url).json()
+        self.assertEqual(([a['action'] for a in d['activities']], d['summary']['activities']), (['SUBMITTED'], 1))
+        self.session(self.emp1, (9, 0), logout=(10, 0))
+        d = self.api(self.admin).get(url, {'date': '2026-12-01'}).json()
+        self.assertEqual([(a['action'], a['at']) for a in d['activities']],
+                         [('LOGIN', '2026-12-01T09:00:00'), ('LOGOUT', '2026-12-01T10:00:00')])
+
+    def test_bad_dates(self):
+        for bad in ('nonsense', '2026-02-31'):
+            self.assertEqual(self.api(self.admin).get(self.URL, {'from': bad}).status_code, 400)
+            self.assertEqual(self.api(self.admin).get(f'{self.URL}{self.emp1.id}/', {'date': bad}).status_code, 400)
+
+    # ---------- daily targets per user and day ----------
+
+    def test_day_target_is_stored_and_past_days_never_change(self):
+        self.session(self.emp1, (9, 0))                          # a login today stores today's target ...
+        today = UserDailyTarget.objects.get(user=self.emp1).date
+        UserDailyTarget.objects.filter(user=self.emp1).update(date=today - timedelta(days=1))   # ... now yesterday's
+        self.assertEqual(self.set_targets(self.mech_tl, [self.emp1, self.emp2], 80).status_code, 200)
+        target = lambda user, day: daily_targets.target_for(user, day)
+        self.assertEqual([target(self.emp1, today + timedelta(days=n)) for n in (-1, 0, 1, 30)], [50, 80, 80, 80])
+        # a later one takes over from its own day
+        self.set_targets(self.admin, [self.emp1], 20, today + timedelta(days=7))
+        self.assertEqual([target(self.emp1, today + timedelta(days=n)) for n in (6, 7, 8)], [80, 20, 20])
+        self.assertEqual((target(self.emp2, today + timedelta(days=8)), target(self.emp4, today)), (80, 50))
+        # a new default does not touch stored days
+        with mock.patch('workflow.services.DAILY_PRODUCTION_TARGET', 60):
+            self.assertEqual((target(self.emp1, today - timedelta(days=1)), target(self.emp4, today)), (50, 60))
+        d = self.api(self.emp1).get(f'{API}my-work/daily-production/').json()      # same target in My Work
+        self.assertEqual(d['target'], 80)
+
+    def test_login_keeps_a_target_that_was_set(self):
+        self.set_targets(self.admin, [self.emp1], 30)
+        self.session(self.emp1, (9, 0))
+        self.session(self.mech_tl, (9, 0))                       # reviewers have none
+        t, = UserDailyTarget.objects.all()
+        self.assertEqual((t.user, t.target, t.is_set, t.set_by), (self.emp1, 30, True, self.admin))
+
+    def test_who_may_set_targets(self):
+        names = lambda u: [x['name'] for x in self.api(u).get(f'{API}user-targets/').json()['users']]
+        self.assertEqual(names(self.mech_tl), ['Emp1', 'Emp2'])
+        self.assertEqual(names(self.admin), ['Emp1', 'Emp2', 'Emp3', 'Emp4'])
+        self.assertEqual(self.set_targets(self.mech_tl, [self.emp1, self.emp3], 10).status_code, 403)    # other team
+        for u in (self.emp1, self.pm):
+            self.assertEqual(self.set_targets(u, [self.emp1], 10).status_code, 403)
+        self.assertEqual(self.set_targets(self.admin, [self.pm], 10).status_code, 403)                   # no target
+        self.assertFalse(UserDailyTarget.objects.exists())
+
+    def test_invalid_targets_are_refused(self):
+        for bad in (0, -5, 10000, 'x', 1.5, None, True):
+            self.assertEqual(self.set_targets(self.admin, [self.emp1], bad).status_code, 400, bad)
+        for bad in ('2026-02-31', 'x', '2020-01-01'):            # not a date / in the past
+            self.assertEqual(self.set_targets(self.admin, [self.emp1], 10, bad).status_code, 400, bad)
+        self.assertEqual(self.set_targets(self.admin, [], 10).status_code, 400)

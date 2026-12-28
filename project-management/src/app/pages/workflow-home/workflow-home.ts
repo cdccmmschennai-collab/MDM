@@ -56,6 +56,7 @@ const SECTIONS: SectionConfig[] = [
     title: 'Audit & History',
     cards: [
       { route: 'workflow-history', icon: 'pi pi-history', subtitle: 'Every submission and decision, by date' },
+      { route: 'user-history', icon: 'pi pi-users', subtitle: 'Logins, daily target, work done and hours, by user' },
     ],
   },
 ];

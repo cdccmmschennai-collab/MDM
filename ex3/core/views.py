@@ -97,6 +97,25 @@ class MeView(APIView):
         })
 
 
+class ProjectCodeView(APIView):
+    """
+    POST /api/project-code/ {project_code} - second step of the login, for every user: the code must be the one of
+    a saved Project Configuration. It opens the application; what the user may do there still follows the role.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from library.models import ProjectConfiguration
+        code = str(request.data.get('project_code') or '').strip()
+        if not code:
+            return Response({'detail': 'Project Code is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        project = ProjectConfiguration.objects.filter(project_code=code).first()
+        if project is None:
+            return Response({'detail': 'Invalid Project Code. Please try again.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response({'project_code': project.project_code, 'client_name': project.client_name})
+
+
 class MyAccountView(APIView):
     """My Profile and Account Settings (profile menu, every role): GET / PATCH the logged-in user's own account."""
     permission_classes = [IsAuthenticated]

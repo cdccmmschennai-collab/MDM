@@ -72,6 +72,38 @@ export interface WorkflowEventRow {
   at: string;
 }
 
+/** One user on one day (ex3/workflow/user_history.py). target / pending: null for users without a daily target. */
+export interface UserHistoryRow {
+  user_id: number; username: string; user_name: string; role: string | null;
+  date: string;
+  login_time: string | null;
+  /** null while the last session has no logout: it is still open, or was left at last_active */
+  logout_time: string | null;
+  last_active: string | null;
+  session_open: boolean;
+  target: number | null;
+  target_completed: boolean | null;
+  completed: number;
+  pending: number | null;
+  working_seconds: number;
+  activities: number;
+}
+
+export interface UserHistoryPage extends Page<UserHistoryRow> {
+  /** users the filter can offer */
+  users: { id: number; name: string }[];
+  can_set_targets: boolean;
+}
+
+/** Users whose daily target the logged-in TL / admin may set, with today's target. */
+export interface UserTargets { today: string; users: { id: number; name: string; target: number }[]; }
+
+export interface UserHistoryDetail {
+  summary: UserHistoryRow;
+  activities: (Pick<WorkflowEventRow, 'at' | 'action' | 'action_label' | 'material_code' | 'subject_name' | 'from_status'
+    | 'to_status' | 'remarks'>)[];
+}
+
 export interface DiffRow { field: string; label: string; current: string; proposed: string; changed: boolean; }
 export interface AttrDiffRow {
   attribute_id: number; attribute: string; current: string; proposed: string;
@@ -418,6 +450,24 @@ export class WorkflowService {
 
   historyExport(filter: Record<string, any>): Observable<Blob> {
     return this.http.get(`${this.base}history/export/`, { params: this.params(filter), responseType: 'blob' });
+  }
+
+  /** Per user and day. */
+  userHistory(filter: Record<string, any>): Observable<UserHistoryPage> {
+    return this.http.get<UserHistoryPage>(`${this.base}user-history/`, { params: this.params(filter) });
+  }
+
+  userHistoryDetail(userId: number, date: string): Observable<UserHistoryDetail> {
+    return this.http.get<UserHistoryDetail>(`${this.base}user-history/${userId}/`, { params: this.params({ date }) });
+  }
+
+  userTargets(): Observable<UserTargets> {
+    return this.http.get<UserTargets>(`${this.base}user-targets/`);
+  }
+
+  /** The daily target of these users from `date` on, until another one is set. */
+  setUserTargets(userIds: number[], target: number, date: string): Observable<{ updated: number }> {
+    return this.http.post<{ updated: number }>(`${this.base}user-targets/`, { user_ids: userIds, target, date });
   }
 
   // ---------- Admin: teams ----------
