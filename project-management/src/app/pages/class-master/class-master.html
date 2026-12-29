@@ -1,0 +1,74 @@
+<div class="mp-page">
+  <div class="pl-head">
+    <h2 class="mp-title">Class</h2>
+    <span class="pl-count" title="Classes">{{ rows.length | number }}</span>
+    <input pInputText class="pl-search" type="search" [(ngModel)]="search" (input)="table.filterGlobal(search, 'contains')"
+      placeholder="Class name or code…" aria-label="Search classes" />
+    <button appCan="create" type="button" class="pl-btn pl-btn-solid" (click)="openDialog()"><i class="pi pi-plus"></i> Add Class</button>
+  </div>
+  <p-table #table class="mp-table" [value]="rows" dataKey="id" [paginator]="true" [rows]="12" [rowsPerPageOptions]="[12, 20, 50]"
+    [globalFilterFields]="['class_code', 'class_name']" [loading]="loading" [tableStyle]="{ 'min-width': '50rem' }">
+    <ng-template pTemplate="header">
+      <tr><th>Class Code</th><th>Class Name</th><th>Noun</th><th>Modifier 1</th><th>Modifier 2</th><th>Modifier 3</th><th></th></tr>
+    </ng-template>
+    <ng-template pTemplate="body" let-row>
+      <tr>
+        <td class="pl-code">{{ row.class_code }}</td>
+        <td>{{ row.class_name }}</td>
+        <td>{{ row.noun_name }}</td>
+        <td>{{ row.modifier1_name || '–' }}</td>
+        <td>{{ row.modifier2_name || '–' }}</td>
+        <td>{{ row.modifier3_name || '–' }}</td>
+        <td><button appCan="edit" type="button" class="pl-btn pl-btn-small" (click)="openDialog(row)"
+            [attr.aria-label]="'Edit ' + row.class_name"><i class="pi pi-pencil"></i> Edit</button></td>
+      </tr>
+    </ng-template>
+    <ng-template pTemplate="emptymessage"><tr><td colspan="7" class="mp-empty">No class found.</td></tr></ng-template>
+  </p-table>
+</div>
+
+<p-dialog [(visible)]="dialogOpen" [modal]="true" [draggable]="false" [style]="{ width: '520px' }"
+  [breakpoints]="{ '640px': '95vw' }" [header]="isNew ? 'Add Class' : 'Edit Class ' + form.class_code">
+  <form class="cm-form" (ngSubmit)="save()" autocomplete="off">
+    <p-message *ngIf="error" severity="error" icon="pi pi-times-circle">{{ error }}</p-message>
+    <ng-container *ngIf="combinationEditable; else fixed">
+      <div>
+        <label for="cm_noun">Noun <span class="cm-req">*</span></label>
+        <p-select inputId="cm_noun" name="noun" [options]="nouns" [(ngModel)]="form.noun" optionLabel="noun_name" optionValue="id"
+          [filter]="true" placeholder="Select Noun" [virtualScroll]="true" [virtualScrollItemSize]="36" appendTo="body" [fluid]="true"></p-select>
+      </div>
+      <div>
+        <label for="cm_m1">Modifier 1</label>
+        <p-select inputId="cm_m1" name="modifier1" [options]="modifiers" [(ngModel)]="form.modifier1" (onChange)="onModifierChange(1)"
+          optionLabel="modifier_name" optionValue="id" [filter]="true" [showClear]="true" placeholder="Select Modifier"
+          [virtualScroll]="true" [virtualScrollItemSize]="36" appendTo="body" [fluid]="true"></p-select>
+      </div>
+      <div>
+        <label for="cm_m2">Modifier 2</label>
+        <p-select inputId="cm_m2" name="modifier2" [options]="modifiers" [(ngModel)]="form.modifier2" (onChange)="onModifierChange(2)"
+          optionLabel="modifier_name" optionValue="id" [filter]="true" [showClear]="true" [disabled]="!form.modifier1"
+          placeholder="Select Modifier" [virtualScroll]="true" [virtualScrollItemSize]="36" appendTo="body" [fluid]="true"></p-select>
+      </div>
+      <div>
+        <label for="cm_m3">Modifier 3</label>
+        <p-select inputId="cm_m3" name="modifier3" [options]="modifiers" [(ngModel)]="form.modifier3"
+          optionLabel="modifier_name" optionValue="id" [filter]="true" [showClear]="true" [disabled]="!form.modifier2"
+          placeholder="Select Modifier" [virtualScroll]="true" [virtualScrollItemSize]="36" appendTo="body" [fluid]="true"></p-select>
+      </div>
+    </ng-container>
+    <ng-template #fixed>
+      <div class="cm-hint">Noun and Modifiers of this class are shared with Project 1100 and cannot be changed here. The new name
+        shows in Project 1101 only.</div>
+    </ng-template>
+    <div>
+      <label for="cm_name">Class Name</label>
+      <input id="cm_name" name="class_name" pInputText [(ngModel)]="form.class_name" maxlength="100" [placeholder]="builtName" />
+      <span class="cm-hint">Leave empty to use the Noun and Modifiers.</span>
+    </div>
+    <div class="cm-hint">{{ isNew ? 'The Class Code is generated when you save.' : 'The Class Code never changes.' }}</div>
+    <div class="cm-foot">
+      <button type="button" class="pl-btn" (click)="dialogOpen = false">Cancel</button>
+      <button type="submit" class="pl-btn pl-btn-solid" [disabled]="saving"><i class="pi pi-save"></i> Save</button>
+    </div>
+  </form>
+</p-dialog>

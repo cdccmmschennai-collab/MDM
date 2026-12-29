@@ -2,6 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import AttributeValueCountsAPIView, AttributeValueSearchViewSet, AttributeVerifyAPIView, MpnConfirmAPIView, MpnGoogleCheckAPIView, MpnVerifyAPIView, MpnVerifyHistoryAPIView
 from .edit_lock import MaterialEditLockAPIView
+from .project_views import ProjectClassViewSet, ProjectMaterialViewSet
 from .views import ClassDropdownAPIView, ItemMasterAttachmentAPIView
 from .views import AttributeDuplicateReportExcelExport, AttributeDuplicateReportView, AttributeMaster1ViewSet, AttributeMasterViewSet, ClassificationMasterDropdownAPIView, ClassificationMasterViewSet, ClassificationMaster1ViewSet, ClassCompletionExcelExport, ClassCompletionView, ClassificationValueDropdownAPIView, ClassificationValueViewSet, ClassificationValue1ViewSet, ClearUploadFilesView, DataSourceMaster1ViewSet, DataSourceMasterViewSet, DisciplineMaster1ViewSet, DisciplineMasterViewSet,DownloadTemplate, DynamicItemAdvancedSearch, ExactDuplicateReportExcelExport, ExactDuplicateReportView, ItemAdvancedSearchExcelExport, ItemSearchExcelExport, ManufacturerSearchExcelExport, DynamicItemFuzzySearch, ItemCategoryMasterViewSet, ItemMasterAttributeValuesAPIView, ItemMasterDropdownAPIView, ItemMasterViewSet, ItemSource1ViewSet, ItemSourceViewSet, LongTextSearch, LongTextSearchExcelExport, ManufacturerDetailsViewSet, ManufacturerDetails1ViewSet, ManufacturerProfileViewSet, ManufacturerReferenceDetailsViewSet, ManufacturerReferenceDetails1ViewSet, MaterialGroup1ViewSet, MaterialGroupViewSet, ModifierMaster1ViewSet, ModifierMasterViewSet, NounMaster1ViewSet, NounMasterViewSet, PlaceholderReportExcelExport, PlaceholderReportView, ProjectConfigurationViewSet, ReportExcelExport, ReportView, SourceGapReportExcelExport, SourceGapReportView, StartDownloadData, TemplateMasterView, UniversalSearch, UploadJobStatusView,UploadTemplate , UomMaster1ViewSet, UomViewSet , ValueAdditionReportExcelExport, ValueAdditionReportView,AttributeValuesUnitsViewSet, ValueMaster1ViewSet, ValueMasterViewSet, downloadDetailReportView, dynamic_fuzzy_search, dynamic_fuzzy_search_v1, dynamic_fuzzy_search_v2, dynamic_fuzzy_search_v3
 
@@ -40,6 +41,9 @@ router.register(r'item-source', ItemSourceViewSet)
 router.register(r'item-source-1', ItemSource1ViewSet, basename='item-source-1')
 router.register(r'item-master', ItemMasterViewSet)
 router.register(r'data-source', DataSourceMasterViewSet)
+# Project 1101 (MM Auto Generate)
+router.register(r'project-materials', ProjectMaterialViewSet, basename='project-materials')
+router.register(r'project-classes', ProjectClassViewSet, basename='project-classes')
 router.register(r'data-source-1', DataSourceMaster1ViewSet, basename='data-source-1')
 
 

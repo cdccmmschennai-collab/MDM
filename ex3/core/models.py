@@ -100,6 +100,8 @@ class LoginHistory(models.Model):
     # last request of the session (core/auth.py); the end of a session whose user never clicked Logout
     last_seen_at = models.DateTimeField(null=True, blank=True)
     logout_reason = models.CharField(max_length=10, choices=REASON_CHOICES, blank=True)
+    # project opened in this session (second step of the login, core/project_rules.py)
+    project_code = models.CharField(max_length=8, null=True, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=255, blank=True)
 

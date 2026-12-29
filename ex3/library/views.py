@@ -205,6 +205,20 @@ class DisciplineMaster1ViewSet(DisciplineMasterViewSet):
     """Master 1 > Discipline 1: the same discipline records, under that screen's own permissions."""
     page_route = 'discipline-1'
 
+    def get_serializer_class(self):
+        from core.project_rules import is_auto_project
+        if is_auto_project(self.request):       # Project 1101 also shows the Discipline Code
+            from .serializers import ProjectDisciplineSerializer
+            return ProjectDisciplineSerializer
+        return super().get_serializer_class()
+
+    def list(self, request, *args, **kwargs):
+        from core.project_rules import is_auto_project
+        if is_auto_project(request):
+            from .services.project_codes import assign_discipline_codes
+            assign_discipline_codes()           # disciplines added since
+        return super().list(request, *args, **kwargs)
+
 
 class ItemCategoryMasterViewSet(UserTrackingModelViewSet):
     queryset = ItemCategoryMaster.objects.all().order_by('item_category')
@@ -355,6 +369,29 @@ class ManufacturerReferenceDetails1ViewSet(ManufacturerReferenceDetailsViewSet):
     """Master 1 > Manufacturer Reference 1: the same manufacturer reference records (same paging, search
     and filters), under that screen's own permissions."""
     page_route = 'manufacturer-reference-1'
+
+    def _is_auto_project(self):
+        from core.project_rules import is_auto_project
+        return is_auto_project(self.request)
+
+    def get_queryset(self):
+        if self._is_auto_project():             # Project 1101: the references of its own materials
+            from .project_search import references
+            return references()
+        return super().get_queryset()
+
+    def get_serializer_class(self):
+        if self._is_auto_project():
+            from .project_serializers import ReferenceSerializer
+            return ReferenceSerializer
+        return super().get_serializer_class()
+
+    @property
+    def search_fields(self):
+        if self._is_auto_project():
+            from .project_search import REFERENCE_FIELDS
+            return sorted(set(REFERENCE_FIELDS.values()))
+        return ManufacturerReferenceDetailsViewSet.search_fields
 
 
 class ProjectConfigurationViewSet(UserTrackingModelViewSet):
@@ -1006,6 +1043,10 @@ class ClassificationMasterDropdownAPIView(APIView):
         mod3 = request.GET.get('modifier3')        
 
         qs = ClassificationMaster.objects.all()
+        from core.project_rules import is_auto_project
+        if is_auto_project(request):
+            from library.services.class_master import visible_classes
+            qs = visible_classes()      # also the classes added on the Class page
 
         # Apply filters progressively
         if noun:
@@ -1644,6 +1685,10 @@ class dynamic_fuzzy_search_v3(APIView):
         return lookup_map.get(operator, f"{field}__icontains")  # default fallback
 
     def post(self, request):
+        from core.project_rules import is_auto_project
+        if is_auto_project(request):
+            from library.project_search import search_references
+            return search_references(self, request)
         table = request.data.get("table")
         if table != "manufacturer_reference":
             return Response({"error": "Unsupported table"}, status=400)
@@ -1757,6 +1802,10 @@ class DynamicItemFuzzySearch(APIView):
         return lookup_map.get(operator, f"{field}__icontains")
 
     def post(self, request):
+        from core.project_rules import is_auto_project
+        if is_auto_project(request):
+            from library.project_search import search_items
+            return search_items(self, request)
         filters = request.data.get("filters", [])
 
         if not isinstance(filters, list):
@@ -1996,6 +2045,11 @@ class ItemMasterAttributeValuesAPIView(APIView):
         if not attribute_id:
             return Response({'error': 'attribute_id is required'}, status=status.HTTP_400_BAD_REQUEST)
 
+        from core.project_rules import is_auto_project
+        if is_auto_project(request):
+            from library.project_search import attribute_values
+            return Response(attribute_values(template_id, attribute_id))
+
         # data_mode: 'enriched' -> ItemMaster attributes (only when the toggle asks for it),
         # anything else (incl. missing) -> existing source ClassificationValue attributes
         if request.GET.get('data_mode') != 'enriched':
@@ -2138,6 +2192,10 @@ class DynamicItemAdvancedSearch(APIView):
         return lookup_map.get(operator, f"{field}__icontains")
 
     def post(self, request):
+        from core.project_rules import is_auto_project
+        if is_auto_project(request):
+            from library.project_search import advanced_item_search
+            return advanced_item_search(self, request)
         filters = request.data.get("filters", [])
 
         if not isinstance(filters, list):

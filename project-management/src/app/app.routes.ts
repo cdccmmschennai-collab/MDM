@@ -1,5 +1,5 @@
-import { NgModule } from '@angular/core';
-import { RouterModule, Routes } from '@angular/router';
+import { NgModule, inject } from '@angular/core';
+import { RedirectCommand, Router, RouterModule, Routes } from '@angular/router';
 import { Login } from './pages/login/login';
 import { StudentComponent } from './pages/student/student';
 import { HTTP_INTERCEPTORS, HttpClientModule } from '@angular/common/http';
@@ -12,6 +12,7 @@ import { Attributes } from './pages/attributes/attributes'
 import { AttributeMaster1 } from './pages/attribute-master-1/attribute-master-1';
 import { AttributeValues } from './pages/attribute-values/attribute-values';
 import { AuthGuard } from './services/auth-guard';
+import { AuthService } from './services/auth.service';
 import { pageGuard } from './services/page-guard';
 import { UserManagement } from './pages/user-management/user-management';
 import { RolePermissions } from './pages/role-permissions/role-permissions';
@@ -70,6 +71,18 @@ import { MyStatus } from './pages/my-status/my-status';
 import { DailyProductionPage } from './pages/daily-production/daily-production';
 import { WorkAnalysisPage } from './pages/work-analysis/work-analysis';
 import { AuditTrail } from './pages/audit-trail/audit-trail';
+import { ProjectMyWork } from './pages/project-my-work/project-my-work';
+import { ProjectMaterialList } from './pages/project-material-list/project-material-list';
+import { ProjectMyStatus } from './pages/project-my-status/project-my-status';
+import { ProjectDailyProduction } from './pages/project-daily-production/project-daily-production';
+import { ProjectMaterialEntry } from './pages/project-material-entry/project-material-entry';
+import { ProjectManufacturerReference } from './pages/project-manufacturer-reference/project-manufacturer-reference';
+import { ClassMasterPage } from './pages/class-master/class-master';
+
+/** Route used only while Project 1101 (MM Auto Generate) is open; otherwise the router goes on to the next match. */
+const inAutoProject = [() => inject(AuthService).isAutoProject()];
+/** Material Code Generation of Project 1101: Material Enrichment Update, ready for a new material. */
+const toNewMaterial = () => new RedirectCommand(inject(Router).createUrlTree(['/item-master-2']), { state: { show: 'new' } });
 
 export const routes: Routes = [
   { path: 'login', component: Login },
@@ -84,6 +97,18 @@ export const routes: Routes = [
     children: [
       // Landing page: pageGuard redirects to the first screen the role can view
       { path: '', pathMatch: 'full', children: [] },
+      // Project 1101: its own screens, before the Project 1100 ones of the same path
+      { path: 'my-work', component: ProjectMyWork, canMatch: inAutoProject, data: { keepAlive: false } },
+      { path: 'enrichment-queue', canMatch: inAutoProject, canActivate: [toNewMaterial], children: [] },
+      { path: 'all-drafts', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'queue' } },
+      { path: 'my-drafts', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'drafts' } },
+      { path: 'submitted-items', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'submitted' } },
+      { path: 'my-status', component: ProjectMyStatus, canMatch: inAutoProject, data: { keepAlive: false } },
+      { path: 'daily-production', component: ProjectDailyProduction, canMatch: inAutoProject, data: { keepAlive: false } },
+      { path: 'item-master-2', component: ProjectMaterialEntry, canMatch: inAutoProject },
+      { path: 'item-master-2/:tab', component: ProjectMaterialEntry, canMatch: inAutoProject },
+      { path: 'manufacturer-reference-1', component: ProjectManufacturerReference, canMatch: inAutoProject, data: { keepAlive: false } },
+      { path: 'class-master', component: ClassMasterPage, canMatch: inAutoProject },
       // { path: '', redirectTo: 'student', pathMatch: 'full' },
       { path: 'students', component: StudentComponent },
       { path: 'books', component: BookList },

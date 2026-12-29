@@ -43,6 +43,9 @@ class UserMenuView(APIView):
 
     def get(self, request):
         user = request.user
+        from core import project_rules
+        if project_rules.is_auto_project(request):      # Project 1101: the same screens for every user
+            return Response(project_rules.menu(request))
 
         def item(page, flags):
             return {
@@ -101,6 +104,7 @@ class ProjectCodeView(APIView):
     """
     POST /api/project-code/ {project_code} - second step of the login, for every user: the code must be the one of
     a saved Project Configuration. It opens the application; what the user may do there still follows the role.
+    The code is kept on the login session: Project 1101 has its own screens and rights (core/project_rules.py).
     """
     permission_classes = [IsAuthenticated]
 
@@ -113,6 +117,9 @@ class ProjectCodeView(APIView):
         if project is None:
             return Response({'detail': 'Invalid Project Code. Please try again.'},
                             status=status.HTTP_400_BAD_REQUEST)
+        sid = request.auth.get(SID_CLAIM) if hasattr(request.auth, 'get') else None
+        if sid:
+            LoginHistory.objects.filter(session_id=sid).update(project_code=project.project_code)
         return Response({'project_code': project.project_code, 'client_name': project.client_name})
 
 

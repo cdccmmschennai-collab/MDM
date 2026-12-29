@@ -72,6 +72,7 @@
 
                     <ng-template pTemplate="header">
                         <tr>
+                            <th pResizableColumn *ngIf="showCode">Discipline Code</th>
                             <th pResizableColumn>Discipline</th>
                             <th style="width: 110px;" class="text-center">Actions</th>
                         </tr>
@@ -79,6 +80,7 @@
 
                     <ng-template pTemplate="body" let-record>
                         <tr>
+                            <td *ngIf="showCode">{{ record.discipline_code }}</td>
                             <td>{{ record.discipline }}</td>
                             <td class="text-center">
                                 <div class="dm1-row-actions">
@@ -94,7 +96,7 @@
 
                     <ng-template #emptymessage>
                         <tr>
-                            <td colspan="2" class="dm1-empty">
+                            <td [attr.colspan]="showCode ? 3 : 2" class="dm1-empty">
                                 <i class="pi pi-inbox"></i>
                                 <div>No record found.</div>
                             </td>

@@ -60,6 +60,14 @@ def get_role_perm(request, route):
 
 
 def user_can(request, route, verb):
+    from core.project_rules import allows, is_auto_project
+    if is_auto_project(request):        # Project 1101 has its own rules, also for Admins
+        return allows(request, route, verb)
+    return role_can(request, route, verb)
+
+
+def role_can(request, route, verb):
+    """The right given by the user's role, whatever the project."""
     if user_is_admin(request.user):
         return True
     perm = get_role_perm(request, route)
@@ -91,7 +99,8 @@ class PagePermission(permissions.BasePermission):
         user = request.user
         if not user or not user.is_authenticated:
             return False
-        if user_is_admin(user):
+        from core.project_rules import is_auto_project
+        if user_is_admin(user) and not is_auto_project(request):
             return True
 
         routes = self._routes(request, view)
@@ -133,4 +142,5 @@ class IsAdminRole(permissions.BasePermission):
     """Only superusers or users with an admin role."""
 
     def has_permission(self, request, view):
-        return user_is_admin(request.user)
+        from core.project_rules import is_auto_project
+        return user_is_admin(request.user) and not is_auto_project(request)

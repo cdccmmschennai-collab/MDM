@@ -1,7 +1,8 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { NgForm } from '@angular/forms';
 import { SharedModule } from '../../shared/shared-module';
 import { ImportExcel } from '../../shared/import-excel/import-excel';
+import { AuthService } from '../../services/auth.service';
 import { Discipline } from '../discipline/discipline';
 import { Master1DeleteConfirm } from '../../shared/master1-delete-confirm/master1-delete-confirm';
 
@@ -21,6 +22,9 @@ import { Master1DeleteConfirm } from '../../shared/master1-delete-confirm/master
 })
 export class Discipline1 extends Discipline {
   override endpoint = 'discipline-1';
+
+  /** Project 1101 also shows the Discipline Code used in its Material Codes. */
+  readonly showCode = inject(AuthService).isAutoProject();
 
   // UI-only state
   showFormDialog = false;

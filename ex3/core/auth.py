@@ -110,8 +110,16 @@ class SessionJWTAuthentication(JWTAuthentication):
     def authenticate(self, request):
         result = super().authenticate(request)
         if result:
+            if request.path.startswith('/api/workflow/') and self._is_auto_project(result[1]):
+                raise exceptions.PermissionDenied('The approval workflow is not used in Project 1101.')
             record_activity(request, result[1].get(SID_CLAIM))
         return result
+
+    @staticmethod
+    def _is_auto_project(token):
+        from core.project_rules import AUTO_PROJECT
+        sid = token.get(SID_CLAIM)
+        return bool(sid) and LoginHistory.objects.filter(session_id=sid, project_code=AUTO_PROJECT).exists()
 
     def get_validated_token(self, raw_token):
         token = super().get_validated_token(raw_token)

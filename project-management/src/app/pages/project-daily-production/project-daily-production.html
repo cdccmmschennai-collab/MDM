@@ -1,0 +1,63 @@
+<div class="mp-page">
+  <a class="mp-home" routerLink="/my-work"><span aria-hidden="true">‹</span> Home</a>
+
+  <div class="dp-head">
+    <h2 class="mp-title">Daily Production</h2>
+    <div class="dp-date">
+      <label for="dp-date">Date</label>
+      <input id="dp-date" pInputText type="date" [ngModel]="date" (ngModelChange)="onDate($event)" [max]="data?.today ?? ''" />
+      <button pButton type="button" label="Today" severity="secondary" [outlined]="true" (click)="load()"></button>
+    </div>
+  </div>
+
+  <div class="dp-error" *ngIf="error" role="alert"><i class="pi pi-times-circle"></i> {{ error }}</div>
+
+  <ng-container *ngIf="data as d">
+    <section class="dp-box dp-figures" aria-labelledby="dp-codes-title">
+      <h3 id="dp-codes-title">Material Codes generated</h3>
+      <dl><div *ngFor="let f of figures"><dt>{{ f.label }}</dt><dd>{{ f.count | number }}</dd></div></dl>
+      <p>Each material you submitted counts once, on the day its Material Code was generated.</p>
+    </section>
+
+    <!-- ---------- the Material Codes of the day ---------- -->
+    <section class="dp-box" aria-labelledby="dp-details-title">
+      <h3 id="dp-details-title">{{ d.date | date: 'dd MMM yyyy' }} · {{ d.results.length | number }} material {{ d.results.length === 1 ? 'code' : 'codes' }}</h3>
+      <p-table class="mp-table" [value]="d.results" [paginator]="true" [alwaysShowPaginator]="false" [rows]="25" [loading]="loading"
+        dataKey="id" [tableStyle]="{ 'min-width': '700px' }">
+        <ng-template pTemplate="header">
+          <tr><th>Material Code</th><th>Short Description</th><th>Class</th><th>Discipline</th><th>Time</th></tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td class="pl-code">{{ row.material_code }}</td><td>{{ row.short_desc }}</td><td>{{ row.class_name }}</td>
+            <td>{{ row.discipline_name }}</td><td class="mp-time">{{ row.submitted_date | date: 'HH:mm' }}</td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr><td colspan="5" class="mp-empty">You generated no Material Codes on this date.</td></tr>
+        </ng-template>
+      </p-table>
+    </section>
+
+    <!-- ---------- count per day ---------- -->
+    <section class="dp-box" aria-labelledby="dp-days-title">
+      <h3 id="dp-days-title">Daily summary</h3>
+      <p-table class="mp-table" [value]="d.days" [paginator]="true" [alwaysShowPaginator]="false" [rows]="10" dataKey="day">
+        <ng-template pTemplate="header">
+          <tr><th>Date</th><th>Material Codes generated</th><th style="width: 1%">Action</th></tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td class="mp-nowrap">{{ row.day | date: 'dd MMM yyyy' }}{{ row.day === d.today ? ' (today)' : '' }}</td>
+            <td class="pl-code">{{ row.count | number }}</td>
+            <td><button type="button" class="pl-btn pl-btn-small" (click)="load(row.day)" [disabled]="row.day === d.date"
+                [attr.aria-label]="'Show ' + row.day"><i class="pi pi-eye"></i> Show</button></td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr><td colspan="3" class="mp-empty">You have not generated any Material Codes yet.</td></tr>
+        </ng-template>
+      </p-table>
+    </section>
+  </ng-container>
+</div>

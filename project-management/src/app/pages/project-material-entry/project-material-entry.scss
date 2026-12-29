@@ -1,0 +1,39 @@
+/* Extras of the Project 1101 page; everything else comes from ../item-master-2/item-master-2.scss (loaded first). */
+.pe-body { display: flex; flex-direction: column; gap: 12px; }
+.pe-loading { opacity: 0.5; }
+
+/* Material Code, below the Short Description once it is generated */
+.pe-result {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: fit-content; max-width: 100%; margin: 6px 0;
+  padding: 6px 14px; background: #e6f4ea; border: 1px solid #b7dfc2; border-radius: 6px; font-size: 12.5px;
+}
+.pe-result-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #17713a; }
+.pe-code { font-size: 20px; font-weight: 700; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; color: #1f2d3d; }
+
+/* PO Text: generated, read only (grey); size and font of the text boxes beside it (textarea.im2-ta of Project 1100) */
+.pe-po {
+  flex: 1 1 200px; min-height: 200px; width: 100%; overflow: auto; padding: 6px 8px; box-sizing: border-box;
+  background: #f3f5f8; border: 1px solid #e2e6ec; border-radius: 6px; font-size: 12.5px; line-height: 1.5; color: #1f2d3d;
+  table { border-collapse: collapse; }
+  table, td { font: inherit; color: inherit; }
+  td { padding: 0; vertical-align: top; }
+  td:nth-child(2) { padding: 0 8px 0 16px; }
+  td:last-child { overflow-wrap: anywhere; white-space: pre-wrap; }
+  &:focus-visible { outline: 2px solid #f57c00; outline-offset: 1px; }
+}
+.pe-po-name { white-space: nowrap; }
+
+.pe-question { display: flex; align-items: center; gap: 12px; font-size: 14px; .pi { font-size: 22px; color: #f57c00; } }
+.pe-question-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.pe-pending { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pe-missing { outline: 1px solid #c62828; outline-offset: -1px; border-radius: 6px; }
+
+.pe-remove {
+  padding: 0 4px; background: none; border: 0; color: #7a8696; cursor: pointer;
+  .pi { font-size: 11px; }
+  &:hover, &:focus-visible { color: #f57c00; }
+}
+
+.pe-add { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.pe-add p-select { flex: 0 1 280px; min-width: 0; }

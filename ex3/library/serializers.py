@@ -226,6 +226,12 @@ class DisciplineMasterSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_date', 'modified_date','created_by', 'modified_by']
 
+class ProjectDisciplineSerializer(DisciplineMasterSerializer):
+    """Discipline page in Project 1101: with the Discipline Code used in its Material Codes."""
+    class Meta(DisciplineMasterSerializer.Meta):
+        fields = [*DisciplineMasterSerializer.Meta.fields, 'discipline_code']
+        read_only_fields = fields
+
 class ItemCategoryMasterSerializer(serializers.ModelSerializer):
     class Meta:
         model = ItemCategoryMaster

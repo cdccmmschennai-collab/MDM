@@ -1,0 +1,49 @@
+<div class="mp-page">
+  <a class="mp-home" routerLink="/my-work"><span aria-hidden="true">‹</span> Home</a>
+  <div class="pl-head">
+    <h2 class="mp-title">{{ texts.title }}</h2>
+    <span class="pl-count" title="Materials">{{ total | number }}</span>
+    <input pInputText class="pl-search" type="search" [(ngModel)]="search" (keyup.enter)="load()" (search)="load()"
+      [placeholder]="list === 'submitted' ? 'Material code, description, part number…' : 'Description, class, part number…'" aria-label="Search materials" />
+    <button type="button" class="pl-btn" (click)="load()"><i class="pi pi-search"></i> Search</button>
+    <button *ngIf="list === 'queue'" type="button" class="pl-btn pl-btn-solid" (click)="add()"><i class="pi pi-plus"></i> New Material</button>
+  </div>
+  <p-table class="mp-table" [value]="rows" dataKey="id" [lazy]="true" (onLazyLoad)="load($event)" [paginator]="true"
+    [first]="first" [rows]="pageSize" [rowsPerPageOptions]="[12, 20, 50]" [totalRecords]="total" [loading]="loading"
+    [tableStyle]="{ 'min-width': '60rem' }">
+    <ng-template pTemplate="header">
+      <tr>
+        <th *ngIf="list === 'submitted'">Material Code</th>
+        <th>Short Description</th><th>Class</th><th>Discipline</th>
+        <th *ngIf="list !== 'submitted'">Created</th>
+        <th>{{ list === 'submitted' ? 'Submitted' : 'Last Updated' }}</th>
+        <th>Status</th>
+        <th style="width: 1%">Action</th>
+      </tr>
+    </ng-template>
+    <ng-template pTemplate="body" let-row>
+      <tr class="pl-row" (click)="open(row)">
+        <td *ngIf="list === 'submitted'" class="pl-code">{{ row.material_code }}</td>
+        <td>{{ row.short_desc }}</td>
+        <td>{{ row.class_name }}</td>
+        <td>{{ row.discipline_name || '–' }}</td>
+        <td *ngIf="list !== 'submitted'" class="mp-time">{{ row.created_date | date: 'dd MMM yyyy, HH:mm' }}</td>
+        <td class="mp-time">{{ (list === 'submitted' ? row.submitted_date : row.modified_date) | date: 'dd MMM yyyy, HH:mm' }}
+          <span class="mp-date" *ngIf="list === 'queue'">{{ row.modified_by_username }}</span></td>
+        <td><span class="pl-status" [class.pl-draft]="!row.material_code">{{ row.status }}</span></td>
+        <td class="mp-nowrap" (click)="$event.stopPropagation()">
+          <button type="button" class="pl-btn pl-btn-small" (click)="open(row)"
+            [attr.aria-label]="(list === 'submitted' ? 'Open ' : list === 'drafts' ? 'Continue ' : 'Enrich ') + (row.material_code || row.short_desc)">
+            <i class="pi" [ngClass]="list === 'submitted' ? 'pi-eye' : 'pi-pencil'"></i>
+            {{ list === 'submitted' ? 'Open' : list === 'drafts' ? 'Continue' : 'Enrich' }}</button>
+          <button *ngIf="list === 'drafts'" type="button" class="pl-btn pl-btn-small pl-btn-delete" (click)="remove(row)"
+            [attr.aria-label]="'Delete ' + row.short_desc"><i class="pi pi-trash"></i> Delete</button>
+        </td>
+      </tr>
+    </ng-template>
+    <ng-template pTemplate="emptymessage">
+      <tr><td colspan="7" class="mp-empty">{{ emptyText }}</td></tr>
+    </ng-template>
+  </p-table>
+  <p-confirmdialog *ngIf="list === 'drafts'" key="draftDelete" styleClass="wf-scope" />
+</div>

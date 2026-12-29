@@ -1,0 +1,32 @@
+/* List pages of Project 1101 (All Drafts, My Draft, Submitted, Class, Manufacturer Reference): the My Work page look plus a
+   header with search and actions. */
+@use './my-work-page';
+
+.pl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.9rem; }
+.pl-head .mp-title { margin: 0; }
+.pl-count { padding: 0.15rem 0.7rem; border-radius: 999px; background: #f57c00; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pl-search { margin-left: auto; width: 280px; max-width: 100%; }
+.pl-code { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.pl-btn {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.95rem;
+  background: #fff; border: 1px solid #f57c00; border-radius: 6px; color: #f57c00; font-weight: 500; cursor: pointer;
+
+  &:hover:not(:disabled) { background: #fff3e6; border-color: #e06f00; color: #e06f00; }
+  &:disabled { opacity: 0.55; cursor: default; }
+  &:focus-visible { outline: 2px solid #f57c00; outline-offset: 2px; }
+}
+.pl-btn-solid {
+  background: #f57c00; color: #fff;
+  &:hover:not(:disabled) { background: #e06f00; color: #fff; }
+}
+.pl-btn-small { padding: 0.25rem 0.6rem; }
+
+.pl-status { padding: 0.1rem 0.55rem; border-radius: 999px; background: #e6f4ea; color: #17713a; font-size: 0.85em; font-weight: 600; }
+.pl-draft { background: #fff3e6; color: #b35900; }
+.pl-btn-delete {
+  margin-left: 0.4rem; border-color: #b42318; color: #b42318;
+  &:hover:not(:disabled) { background: #fdecea; border-color: #8f1c13; color: #8f1c13; }
+}
+.pl-row { cursor: pointer; }
+:host ::ng-deep .mp-table .p-datatable-tbody > tr.pl-row:hover > td { background: #fff8f0; }

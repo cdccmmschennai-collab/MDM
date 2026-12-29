@@ -16,6 +16,8 @@ export const API_MS_LOGIN = environment.apiUrl+'auth/microsoft/';
 const API_PROJECT_CODE = environment.apiUrl+'project-code/';
 /** Project opened in this session; set once the server has accepted the code. */
 const PROJECT_KEY = 'project_code';
+/** MM Auto Generate: own screens and rights, see ex3/core/project_rules.py. */
+const AUTO_PROJECT = '1101';
 /** Page the Microsoft popup returns to; main.ts hands the answer back to the login page there. */
 export const MS_REDIRECT_PATH = '/msal-redirect';
 
@@ -55,12 +57,20 @@ export class AuthService {
   /** Second step of the login (every user): the server checks the code against Project Configuration. */
   openProject(projectCode: string): Observable<{ project_code: string; client_name: string }> {
     return this.http.post<{ project_code: string; client_name: string }>(API_PROJECT_CODE, { project_code: projectCode }).pipe(
-      tap(project => sessionStorage.setItem(PROJECT_KEY, project.project_code))
+      tap(project => {
+        this.permissions.clear(); // the menu and rights depend on the project
+        sessionStorage.setItem(PROJECT_KEY, project.project_code);
+      })
     );
   }
 
   hasProject(): boolean {
     return !!sessionStorage.getItem(PROJECT_KEY);
+  }
+
+  /** Is Project 1101 (MM Auto Generate) open in this session? */
+  isAutoProject(): boolean {
+    return sessionStorage.getItem(PROJECT_KEY) === AUTO_PROJECT;
   }
 
   // ---------- Sign in with Microsoft (alongside username/password) ----------

@@ -33,6 +33,7 @@ interface ManufacturerDetailsModel {
 interface DisciplineModel {
   id?: number;
   discipline: string;  
+  discipline_code?: string;   // Project 1101 only
 }
 
 interface ItemCategoryModel {

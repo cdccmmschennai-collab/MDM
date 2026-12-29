@@ -72,3 +72,102 @@ def sync_classes(ClassMaster=None, ClassificationMaster=None, NounMaster=None, M
         ClassMaster.objects.bulk_update(to_update, ['class_name', 'is_active', 'modified_date'], batch_size=1000)
     return {'created': len(to_create), 'updated': len(to_update) - deactivated, 'deactivated': deactivated,
             'total': len(current)}
+
+
+# ---------------------------------------------------------------- Class page of Project 1101
+
+class ClassError(Exception):
+    """The class cannot be saved; the message is shown to the user."""
+
+
+def visible_classes():
+    """Classes of Project 1101: those of the templates, plus the ones added on its Class page."""
+    from django.db.models import Q
+    from library.models import ClassMaster
+    return ClassMaster.objects.filter(Q(is_active=True) | Q(is_manual=True))
+
+
+def templates_by_combo():
+    """combo_key -> template_id of every Classification Master template."""
+    from library.models import ClassificationMaster
+    return {combo_key(n, a, b, c): t for t, n, a, b, c in ClassificationMaster.objects.values_list(
+        'template_id', 'noun_id', 'modifier1_id', 'modifier2_id', 'modifier3_id')}
+
+
+# mandatory in Project 1101 for every class that has it, whatever the Project 1100 template says
+ALWAYS_MANDATORY = 'TYPE'
+
+
+def class_attributes(cls):
+    """Attributes of the class's template for Project 1101, in order; none for a class without a template."""
+    from library.models import ClassificationMasterAttribute
+    rows = (ClassificationMasterAttribute.objects
+            .filter(template__noun_id=cls.noun_id, template__modifier1_id=cls.modifier1_id,
+                    template__modifier2_id=cls.modifier2_id, template__modifier3_id=cls.modifier3_id)
+            .order_by('sequence_number', 'id').values('attribute_id', 'attribute__attribute_value', 'mandatory'))
+    return [{'attribute': r['attribute_id'], 'attribute_name': r['attribute__attribute_value'],
+             'mandatory': r['mandatory'] or r['attribute__attribute_value'].strip().upper() == ALWAYS_MANDATORY}
+            for r in rows]
+
+
+def _combination(data):
+    """(noun, [modifier1, modifier2, modifier3]) of the request, checked like a Classification Master template."""
+    from library.models import ModifierMaster, NounMaster
+
+    def pick(model, field):
+        value = data.get(field)
+        if value in (None, '', 0, '0'):
+            return None
+        row = model.objects.filter(pk=value).first() if str(value).isdigit() else None
+        if row is None:
+            raise ClassError('The selected ' + ('Noun' if model is NounMaster else 'Modifier') + ' does not exist.')
+        return row
+
+    noun = pick(NounMaster, 'noun')
+    if noun is None:
+        raise ClassError('Noun is required.')
+    modifiers = [pick(ModifierMaster, f'modifier{i}') for i in (1, 2, 3)]
+    if (modifiers[1] and not modifiers[0]) or (modifiers[2] and not modifiers[1]):
+        raise ClassError('Select the Modifiers in order: 1, then 2, then 3.')
+    if any(NONE_NAME.match(m.modifier_name) for m in modifiers if m):
+        raise ClassError('Leave the Modifier empty instead of selecting "---".')
+    used = [m.pk for m in modifiers if m]
+    if len(used) != len(set(used)):
+        raise ClassError('The same Modifier cannot be used more than once.')
+    return noun, modifiers
+
+
+def save_class(instance, data, user_id):
+    """
+    Adds (instance None) or changes a class on the Class page. A new class = Noun + Modifiers. The combination of a
+    class that comes from a template stays as it is: only its name in Project 1101 changes. The Class Code is given
+    afterwards (project_codes.assign_class_codes) and never changes.
+    """
+    from library.models import ClassMaster
+    if instance is None or (instance.is_manual and not instance.is_active):
+        noun, modifiers = _combination(data)
+        key = combo_key(noun.pk, *(m.pk if m else None for m in modifiers))
+        other = ClassMaster.objects.filter(combo_key=key).exclude(pk=instance.pk if instance else None).first()
+        if other is not None:
+            if instance is not None or other.is_active or other.is_manual:
+                raise ClassError(f'This class already exists: {other.shown_name}'
+                                 + (f' ({other.class_code}).' if other.class_code else '.'))
+            instance = other                # its template was removed: back in use, with the code it had
+        if instance is None:
+            instance = ClassMaster(created_by=user_id, is_active=False)
+        instance.is_manual = True
+        instance.combo_key, instance.noun = key, noun
+        instance.modifier1, instance.modifier2, instance.modifier3 = modifiers
+        instance.class_name = build_class_name(noun.noun_name, *(m.modifier_name if m else None for m in modifiers))
+
+    name = ' '.join(str(data.get('class_name') or '').split())
+    if len(name) > 100:
+        raise ClassError('Class Name can have 100 characters at most.')
+    instance.project_class_name = '' if name == instance.class_name else name
+    shown = instance.shown_name.lower()
+    if any((p or n).lower() == shown for p, n in
+           visible_classes().exclude(pk=instance.pk).values_list('project_class_name', 'class_name')):
+        raise ClassError(f'Another class is already named {instance.shown_name}.')
+    instance.modified_by = user_id
+    instance.save()
+    return instance

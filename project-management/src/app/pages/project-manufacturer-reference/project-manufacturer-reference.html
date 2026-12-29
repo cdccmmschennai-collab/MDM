@@ -1,0 +1,22 @@
+<div class="mp-page">
+  <div class="pl-head">
+    <h2 class="mp-title">Manufacturer Reference</h2>
+    <span class="pl-count" title="References">{{ total | number }}</span>
+    <input pInputText class="pl-search" type="search" [(ngModel)]="search" (keyup.enter)="load()" (search)="load()"
+      placeholder="Manufacturer, part number, material…" aria-label="Search references" />
+    <button type="button" class="pl-btn" (click)="load()"><i class="pi pi-search"></i> Search</button>
+  </div>
+  <p-table class="mp-table" [value]="rows" dataKey="id" [lazy]="true" (onLazyLoad)="load($event)" [paginator]="true"
+    [first]="first" [rows]="pageSize" [rowsPerPageOptions]="[12, 20, 50]" [totalRecords]="total" [loading]="loading"
+    [scrollable]="true" [tableStyle]="{ 'min-width': '100rem' }">
+    <ng-template pTemplate="header">
+      <tr><th>Material Code</th><th *ngFor="let c of columns">{{ c.label }}</th></tr>
+    </ng-template>
+    <ng-template pTemplate="body" let-row>
+      <tr><td class="pl-code">{{ row.material_number }}</td><td *ngFor="let c of columns">{{ row[c.field] || '–' }}</td></tr>
+    </ng-template>
+    <ng-template pTemplate="emptymessage">
+      <tr><td [attr.colspan]="columns.length + 1" class="mp-empty">{{ search ? 'No reference matches the search.' : 'No manufacturer references yet.' }}</td></tr>
+    </ng-template>
+  </p-table>
+</div>

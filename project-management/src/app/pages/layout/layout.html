@@ -46,7 +46,7 @@
         [title]="isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'"
         [attr.aria-label]="isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'">&lt;&gt;</button>
       <!-- Team Leaders: materials the Project Manager rejected -->
-      <app-notification-bell></app-notification-bell>
+      <app-notification-bell *ngIf="!autoProject"></app-notification-bell>
       <!-- profile icon: initials in a circle; click shows name, employee ID, own account pages, logout (every role) -->
       <button *ngIf="profile" type="button" class="profile-avatar" [title]="profile.name"
         (click)="profileMenu.toggle($event)">{{ profile.initials }}</button>

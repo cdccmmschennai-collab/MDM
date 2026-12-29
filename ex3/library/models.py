@@ -125,6 +125,8 @@ class ManufacturerProfile(TimeStampedUserModel):
 
 class DisciplineMaster(TimeStampedUserModel):
     discipline = models.CharField(max_length=20, unique=True)
+    # 2 digits, used in the Material Codes of Project 1101; given once by library/services/project_codes.py
+    discipline_code = models.CharField(max_length=2, unique=True, null=True, blank=True, editable=False)
 
     class Meta:
         db_table = "mdm_discipline_master"
@@ -807,12 +809,25 @@ class ClassMaster(TimeStampedUserModel):
     modifier3 = models.ForeignKey('ModifierMaster', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
     # False when no Classification Master template uses the combination any more (kept, not deleted)
     is_active = models.BooleanField(default=True)
+    # ---- Project 1101 (MM Auto Generate); Project 1100 does not use these ----
+    # 4 digits from 1000, given once by library/services/project_codes.py, never changed
+    class_code = models.CharField(max_length=4, unique=True, null=True, blank=True, editable=False)
+    # added on the Class page of Project 1101. Without a Classification Master template it stays is_active=False,
+    # so Project 1100 does not list it
+    is_manual = models.BooleanField(default=False)
+    # name shown in Project 1101 when an Admin changed it there; empty = class_name
+    project_class_name = models.CharField(max_length=100, blank=True, default='')
 
     class Meta:
         db_table = "mdm_class_master"
 
     def __str__(self):
         return self.class_name
+
+    @property
+    def shown_name(self):
+        """Name in Project 1101."""
+        return self.project_class_name or self.class_name
 
 
 class ItemMasterAttachments(TimeStampedUserModel):
@@ -946,3 +961,113 @@ class MaterialEditLock(models.Model):
 
     class Meta:
         db_table = 'mdm_material_edit_lock'
+
+
+# ---------------------------------------------------------------------------
+# Project 1101 (MM Auto Generate): its own materials, entered by hand, with a generated Material Code
+# (library/project_views.py). Separate tables, so nothing of Project 1100 (lists, search, reports) reads them.
+# ---------------------------------------------------------------------------
+
+class ProjectMaterial(TimeStampedUserModel):
+    project_code = models.CharField(max_length=8)
+    # Class Code + Discipline Code + Part Number Indicator + serial (services/project_codes.py), given on Submit;
+    # never changes. Both empty = a draft.
+    material_code = models.CharField(max_length=12, unique=True, null=True, editable=False)
+    serial = models.PositiveIntegerField(null=True, editable=False)
+    submitted_date = models.DateTimeField(null=True, editable=False)
+    submitted_by = models.IntegerField(null=True, editable=False)       # user id; may differ from who began the draft
+    deleted_date = models.DateTimeField(null=True, editable=False)      # a deleted draft: shown nowhere, only counted
+    class_master = models.ForeignKey('ClassMaster', on_delete=models.PROTECT, related_name='project_materials')
+    discipline = models.ForeignKey('DisciplineMaster', on_delete=models.PROTECT, null=True, related_name='+')
+    short_desc = models.CharField(max_length=40)            # generated, like po_text (services/project_texts.py)
+    # not entered any more; still read by the search screens
+    uom = models.ForeignKey('UomMaster', on_delete=models.PROTECT, null=True, related_name='+')
+    material_group = models.ForeignKey('MaterialGroup', on_delete=models.PROTECT, null=True, related_name='+')
+    company_code = models.CharField(max_length=5, blank=True, default='')
+    part_number = models.CharField(max_length=40, blank=True, default='')
+    basic_text = models.TextField(max_length=4000, blank=True, default='')
+    internal_comments = models.TextField(max_length=4000, blank=True, default='')
+    inspection_text = models.TextField(max_length=4000, blank=True, default='')
+    po_text = models.TextField(max_length=4000, blank=True, default='')
+
+    class Meta:
+        db_table = 'mdm_project_material'
+        constraints = [
+            models.UniqueConstraint(fields=['project_code', 'serial'], name='uq_project_material_serial'),
+            models.CheckConstraint(name='chk_project_material_code', check=models.Q(material_code__regex=r'^[0-9]{12}$')),
+            models.CheckConstraint(name='chk_project_material_submitted', check=(
+                models.Q(material_code__isnull=True, serial__isnull=True)
+                | models.Q(material_code__isnull=False, serial__isnull=False))),
+            models.CheckConstraint(name='chk_project_material_deleted', check=(
+                models.Q(deleted_date__isnull=True) | models.Q(material_code__isnull=True))),
+        ]
+
+    def __str__(self):
+        return f"{self.material_code or 'Draft'} - {self.short_desc}"
+
+
+class ProjectMaterialAttribute(models.Model):
+    """The texts are kept on the row: typed values are in no master, and a master record deleted in Project 1100
+    neither blocks nor changes the material."""
+    material = models.ForeignKey(ProjectMaterial, on_delete=models.CASCADE, related_name='attributes')
+    attribute = models.ForeignKey('AttributeMaster', on_delete=models.SET_NULL, null=True, related_name='+')
+    attribute_name = models.CharField(max_length=40)
+    value = models.ForeignKey('ValueMaster', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    value_text = models.CharField(max_length=100, blank=True, default='')
+    datasource = models.ForeignKey('DataSourceMaster', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    data_url = models.CharField(max_length=2000, blank=True, default='')
+    mandatory = models.BooleanField(default=False)
+    sequence_number = models.IntegerField()
+
+    class Meta:
+        db_table = 'mdm_project_material_attribute'
+        ordering = ['sequence_number']
+        constraints = [
+            models.UniqueConstraint(fields=['material', 'attribute'], name='uq_project_material_attribute'),
+        ]
+
+
+class ProjectMaterialReference(models.Model):
+    material = models.ForeignKey(ProjectMaterial, on_delete=models.CASCADE, related_name='references')
+    manufacturer = models.ForeignKey('ManufacturerDetails', on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+')
+    manufacturer_name = models.CharField(max_length=200)        # of the master record, or typed
+    hers_number = models.CharField(max_length=18, blank=True, default='')
+    manufacturer_part_number = models.CharField(max_length=40, blank=True, default='')
+    oem_part_number = models.CharField(max_length=100, blank=True, default='')
+    oem_model_number = models.CharField(max_length=100, blank=True, default='')
+    oem_serial_number = models.CharField(max_length=64, blank=True, default='')
+    drawing_number = models.CharField(max_length=64, blank=True, default='')
+    position_number = models.CharField(max_length=35, blank=True, default='')
+    tag_number = models.CharField(max_length=40, blank=True, default='')
+    assembly_number = models.CharField(max_length=15, blank=True, default='')
+    material_status = models.CharField(max_length=2, blank=True, default='')
+
+    class Meta:
+        db_table = 'mdm_project_material_reference'
+        ordering = ['id']
+
+
+class ProjectMaterialAttachment(TimeStampedUserModel):
+    material = models.ForeignKey(ProjectMaterial, on_delete=models.CASCADE, related_name='attachments')
+    file = models.FileField(upload_to='project_material_attachments/%Y/%m/')
+    file_name = models.CharField(max_length=255)
+    file_type = models.CharField(max_length=50)
+    file_size = models.PositiveIntegerField()
+
+    class Meta:
+        db_table = 'mdm_project_material_attachment'
+        ordering = ['id']
+
+
+# the stored file goes with its row, as for the attachments of Project 1100
+post_delete.connect(_delete_attachment_file, sender=ProjectMaterialAttachment)
+
+
+class ProjectSerial(models.Model):
+    """Last serial number given out in a project; the row is locked while a material is submitted."""
+    project_code = models.CharField(max_length=8, primary_key=True)
+    last_serial = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'mdm_project_serial'

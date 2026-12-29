@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, CanActivateChildFn, Router } from '@angular/router';
 import { map, switchMap } from 'rxjs/operators';
+import { AuthService } from './auth.service';
 import { PermissionService } from './permission.service';
 import { USER_ROLE_HIDDEN_MENUS, isHiddenRoute } from './hidden-routes';
 
@@ -11,6 +12,7 @@ import { USER_ROLE_HIDDEN_MENUS, isHiddenRoute } from './hidden-routes';
 export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot) => {
   const permissions = inject(PermissionService);
   const router = inject(Router);
+  const autoProject = inject(AuthService).isAutoProject();
   // first segment: 'item-master-2/:tab' (an extra header tab of the same screen) checks 'item-master-2'
   const route = (childRoute.routeConfig?.path ?? '').split('/')[0];
 
@@ -34,6 +36,7 @@ export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot
       // a hub page without a page of its own (Workflow home): allowed when any of its screens may be viewed
       const viewIfAny: string[] | undefined = childRoute.data?.['viewIfAny'];
       if (viewIfAny) {
+        if (autoProject) return router.createUrlTree(['/unauthorized']);   // Project 1100 screens (workflow, drafts)
         return viewIfAny.some(r => permissions.can(r, 'view')) ? true : router.createUrlTree(['/unauthorized']);
       }
       return permissions.can(route, 'view') ? true : router.createUrlTree(['/unauthorized']);

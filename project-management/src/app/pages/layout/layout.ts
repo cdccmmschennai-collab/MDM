@@ -52,6 +52,13 @@ const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boo
   { label: 'Report', icon: 'pi pi-chart-bar', routes: ['report'], direct: true },
 ];
 
+/** Top navigation of Project 1101 (MM Auto Generate). */
+const AUTO_PROJECT_MENU_GROUPS: typeof MENU_GROUPS = [
+  { label: 'My Work', icon: 'pi pi-home', routes: ['enrichment-queue', 'item-master-2', 'my-drafts', 'all-drafts', 'submitted-items', 'my-status', 'daily-production'] },
+  { label: 'Master', icon: 'pi pi-database', routes: ['uom-master-1', 'attribute-master-1', 'discipline-1', 'value-master-1', 'noun-master-1', 'modifier-master-1', 'material-group-1', 'data-source-1', 'manufacturer-details-1', 'manufacturer-reference-1', 'class-master'] },
+  { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
+];
+
 /**
  * Menu targets that open in a new browser tab when chosen from these pages (so the work on the current
  * page stays open); every other menu click navigates in place as before. Routes are lower-case.
@@ -109,6 +116,8 @@ export class Layout implements OnDestroy {
   activeRoute = '';
   /** URL path of the page on screen (no query): tells copies of the same screen apart in the header tabs. */
   activePath = '';
+  /** Project 1101: its own menu, no approval workflow (and none of its notifications). */
+  autoProject = false;
   /** Label of the open dropdown, or null when all are closed. */
   openGroup: string | null = null;
   /** Small screens: menus collapse behind the hamburger button. */
@@ -149,6 +158,7 @@ export class Layout implements OnDestroy {
   ) {
     this.accountSub = accounts.changed$.subscribe(() => this.loadProfile());   // name changed in Settings
     this.isLoading$ = this.loaderService.isLoading$;
+    this.autoProject = this.authService.isAutoProject();
     this.tabs = this.readTabs();
     this.activeRoute = PermissionService.routeOf(this.router.url);
     this.activePath = Layout.pathOf(this.router.url);
@@ -332,7 +342,7 @@ export class Layout implements OnDestroy {
 
   private buildGroups(items: MenuItem[], hiddenMenus: string[]): MenuGroup[] {
     const byRoute = new Map(items.map(m => [(m.url || '').trim().toLowerCase(), m]));
-    return MENU_GROUPS
+    return (this.autoProject ? AUTO_PROJECT_MENU_GROUPS : MENU_GROUPS)
       .filter(g => !hiddenMenus.includes(g.label))   // the "user" role (PermissionService.hiddenMenus)
       .map(g => ({
         label: g.label,

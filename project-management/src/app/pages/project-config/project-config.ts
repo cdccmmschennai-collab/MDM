@@ -21,6 +21,8 @@ export class ProjectConfig extends BaseCrudComponent<ProjectConfigModel> {
   formData: ProjectConfigModel = { project_code: '', client_name: '', no_of_user: '', coding_logic: '', type_of_logic: '', short_desc_delimiter: '', nm_code_length: 0, seq_code_prefix: 0, remarks: null };
   CodinglogicList: string[] = ['Auto', 'Existing'];
   TypeoflogicList: string[] = ['NM Based'];
+  /** Project shown in the form; the first one (Project 1100) until another is picked. */
+  selectedProjectId: number | null = null;
   selectedDelimiter: string | null = null;
   selectedNMcodeLength: number | null = null;
   selectedSeqcodePrefix: number | null = null;
@@ -80,14 +82,8 @@ export class ProjectConfig extends BaseCrudComponent<ProjectConfigModel> {
         this.pageData = data;
 
         if (data && data.length > 0) {
-          // Only one record expected
-          this.formData = { ...data[0] };
-          this.isEditMode = true;
-
-          // Sync extra UI fields
-          this.selectedDelimiter = this.formData.short_desc_delimiter;
-          this.selectedNMcodeLength = this.formData.nm_code_length;
-          this.selectedSeqcodePrefix = this.formData.seq_code_prefix;
+          this.pageData = [...data].sort((a, b) => a.id! - b.id!);
+          this.showProject(this.pageData.find(p => p.id === this.selectedProjectId) ?? this.pageData[0]);
         } else {
           // No record → create mode
           this.isEditMode = false;
@@ -100,6 +96,24 @@ export class ProjectConfig extends BaseCrudComponent<ProjectConfigModel> {
           'Load Failed'
         ),
     });
+  }
+
+  /** Project picked in the list: its saved configuration in the form. */
+  onProjectChange(id: number): void {
+    const project = this.pageData.find(p => p.id === id);
+    if (project) this.showProject(project);
+  }
+
+  private showProject(project: ProjectConfigModel): void {
+    this.apiErrorMessage = null;
+    this.selectedProjectId = project.id!;
+    this.formData = { ...project };
+    this.isEditMode = true;
+
+    // Sync extra UI fields
+    this.selectedDelimiter = this.formData.short_desc_delimiter;
+    this.selectedNMcodeLength = this.formData.nm_code_length;
+    this.selectedSeqcodePrefix = this.formData.seq_code_prefix;
   }
 
   onCodingLogicChange(value: string) {

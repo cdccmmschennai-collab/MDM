@@ -31,6 +31,15 @@
 
 
                         </div>
+                        <!-- Project: more than one is configured -->
+                        <div class="p-field p-col-12 mb-3" *ngIf="pageData.length > 1">
+                            <label for="project_select">Project</label>
+                            <p-select inputId="project_select" name="project_select" [options]="pageData" [ngModel]="selectedProjectId"
+                                (ngModelChange)="onProjectChange($event)" optionValue="id" optionLabel="client_name" class="full-width">
+                                <ng-template let-p pTemplate="selectedItem">{{ p?.project_code }} – {{ p?.client_name }}</ng-template>
+                                <ng-template let-p pTemplate="item">{{ p.project_code }} – {{ p.client_name }}</ng-template>
+                            </p-select>
+                        </div>
                         <!-- Project Code -->
                         <div class="p-field p-col-12">
                             <label block mb-2>
