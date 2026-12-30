@@ -1,0 +1,23 @@
+<section class="wp-card" aria-labelledby="wp-title" [attr.aria-busy]="loading">
+  <div class="wp-head">
+    <h3 id="wp-title" class="wp-title">Weekly Production Summary</h3>
+    <p class="wp-subtitle">Current Week – Monday to Saturday<ng-container *ngIf="data as d"> · {{ d.from | date: 'dd MMM' }} – {{ d.to | date: 'dd MMM' }}</ng-container></p>
+  </div>
+
+  <span class="wp-skeleton" *ngIf="loading"></span>
+
+  <ng-container *ngIf="data as d">
+    <h4 class="wp-project">Project {{ d.project_code }} · {{ workName[d.project_code] }}</h4>
+    <div class="wp-row" *ngFor="let day of d.days" [ngClass]="'wp-' + tone(day)"
+      [title]="(day.date | date: 'dd MMM yyyy') + ': ' + day.completed + ' of ' + day.target">
+      <span class="wp-day" [class.wp-today]="day.date === d.today">{{ day.date | date: 'EEEE' }}</span>
+      <span class="wp-track" role="progressbar" [attr.aria-label]="day.date | date: 'EEEE'" aria-valuemin="0" aria-valuemax="100"
+        [attr.aria-valuenow]="bar(day)" [attr.aria-valuetext]="day.percent + '%, ' + day.completed + ' of ' + day.target">
+        <span class="wp-bar" [style.width.%]="bar(day)"></span>
+      </span>
+      <span class="wp-percent">{{ day.percent }}%</span>
+    </div>
+  </ng-container>
+
+  <p class="wp-error" *ngIf="!loading && !data" role="alert">Could not load the weekly production.</p>
+</section>

@@ -4,7 +4,9 @@
     <h2 class="mp-title">{{ texts.title }}</h2>
     <span class="pl-count" title="Materials">{{ total | number }}</span>
     <input pInputText class="pl-search" type="search" [(ngModel)]="search" (keyup.enter)="load()" (search)="load()"
-      [placeholder]="list === 'submitted' ? 'Material code, description, part number…' : 'Description, class, part number…'" aria-label="Search materials" />
+      [placeholder]="coded ? 'Material code, description, part number…' : 'Description, class, part number…'" aria-label="Search materials" />
+    <p-select *ngIf="list === 'all'" [options]="statusOptions" optionLabel="label" optionValue="value" [(ngModel)]="status"
+      [showClear]="true" placeholder="All statuses" ariaLabel="Status" (onChange)="load()"></p-select>
     <button type="button" class="pl-btn" (click)="load()"><i class="pi pi-search"></i> Search</button>
     <button *ngIf="list === 'queue'" type="button" class="pl-btn pl-btn-solid" (click)="add()"><i class="pi pi-plus"></i> New Material</button>
   </div>
@@ -13,37 +15,48 @@
     [tableStyle]="{ 'min-width': '60rem' }">
     <ng-template pTemplate="header">
       <tr>
-        <th *ngIf="list === 'submitted'">Material Code</th>
+        <th *ngIf="coded">Material Code</th>
         <th>Short Description</th><th>Class</th><th>Discipline</th>
-        <th *ngIf="list !== 'submitted'">Created</th>
-        <th>{{ list === 'submitted' ? 'Submitted' : 'Last Updated' }}</th>
+        <th *ngIf="!coded">Created</th>
+        <th>{{ list === 'returned' ? 'Returned' : coded ? 'Submitted' : 'Last Updated' }}</th>
         <th>Status</th>
+        <th *ngIf="list === 'returned'">Returned By</th>
+        <th *ngIf="list === 'returned'">Return Notes</th>
         <th style="width: 1%">Action</th>
       </tr>
     </ng-template>
     <ng-template pTemplate="body" let-row>
       <tr class="pl-row" (click)="open(row)">
-        <td *ngIf="list === 'submitted'" class="pl-code">{{ row.material_code }}</td>
+        <td *ngIf="coded" class="pl-code">{{ row.material_code || '–' }}</td>
         <td>{{ row.short_desc }}</td>
         <td>{{ row.class_name }}</td>
         <td>{{ row.discipline_name || '–' }}</td>
-        <td *ngIf="list !== 'submitted'" class="mp-time">{{ row.created_date | date: 'dd MMM yyyy, HH:mm' }}</td>
-        <td class="mp-time">{{ (list === 'submitted' ? row.submitted_date : row.modified_date) | date: 'dd MMM yyyy, HH:mm' }}
-          <span class="mp-date" *ngIf="list === 'queue'">{{ row.modified_by_username }}</span></td>
-        <td><span class="pl-status" [class.pl-draft]="!row.material_code">{{ row.status }}</span></td>
+        <td *ngIf="!coded" class="mp-time">{{ row.created_date | date: 'dd MMM yyyy, HH:mm' }}</td>
+        <td class="mp-time">{{ (list === 'returned' ? row.decided_at : coded ? row.submitted_at : row.modified_date) | date: 'dd MMM yyyy, HH:mm' }}
+          <span class="mp-date" *ngIf="list === 'queue'">{{ row.modified_by_username }}</span>
+          <span class="mp-date" *ngIf="list === 'all'">{{ row.employee_name }}</span></td>
+        <td><p-tag *ngIf="coded; else draft" [value]="statusLabel[row.status_code]" [severity]="severity(row.status_code)"></p-tag>
+          <ng-template #draft><span class="pl-status pl-draft">{{ row.status }}</span></ng-template></td>
+        <td *ngIf="list === 'returned'">{{ row.reviewer_name }}, {{ row.reviewer_role }}</td>
+        <td *ngIf="list === 'returned'" class="mp-note">{{ row.remarks }}</td>
         <td class="mp-nowrap" (click)="$event.stopPropagation()">
           <button type="button" class="pl-btn pl-btn-small" (click)="open(row)"
-            [attr.aria-label]="(list === 'submitted' ? 'Open ' : list === 'drafts' ? 'Continue ' : 'Enrich ') + (row.material_code || row.short_desc)">
-            <i class="pi" [ngClass]="list === 'submitted' ? 'pi-eye' : 'pi-pencil'"></i>
-            {{ list === 'submitted' ? 'Open' : list === 'drafts' ? 'Continue' : 'Enrich' }}</button>
+            [attr.aria-label]="action.label + ' ' + (row.material_code || row.short_desc)">
+            <i class="pi" [ngClass]="action.icon"></i> {{ action.label }}</button>
+          <button *ngIf="row.request" type="button" class="pl-btn pl-btn-small" style="margin-left: 0.4rem" (click)="reviewId = row.request"
+            [attr.aria-label]="'History of ' + row.material_code"><i class="pi pi-history"></i> History</button>
           <button *ngIf="list === 'drafts'" type="button" class="pl-btn pl-btn-small pl-btn-delete" (click)="remove(row)"
             [attr.aria-label]="'Delete ' + row.short_desc"><i class="pi pi-trash"></i> Delete</button>
         </td>
       </tr>
     </ng-template>
     <ng-template pTemplate="emptymessage">
-      <tr><td colspan="7" class="mp-empty">{{ emptyText }}</td></tr>
+      <tr><td [attr.colspan]="list === 'returned' ? 9 : 7" class="mp-empty">{{ emptyText }}</td></tr>
     </ng-template>
   </p-table>
+  <p-dialog styleClass="wf-scope" [visible]="reviewId !== null" (visibleChange)="reviewId = null" [modal]="true"
+    [style]="{ width: 'min(1000px, 96vw)' }" [draggable]="false" header="Material change request" [dismissableMask]="true">
+    <app-request-review *ngIf="reviewId" [requestId]="reviewId" (decided)="load({ first })"></app-request-review>
+  </p-dialog>
   <p-confirmdialog *ngIf="list === 'drafts'" key="draftDelete" styleClass="wf-scope" />
 </div>

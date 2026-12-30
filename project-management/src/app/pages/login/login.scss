@@ -22,3 +22,38 @@
 }
 
 .ms-logo { width: 18px; height: 18px; }
+
+// The app's orange theme (same colours as the top navigation, layout.scss); this page only
+$orange: #f57c00;
+$orange-dark: #e06f00;
+$orange-soft: #fff3e6;
+
+:host { display: block; min-height: 100vh; background: #f4f5f7; }
+
+.card { border-top: 3px solid $orange; }
+
+.btn-primary {
+  --bs-btn-bg: #{$orange};
+  --bs-btn-border-color: #{$orange};
+  --bs-btn-hover-bg: #{$orange-dark};
+  --bs-btn-hover-border-color: #{$orange-dark};
+  --bs-btn-active-bg: #{$orange-dark};
+  --bs-btn-active-border-color: #{$orange-dark};
+  --bs-btn-disabled-bg: #{$orange};
+  --bs-btn-disabled-border-color: #{$orange};
+  --bs-btn-focus-shadow-rgb: 245, 124, 0;
+}
+
+.btn-link {
+  --bs-btn-color: #{$orange-dark};
+  --bs-btn-hover-color: #{$orange};
+  --bs-btn-active-color: #{$orange};
+  --bs-btn-focus-shadow-rgb: 245, 124, 0;
+}
+
+.form-control:focus, .form-select:focus {
+  border-color: $orange;
+  box-shadow: 0 0 0 0.2rem rgba($orange, 0.2);
+}
+
+.ms-btn:hover:not(:disabled) { border-color: $orange; background: $orange-soft; }

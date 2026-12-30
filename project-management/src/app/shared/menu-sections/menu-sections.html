@@ -1,0 +1,24 @@
+<!-- Same classes (mw-*) as the My Work tiles; their stylesheets are shared, see menu-sections.ts -->
+<section class="mw-section" *ngFor="let section of sections; trackBy: trackLabel" [attr.data-section]="section.label"
+  [attr.aria-label]="section.label">
+  <h2 class="mw-group-title">{{ section.label }}</h2>
+  <div class="mw-grid">
+    <div class="ms-tile" *ngFor="let tile of section.tiles; trackBy: trackRoute">
+      <button type="button" class="mw-card" [title]="'Open ' + tile.item.name" (click)="open(tile)">
+        <span class="mw-card-top">
+          <span class="mw-icon"><i [class]="tile.icon" aria-hidden="true"></i></span>
+        </span>
+        <span class="mw-card-title">{{ tile.item.name }}</span>
+        <span class="mw-card-subtitle">{{ tile.subtitle }}</span>
+      </button>
+      <button *ngIf="tile.canOpenCopy" type="button" class="ms-copy" (click)="openCopy(tile)"
+        [title]="'Open another ' + tile.item.name + ' (new tab)'" [attr.aria-label]="'Open another ' + tile.item.name + ' in a new tab'">
+        <i class="pi pi-external-link" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
+</section>
+
+<div class="ms-empty" *ngIf="loaded && !sections.length && !withoutMyWork">
+  <i class="pi pi-info-circle" aria-hidden="true"></i> No screens are available for your role.
+</div>

@@ -13,7 +13,7 @@ TeamMaterialClass  material class (noun + modifier1 of the template) -> team: a 
 ClassAssignment    a TL hands materials of one class (template) of their team's discipline to a team member:
                    FULL = the whole class to one user, SPLIT = a number of its materials. MaterialAssignment holds the
                    materials of each assignment (one row per material code, never two: no material is given twice).
-UserDailyTarget    the daily target of a user on a day (daily_targets.py).
+UserDailyTarget    the daily target of a user on a day (daily_targets.py); ProjectDailyTarget: of Project 1101.
 WorkflowEvent      append-only history: who saved, submitted, approved, rejected, and team / TL changes.
 
 The TL dashboard is not a per-TL record: it is the requests of the teams the logged-in user leads
@@ -96,9 +96,13 @@ class MaterialChangeRequest(models.Model):
     # a material has at most one of these at a time (constraint below)
     OPEN = (DRAFT, SUBMITTED, PENDING_PM, REJECTED)
 
+    # the material: item_code + template_id in Project 1100, project_material in Project 1101 (project_materials.py).
+    # Each project shows only its own requests (services.of_project).
     item_code = models.ForeignKey('library.ItemSource', to_field='material_code', db_column='item_code',
-                                  on_delete=models.PROTECT, related_name='change_requests')
-    template_id = models.BigIntegerField()                     # ClassificationMaster.template_id
+                                  on_delete=models.PROTECT, null=True, blank=True, related_name='change_requests')
+    template_id = models.BigIntegerField(null=True, blank=True)     # ClassificationMaster.template_id
+    project_material = models.ForeignKey('library.ProjectMaterial', on_delete=models.PROTECT, null=True, blank=True,
+                                         related_name='change_requests')
     item_master = models.ForeignKey('library.ItemMaster', on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name='change_requests')
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='material_requests')
@@ -132,6 +136,12 @@ class MaterialChangeRequest(models.Model):
             models.UniqueConstraint(fields=['item_code', 'template_id'],
                                     condition=Q(status__in=['DRAFT', 'SUBMITTED', 'PENDING_PM', 'REJECTED']),
                                     name='uq_open_change_request_per_material'),
+            models.UniqueConstraint(fields=['project_material'],
+                                    condition=Q(status__in=['DRAFT', 'SUBMITTED', 'PENDING_PM', 'REJECTED']),
+                                    name='uq_open_request_project_material'),
+            models.CheckConstraint(name='chk_change_request_material', check=(
+                Q(item_code__isnull=False, template_id__isnull=False, project_material__isnull=True)
+                | Q(item_code__isnull=True, template_id__isnull=True, project_material__isnull=False))),
         ]
         indexes = [
             models.Index(fields=['team', 'status', '-submitted_at'], name='mcr_team_status_idx'),
@@ -139,7 +149,11 @@ class MaterialChangeRequest(models.Model):
         ]
 
     def __str__(self):
-        return f'#{self.pk} {self.item_code_id} {self.status}'
+        return f'#{self.pk} {self.material_code} {self.status}'
+
+    @property
+    def material_code(self):
+        return self.project_material.material_code if self.project_material_id else self.item_code_id
 
 
 class WorkflowEvent(models.Model):
@@ -240,7 +254,7 @@ class TLNotification(models.Model):
         indexes = [models.Index(fields=['recipient', 'is_read'], name='tln_recipient_read_idx')]
 
     def __str__(self):
-        return f'{self.request.item_code_id} -> {self.recipient}'
+        return f'{self.request.material_code} -> {self.recipient}'
 
 
 class UserDailyTarget(models.Model):
@@ -258,6 +272,24 @@ class UserDailyTarget(models.Model):
         db_table = 'mdm_user_daily_target'
         ordering = ['-date', 'user_id']
         constraints = [models.UniqueConstraint(fields=['user', 'date'], name='uq_user_daily_target')]
+
+    def __str__(self):
+        return f'{self.user} {self.date}: {self.target}'
+
+
+class ProjectDailyTarget(models.Model):
+    """Daily target of a user in Project 1101, set by a TL / admin: from this day until the next one that was set."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='project_daily_targets')
+    date = models.DateField()
+    target = models.PositiveIntegerField()
+    set_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'mdm_project_daily_target'
+        ordering = ['-date', 'user_id']
+        constraints = [models.UniqueConstraint(fields=['user', 'date'], name='uq_project_daily_target')]
 
     def __str__(self):
         return f'{self.user} {self.date}: {self.target}'

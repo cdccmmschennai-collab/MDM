@@ -13,7 +13,7 @@ Role Permissions can still grant these screens to a role; the API checks the tea
 from core.models import Page
 
 from .models import MaterialChangeRequest, Team, TeamMembership
-from .services import is_project_manager, is_team_leader
+from .services import is_project_manager, is_team_leader, of_project
 
 # the screens themselves (route, name) are listed in core/role_matrix.py (WORKFLOW group)
 
@@ -24,7 +24,7 @@ def extra_menu_items(user, present_routes, make_item):
     """Menu entries to add for a non-admin user; make_item(page, flags) builds one (core.views.UserMenuView)."""
     routes = []
     if (TeamMembership.objects.filter(user=user).exists()
-            or MaterialChangeRequest.objects.filter(author=user).exists()):
+            or of_project(MaterialChangeRequest.objects).filter(author=user).exists()):
         routes.append('my-requests')
     if is_team_leader(user):
         routes += ['tl-dashboard', 'workflow-history', 'user-history']

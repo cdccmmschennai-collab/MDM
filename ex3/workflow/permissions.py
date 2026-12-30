@@ -1,6 +1,7 @@
 from rest_framework import permissions
 
-from core.permissions import user_can, user_is_admin
+from core.permissions import IsAdminRole, user_can, user_is_admin
+from core.project_rules import is_auto_project
 
 from .services import is_project_manager, is_team_leader
 
@@ -33,6 +34,15 @@ class IsReviewer(permissions.BasePermission):
     def has_permission(self, request, view):
         return (IsTeamLeaderOrAdmin().has_permission(request, view)
                 or IsProjectManagerOrAdmin().has_permission(request, view))
+
+
+class CanManageTeams(IsAdminRole):
+    """Admins. The teams belong to both projects, so in Project 1101 they can only be looked at."""
+
+    def has_permission(self, request, view):
+        if is_auto_project(request):
+            return request.method in permissions.SAFE_METHODS and user_is_admin(request.user)
+        return super().has_permission(request, view)
 
 
 class CanEditMaterials(permissions.BasePermission):

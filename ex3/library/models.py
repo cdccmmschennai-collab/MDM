@@ -1048,6 +1048,31 @@ class ProjectMaterialReference(models.Model):
         ordering = ['id']
 
 
+class ProjectHersNumber(TimeStampedUserModel):
+    """HERS Numbers given out in Project 1101, one per manufacturer and part number (services/hers_numbers.py).
+    Rows are never removed, so a number is never given out twice."""
+    project_code = models.CharField(max_length=8)
+    hers_number = models.CharField(max_length=12, unique=True)
+    manufacturer = models.ForeignKey('ManufacturerDetails', on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+')
+    manufacturer_name = models.CharField(max_length=200)                            # of the master record, or typed
+    manufacturer_number = models.CharField(max_length=10, blank=True, default='')   # empty for a typed manufacturer
+    manufacturer_part_number = models.CharField(max_length=40)
+    # the two texts in capitals with single spaces, to recognise the same part (longer: a capital can take more letters)
+    name_key = models.CharField(max_length=400, editable=False)
+    part_key = models.CharField(max_length=80, editable=False)
+
+    class Meta:
+        db_table = 'mdm_project_hers_number'
+        constraints = [
+            models.UniqueConstraint(fields=['project_code', 'part_key', 'name_key'], name='uq_project_hers_part'),
+            models.CheckConstraint(name='chk_project_hers_number', check=models.Q(hers_number__regex=r'^[0-9]{12}$')),
+        ]
+
+    def __str__(self):
+        return f"{self.hers_number} - {self.manufacturer_name} {self.manufacturer_part_number}"
+
+
 class ProjectMaterialAttachment(TimeStampedUserModel):
     material = models.ForeignKey(ProjectMaterial, on_delete=models.CASCADE, related_name='attachments')
     file = models.FileField(upload_to='project_material_attachments/%Y/%m/')

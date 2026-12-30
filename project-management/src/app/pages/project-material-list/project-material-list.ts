@@ -3,29 +3,42 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { Subscription } from 'rxjs';
 import { SharedModule } from '../../shared/shared-module';
+import { RequestReview } from '../../shared/request-review/request-review';
 import { ErrorHandlerService } from '../../services/error-handler.service';
 import { NotificationService } from '../../services/notification-service';
+import { MY_STATUS_LABEL, statusSeverity } from '../../services/workflow.service';
 import { MaterialList, MaterialRow, ProjectMaterialService } from '../../services/project-material.service';
 
-const TEXTS: Record<MaterialList, { title: string; empty: string }> = {
+const TEXTS: Partial<Record<MaterialList, { title: string; empty: string }>> = {
   queue: { title: 'All Drafts', empty: 'There are no drafts. Use New Material to enter a material.' },
-  drafts: { title: 'My Draft', empty: 'You have no drafts. Save in Material Enrichment Update adds one here.' },
-  submitted: { title: 'Submitted', empty: 'You have not submitted any materials yet.' },
+  drafts: { title: 'My Drafts', empty: 'You have no drafts. Save in Material Enrichment Update adds one here.' },
+  all: { title: 'All Materials', empty: 'No materials match.' },
+  submitted: { title: 'Submitted Items', empty: 'You have not submitted any materials yet.' },
+  returned: { title: 'Returned Items', empty: 'Nothing has been returned to you.' },
 };
 
 /**
- * Project 1101 > All Drafts (not submitted, of all users), My Draft and Submitted (the user's own), chosen by
- * the route's data.list. Not kept alive: read again on every visit.
+ * Project 1101 > All Drafts and All Materials (of all users), My Drafts, Submitted Items and Returned Items (the user's
+ * own; returned = rejected by the Team Leader or Project Manager), chosen by the route's data.list. Not kept alive: read
+ * again on every visit. History: the change and its approvals, as View of Submitted Items in Project 1100.
  */
 @Component({
   selector: 'app-project-material-list',
-  imports: [SharedModule, RouterLink],
+  imports: [SharedModule, RouterLink, RequestReview],
   templateUrl: './project-material-list.html',
   styleUrl: '../../shared/_project-list-page.scss',
   host: { class: 'wf-scope' },   // orange buttons (styles.scss), as on My Drafts of Project 1100
 })
 export class ProjectMaterialList {
   readonly list: MaterialList;
+  /** lists with a Material Code column */
+  readonly coded: boolean;
+  readonly severity = statusSeverity;
+  readonly statusLabel = MY_STATUS_LABEL;
+  readonly statusOptions = ['DRAFT', 'SUBMITTED', 'PENDING_PM', 'REJECTED', 'APPROVED'].map(value => ({ value, label: MY_STATUS_LABEL[value] }));
+  /** All Materials: the chosen status, null = all */
+  status: string | null = null;
+  reviewId: number | null = null;
   readonly texts: { title: string; empty: string };
   rows: MaterialRow[] = [];
   total = 0;
@@ -39,7 +52,8 @@ export class ProjectMaterialList {
   constructor(route: ActivatedRoute, private service: ProjectMaterialService, private router: Router,
               private errors: ErrorHandlerService, private notify: NotificationService, private confirm: ConfirmationService) {
     this.list = route.snapshot.data['list'];
-    this.texts = TEXTS[this.list];
+    this.texts = TEXTS[this.list]!;
+    this.coded = ['all', 'submitted', 'returned'].includes(this.list);
   }
 
   load(event?: { first?: number | null; rows?: number | null }): void {
@@ -47,7 +61,7 @@ export class ProjectMaterialList {
     this.pageSize = event?.rows ?? this.pageSize;
     this.loading = true;
     this.request?.unsubscribe();        // only the latest search / page counts
-    this.request = this.service.list(this.list, this.first / this.pageSize + 1, this.pageSize, this.search.trim()).subscribe({
+    this.request = this.service.list(this.list, this.first / this.pageSize + 1, this.pageSize, this.search.trim(), this.status ?? '').subscribe({
       next: page => { this.rows = page.results; this.total = page.count; this.loading = this.failed = false; },
       error: err => { this.loading = false; this.failed = true; this.errors.handle(err, 'Load Failed'); },
     });
@@ -55,7 +69,17 @@ export class ProjectMaterialList {
 
   get emptyText(): string {
     return this.loading ? 'Loading…' : this.failed ? 'The list could not be loaded.'
-      : this.search ? 'No material matches the search.' : this.texts.empty;
+      : this.search || this.status ? 'No material matches the search.' : this.texts.empty;
+  }
+
+  get action(): { label: string; icon: string } {
+    switch (this.list) {
+      case 'all':
+      case 'submitted': return { label: 'Open', icon: 'pi-eye' };
+      case 'returned': return { label: 'Correct', icon: 'pi-pencil' };
+      case 'drafts': return { label: 'Continue', icon: 'pi-pencil' };
+      default: return { label: 'Enrich', icon: 'pi-pencil' };
+    }
   }
 
   /** Each material opens in its own header tab (route item-master-2/m<id>). `show`: what the page must show when

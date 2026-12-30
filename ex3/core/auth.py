@@ -5,6 +5,7 @@ Every successful login creates a LoginHistory row whose session_id is stored in 
 tokens as the "sid" claim (SimpleJWT copies it into access tokens and rotated refresh
 tokens). Logout closes that row; afterwards any token carrying that sid is rejected.
 """
+import re
 import uuid
 
 from django.contrib.auth import get_user_model
@@ -21,9 +22,16 @@ from core.models import LoginHistory
 
 SID_CLAIM = 'sid'
 
+# the part of the workflow that Project 1101 uses (approvals, My Work, histories, teams); the rest is for Project 1100
+AUTO_PROJECT_WORKFLOW = re.compile(r'^/api/workflow/((tl|pm)/(summary|requests)|history(/export)?|notifications'
+                                   r'|my-work/(summary|daily-production|weekly-production|analysis(/[a-z-]+)?)'
+                                   r'|user-history(/\d+)?|user-targets|teams'
+                                   r'|requests/\d+(/(approve|reject))?)/$')
+
 LAST_SEEN_EVERY = 60        # seconds between two updates of LoginHistory.last_seen_at
-# GET requests the pages repeat by themselves (notification bell, edit lock, dashboard refresh): not the user working
-BACKGROUND_PATHS = ('/api/workflow/notifications/', '/api/workflow/tl/summary/', '/api/workflow/pm/summary/')
+# GET requests the pages repeat by themselves (notification bell, edit lock, dashboard and weekly card refresh): not the user working
+BACKGROUND_PATHS = ('/api/workflow/notifications/', '/api/workflow/tl/summary/', '/api/workflow/pm/summary/',
+                    '/api/workflow/my-work/weekly-production/')
 
 
 def client_ip(request):
@@ -110,8 +118,9 @@ class SessionJWTAuthentication(JWTAuthentication):
     def authenticate(self, request):
         result = super().authenticate(request)
         if result:
-            if request.path.startswith('/api/workflow/') and self._is_auto_project(result[1]):
-                raise exceptions.PermissionDenied('The approval workflow is not used in Project 1101.')
+            if (request.path.startswith('/api/workflow/') and not AUTO_PROJECT_WORKFLOW.match(request.path)
+                    and self._is_auto_project(result[1])):
+                raise exceptions.PermissionDenied('This page is not part of Project 1101.')
             record_activity(request, result[1].get(SID_CLAIM))
         return result
 

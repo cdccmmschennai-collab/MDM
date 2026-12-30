@@ -3,7 +3,7 @@ import { ActivatedRouteSnapshot, CanActivateChildFn, Router } from '@angular/rou
 import { map, switchMap } from 'rxjs/operators';
 import { AuthService } from './auth.service';
 import { PermissionService } from './permission.service';
-import { USER_ROLE_HIDDEN_MENUS, isHiddenRoute } from './hidden-routes';
+import { REPLACED_ROUTES, USER_ROLE_HIDDEN_MENUS, isHiddenRoute } from './hidden-routes';
 
 /**
  * Blocks opening a screen (also by typing its URL) unless the user's role has View on it.
@@ -22,21 +22,25 @@ export const pageGuard: CanActivateChildFn = (childRoute: ActivatedRouteSnapshot
       if (!route) {
         // a role with the My Work dashboard ("user") lands on it; every other role as below
         if (permissions.can('my-work', 'view')) return router.createUrlTree(['/my-work']);
-        // Landing page: send the user to their first allowed screen shown in the menu
-        // (hidden screens, e.g. the Master Old ones, are skipped; the first allowed one if all are hidden)
-        const first = menu.find(m => !isHiddenRoute(m.url)) ?? menu[0];
-        return first ? router.createUrlTree(['/', first.url]) : router.createUrlTree(['/unauthorized']);
+        // Landing page of everybody else: the Home page with the screens they may open; when all of them are hidden from
+        // the menu (e.g. the Master Old ones) their first allowed screen
+        if (menu.some(m => !isHiddenRoute(m.url))) return router.createUrlTree(['/home']);
+        return menu.length ? router.createUrlTree(['/', menu[0].url]) : router.createUrlTree(['/unauthorized']);
       }
       // Project, Material Enrichment and Workflow are not for the "user" role
       if (hidden.some(m => USER_ROLE_HIDDEN_MENUS[m].includes(route))) {
         return router.createUrlTree(['/my-work']);
       }
+      // an old page that is hidden from everybody: the page used instead (Project 1101 has neither of them)
+      if (!autoProject && REPLACED_ROUTES[route]) return router.createUrlTree(['/', REPLACED_ROUTES[route]]);
       // the user's own account pages (profile menu): every logged-in user
       if (childRoute.data?.['ownAccount']) return true;
+      // Home page (only the screens the user may open are on it): My Work for the users who have it
+      if (childRoute.data?.['home']) return permissions.can('my-work', 'view') ? router.createUrlTree(['/my-work']) : true;
       // a hub page without a page of its own (Workflow home): allowed when any of its screens may be viewed
       const viewIfAny: string[] | undefined = childRoute.data?.['viewIfAny'];
       if (viewIfAny) {
-        if (autoProject) return router.createUrlTree(['/unauthorized']);   // Project 1100 screens (workflow, drafts)
+        if (autoProject && route !== 'workflow') return router.createUrlTree(['/unauthorized']);   // Project 1100 screens
         return viewIfAny.some(r => permissions.can(r, 'view')) ? true : router.createUrlTree(['/unauthorized']);
       }
       return permissions.can(route, 'view') ? true : router.createUrlTree(['/unauthorized']);

@@ -1,6 +1,6 @@
 """Employee -> Team Leader approval of material changes (workflow app). Needs PostgreSQL."""
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 from django.db import DatabaseError
@@ -16,6 +16,7 @@ from library.models import (
 from library.models import ClassificationValue, ModifierMaster
 from workflow import daily_targets, services
 from workflow.models import MaterialChangeRequest as MCR, Team, TeamMaterialClass, TeamMembership, TLNotification, UserDailyTarget, WorkflowEvent
+from workflow.weekly_production import weekly_production
 
 API = '/api/workflow/'
 
@@ -355,7 +356,7 @@ class MyWorkTests(WorkflowTestCase):
 
     def test_needs_the_page_right(self):
         other = User.objects.create_user('norole', password='x')
-        for url in ('my-work/summary/', 'my-work/daily-production/', 'my-work/analysis/',
+        for url in ('my-work/summary/', 'my-work/pending/', 'my-work/daily-production/', 'my-work/weekly-production/', 'my-work/analysis/',
                     'my-work/analysis/basic-text/', 'materials/'):
             self.assertEqual(self.api(other).get(API + url).status_code, 403, url)
             self.assertEqual(self.api(self.emp1).get(API + url).status_code, 200, url)
@@ -405,6 +406,33 @@ class MyWorkTests(WorkflowTestCase):
                          ['DRAFT', 'SUBMITTED', 'REJECTED', 'DRAFT', 'SUBMITTED', 'PENDING_PM', 'APPROVED'])
         self.assertTrue(all(e['actor_name'] and e['at'] for e in events))
 
+    def test_pending_count_of_the_enrichment_queue(self):
+        pending = lambda user=self.emp1: self.api(user).get(f'{API}my-work/pending/').json()['pending']
+        decide = lambda rid, verb: self.api(self.admin).post(f'{API}requests/{rid}/{verb}/', {'remarks': 'x'}, format='json')
+        self.assertEqual(pending(), 0)                           # materials without a class are not in the queue
+        ItemSource.objects.update(classification_template=self.template)
+        self.assertEqual(pending(), 2)
+        self.save(self.emp1)                                     # a draft is still to be finished
+        self.assertEqual(pending(), 2)
+        rid = self.submit(self.emp1, complete=True)
+        self.assertEqual((pending(), pending(self.emp2)), (1, 1))
+        decide(rid, 'reject')                                    # returned: work again
+        self.assertEqual(pending(), 2)
+        self.submit(self.emp1, complete=True)
+        decide(rid, 'approve')
+        self.assertEqual(pending(), 1)                           # waiting for the PM
+        decide(rid, 'approve')
+        self.assertEqual((pending(), len(self.materials(self.emp1, status='COMPLETED'))), (1, 1))
+        # approved, but not marked as completed: stays in the queue
+        rid = self.submit(self.emp1, code='1002')
+        self.assertEqual(pending(), 0)
+        decide(rid, 'approve')
+        decide(rid, 'approve')
+        self.assertEqual(pending(), 1)
+        # assigned-only team: the materials assigned to the user only
+        Team.objects.filter(pk=self.mech.pk).update(assigned_only=True)
+        self.assertEqual(pending(), 0)
+
     def production(self, user, date=None):
         r = self.api(user).get(f'{API}my-work/daily-production/', {'date': date} if date else {})
         self.assertEqual(r.status_code, 200, r.content)
@@ -437,6 +465,44 @@ class MyWorkTests(WorkflowTestCase):
         self.assertEqual((d['date'], d['worked'], d['completed']), (yesterday, 1, 1))
         for bad in ('nonsense', '2026-02-31'):
             self.assertEqual(self.api(self.emp1).get(f'{API}my-work/daily-production/', {'date': bad}).status_code, 400)
+
+    # ---------- Weekly Production Summary; the week of Monday 2026-03-02 ----------
+
+    def week(self, today, user=None, field='completed'):
+        d = weekly_production(user or self.emp1, date.fromisoformat(today))
+        self.assertEqual((d['project_code'], d['from'].weekday(), len(d['days'])), ('1100', 0, 6))
+        return [day[field] for day in d['days']]
+
+    def submitted_on(self, day, **kw):
+        """A request of emp1 with its history moved to that day."""
+        rid = self.submit(self.emp1, **kw)
+        WorkflowEvent.objects.filter(request_id=rid).update(at=datetime.fromisoformat(f'{day}T10:00:00'))
+        return rid
+
+    def test_weekly_production_counts_the_current_week_only(self):
+        self.submitted_on('2026-03-01', code='1001')             # Sunday of the week before
+        rid = self.submitted_on('2026-03-02', code='1002')
+        monday = [1, 0, 0, 0, 0, 0]
+        self.assertEqual(self.week('2026-03-04'), monday)
+        self.assertEqual(self.week('2026-03-08'), monday)         # on Sunday: the week that ends
+        self.assertEqual(sum(self.week('2026-03-09')), 0)
+        self.assertEqual(sum(self.week('2026-03-04', self.emp2)), 0)
+        # returned and sent again on another day: not counted twice
+        self.api(self.mech_tl).post(f'{API}requests/{rid}/reject/', {'remarks': 'x'}, format='json')
+        before = set(WorkflowEvent.objects.values_list('id', flat=True))
+        self.submit(self.emp1, code='1002')
+        WorkflowEvent.objects.exclude(id__in=before).update(at=datetime(2026, 3, 4, 9))
+        self.assertEqual(self.week('2026-03-04'), monday)
+
+    def test_weekly_production_is_daily_production_of_each_day(self):
+        UserDailyTarget.objects.create(user=self.emp1, date=date(2026, 3, 5), target=3, is_set=True)      # Thursday
+        self.submitted_on('2026-03-02', code='1001')
+        self.submitted_on('2026-03-07', code='1002')             # Saturday
+        self.assertEqual(self.week('2026-03-08', field='target'), [50, 50, 50, 3, 3, 3])
+        self.assertEqual(self.week('2026-03-08', field='percent'), [2, 0, 0, 0, 0, 33])
+        days = [self.production(self.emp1, f'2026-03-0{n}') for n in range(2, 8)]
+        for field in ('completed', 'target', 'percent'):
+            self.assertEqual(self.week('2026-03-08', field=field), [d[field] for d in days], field)
 
     def test_daily_production_leaves_out_withdrawn_requests(self):
         self.save(self.emp1)

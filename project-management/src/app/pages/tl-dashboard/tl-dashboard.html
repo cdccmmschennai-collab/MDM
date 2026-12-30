@@ -171,6 +171,8 @@
         <ng-template #actionsCell let-row>
           <button pButton type="button" size="small" icon="pi pi-eye" label="Review" [outlined]="true"
             (click)="open(row)"></button>
+          <button *ngIf="row.project_material" pButton type="button" size="small" icon="pi pi-file" label="Material" [outlined]="true"
+            title="Open the material with its attachments" (click)="openMaterial(row)"></button>
           <ng-container *ngIf="row.status === pendingStatus">
             <button pButton type="button" size="small" icon="pi pi-check" label="Approve" severity="success"
               (click)="open(row, 'approve')"></button>

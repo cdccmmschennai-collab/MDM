@@ -501,9 +501,9 @@ export class ItemMaster2 extends ItemMaster implements AfterViewInit, DoCheck, O
 
   get lockMessage(): string {
     return this.editLock.byMe
-      ? 'This material code is already being edited by you in Material Enrichment Update. ' +
+      ? 'This material code is already being edited by you in Material Enrichment. ' +
         'You cannot edit the same code simultaneously in another page.'
-      : `This material code is already being edited by ${this.editLock.by} in Material Enrichment Update. ` +
+      : `This material code is already being edited by ${this.editLock.by} in Material Enrichment. ` +
         'You cannot edit the same code at the same time.';
   }
 

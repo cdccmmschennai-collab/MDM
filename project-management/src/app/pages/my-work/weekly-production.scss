@@ -1,0 +1,44 @@
+/* Weekly Production Summary: a compact white card next to the My Work tiles, one line per day: name, bar, percentage.
+   Border and raised look of the tiles (my-work.scss, my-work-tiles.scss), but no hover: it is not a button. Colours of the Daily
+   Production gauge; text in the darker ones of the tiles. */
+
+:host { display: block; min-width: 0; align-self: start; }
+
+.wp-card {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  padding-bottom: 0.4rem;
+  background: #ffffff;
+  border: 1px solid #f57c00;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 0 #e1e4e9,
+    0 4px 10px rgba(24, 24, 27, 0.08),
+    0 10px 24px rgba(24, 24, 27, 0.06);
+  color: #18181b;
+}
+
+.wp-head { padding: 0.6rem 1rem 0.1rem; }
+
+.wp-title { margin: 0; font-family: inherit; font-size: 1rem; font-weight: 600; line-height: 1.25; }
+.wp-subtitle { margin: 0; font-size: 0.78rem; line-height: 1.35; color: #5f6673; }
+.wp-project { margin: 0.3rem 1rem 0.05rem; font-family: inherit; font-size: 0.82rem; font-weight: 600; line-height: 1.3; }
+
+.wp-row { display: grid; margin: 0 1rem; grid-template-columns: 5.4rem minmax(0, 1fr) 3rem; align-items: center; gap: 0.5rem; font-size: 0.78rem; line-height: 1.45; }
+.wp-today { font-weight: 600; }
+.wp-percent { text-align: right; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+
+.wp-track { height: 6px; overflow: hidden; border-radius: 3px; background: #e9ecf1; }
+.wp-bar { display: block; height: 100%; border-radius: 3px; background: var(--tone); transition: width 0.4s ease; }
+
+.wp-green { --tone: #16a34a; --text: #15803d; }
+.wp-orange { --tone: #f57c00; --text: #b45309; }
+.wp-red { --tone: #dc2626; --text: #b42318; }
+.wp-none { --tone: transparent; --text: #5f6673; }        /* a day that has not come yet */
+
+.wp-skeleton { display: block; height: 7.5rem; margin: 0.5rem 1rem 0; border-radius: 4px; background: #e9ecf1; }
+.wp-error { margin: 0.75rem 1rem 0; font-size: 0.82rem; color: #b42318; }
+
+@media (prefers-reduced-motion: reduce) { .wp-bar { transition: none; } }

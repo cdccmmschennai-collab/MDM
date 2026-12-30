@@ -71,10 +71,13 @@ import { MyStatus } from './pages/my-status/my-status';
 import { DailyProductionPage } from './pages/daily-production/daily-production';
 import { WorkAnalysisPage } from './pages/work-analysis/work-analysis';
 import { AuditTrail } from './pages/audit-trail/audit-trail';
+import { HomePage } from './pages/home-page/home-page';
 import { ProjectMyWork } from './pages/project-my-work/project-my-work';
 import { ProjectMaterialList } from './pages/project-material-list/project-material-list';
 import { ProjectMyStatus } from './pages/project-my-status/project-my-status';
 import { ProjectDailyProduction } from './pages/project-daily-production/project-daily-production';
+import { ProjectWorkAnalysis } from './pages/project-work-analysis/project-work-analysis';
+import { ProjectMyRequests } from './pages/project-my-requests/project-my-requests';
 import { ProjectMaterialEntry } from './pages/project-material-entry/project-material-entry';
 import { ProjectManufacturerReference } from './pages/project-manufacturer-reference/project-manufacturer-reference';
 import { ClassMasterPage } from './pages/class-master/class-master';
@@ -97,14 +100,23 @@ export const routes: Routes = [
     children: [
       // Landing page: pageGuard redirects to the first screen the role can view
       { path: '', pathMatch: 'full', children: [] },
+      // Home page: every menu section with its tiles. For every user: it shows only what the user may open
+      { path: 'home', component: HomePage, data: { keepAlive: false, home: true } },
       // Project 1101: its own screens, before the Project 1100 ones of the same path
       { path: 'my-work', component: ProjectMyWork, canMatch: inAutoProject, data: { keepAlive: false } },
       { path: 'enrichment-queue', canMatch: inAutoProject, canActivate: [toNewMaterial], children: [] },
       { path: 'all-drafts', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'queue' } },
       { path: 'my-drafts', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'drafts' } },
       { path: 'submitted-items', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'submitted' } },
+      { path: 'returned-items', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'returned' } },
+      { path: 'all-materials', component: ProjectMaterialList, canMatch: inAutoProject, data: { keepAlive: false, list: 'all' } },
       { path: 'my-status', component: ProjectMyStatus, canMatch: inAutoProject, data: { keepAlive: false } },
       { path: 'daily-production', component: ProjectDailyProduction, canMatch: inAutoProject, data: { keepAlive: false } },
+      { path: 'missing-attributes', component: ProjectWorkAnalysis, canMatch: inAutoProject, data: { keepAlive: false, category: 'missing-attributes' } },
+      { path: 'unchanged-submissions', component: ProjectWorkAnalysis, canMatch: inAutoProject, data: { keepAlive: false, category: 'unchanged-submissions' } },
+      { path: 'basic-text-enrichment', component: ProjectWorkAnalysis, canMatch: inAutoProject, data: { keepAlive: false, category: 'basic-text' } },
+      { path: 'mandatory-pending', component: ProjectWorkAnalysis, canMatch: inAutoProject, data: { keepAlive: false, category: 'mandatory-pending' } },
+      { path: 'my-requests', component: ProjectMyRequests, canMatch: inAutoProject, data: { keepAlive: false } },
       { path: 'item-master-2', component: ProjectMaterialEntry, canMatch: inAutoProject },
       { path: 'item-master-2/:tab', component: ProjectMaterialEntry, canMatch: inAutoProject },
       { path: 'manufacturer-reference-1', component: ProjectManufacturerReference, canMatch: inAutoProject, data: { keepAlive: false } },

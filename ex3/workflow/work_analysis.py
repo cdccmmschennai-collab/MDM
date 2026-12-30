@@ -50,7 +50,7 @@ _WORK_SQL = r"""
                                       WHEN 'array' THEN r.payload #> '{enriched_data,attributes}'
                                       ELSE '[]'::jsonb END) a)::text
     FROM mdm_material_change_request r
-    WHERE r.author_id = %(user)s AND r.status <> %(withdrawn)s
+    WHERE r.author_id = %(user)s AND r.status <> %(withdrawn)s AND r.project_material_id IS NULL
     ORDER BY r.id DESC"""
 
 
@@ -152,7 +152,7 @@ _SUBMISSIONS_SQL = r"""
     FROM (SELECT DISTINCT ON (r.item_code) e.request_id, r.item_code, r.template_id, e.at,
                  COALESCE(e.payload, r.payload) AS payload
           FROM mdm_material_change_request r JOIN mdm_workflow_event e ON e.request_id = r.id
-          WHERE r.author_id = %(user)s AND r.status <> %(withdrawn)s AND e.action = ANY(%(submitted)s)
+          WHERE r.author_id = %(user)s AND r.status <> %(withdrawn)s AND r.project_material_id IS NULL AND e.action = ANY(%(submitted)s)
           ORDER BY r.item_code, e.at DESC, e.id DESC) x
     JOIN mdm_item_source s ON s.material_code = x.item_code
     CROSS JOIN LATERAL (SELECT x.payload->'enriched_data' AS d) p"""
@@ -220,7 +220,11 @@ def summary(user):
 
 def analysis(user, category, day=None, status='', page=1, page_size=25):
     """One container: figures (of one day, or all dates), figures per date (always all dates) and a page of records."""
-    entries = CATEGORIES[category](user, _work(user))
+    return page_of(category, CATEGORIES[category](user, _work(user)), _records, day, status, page, page_size)
+
+
+def page_of(category, entries, records, day=None, status='', page=1, page_size=25):
+    """analysis() of these entries; records(category, entries) makes their rows. Also for Project 1101 (project_work.py)."""
     per_day = defaultdict(list)
     for e in entries:
         per_day[e.at.date()].append(e)
@@ -236,7 +240,7 @@ def analysis(user, category, day=None, status='', page=1, page_size=25):
                       for s, label in STATUS_LABELS.items() if by_status[s]],
         'by_date': [{'date': d, **_figures(category, per_day[d])} for d in sorted(per_day, reverse=True)],
         'total': len(rows), 'page': page, 'page_size': page_size,
-        'results': _records(category, rows[(page - 1) * page_size: page * page_size]),
+        'results': records(category, rows[(page - 1) * page_size: page * page_size]),
     }
 
 

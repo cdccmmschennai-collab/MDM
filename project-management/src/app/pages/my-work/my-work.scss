@@ -11,6 +11,9 @@
 /* SAP Fiori launchpad style: square tiles of one fixed size in every section */
 .mw-grid { display: grid; grid-template-columns: repeat(auto-fill, 12rem); gap: 1rem; }
 
+/* Weekly Production Summary: two tiles wide, in the free space after the first section's tiles */
+.mw-weekly { grid-column: span 2; }
+
 .mw-card {
   display: flex;
   flex-direction: column;

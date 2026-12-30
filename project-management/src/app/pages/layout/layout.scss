@@ -1,4 +1,4 @@
-// App shell: navy top bar with four dropdown menus, page content below at full width.
+// App shell: navy top bar with one button per menu section, page content below at full width.
 $navy: #1f2d3d;
 $navy-hover: #2b3b4f;
 $orange: #f57c00;
@@ -123,72 +123,9 @@ $topbar-h: 52px;
   &:focus-visible { outline: 2px solid $orange; outline-offset: -2px; }
 }
 
-.topnav-chevron {
-  font-size: 10px !important;
-  opacity: 0.8;
-  transition: transform 0.15s;
-}
-
-.topnav-group.open .topnav-btn { background: $navy-hover; }
-.topnav-group.open .topnav-chevron { transform: rotate(180deg); }
-
 .topnav-group.active .topnav-btn {
   color: $orange;
   border-bottom-color: $orange;
-}
-
-// ---------- dropdown ----------
-.topnav-dropdown {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  min-width: 230px;
-  max-height: calc(100vh - #{$topbar-h} - 16px);
-  overflow-y: auto;
-  margin: 0;
-  padding: 6px 0;
-  list-style: none;
-  background: #fff;
-  border: 1px solid #e2e6ec;
-  border-radius: 0 0 8px 8px;
-  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);
-
-  li {
-    display: flex;
-    align-items: center;
-    height: 34px;
-    padding: 0 16px;
-    font-size: 13.5px;
-    color: $navy;
-    cursor: pointer;
-    white-space: nowrap;
-    border-left: 3px solid transparent;
-
-    &:hover, &:focus-visible { background: #f3f5f8; outline: none; }
-
-    // ↗ after "Material Enrichment Update": open another copy in a new tab
-    .topnav-item-name { flex: 1; }
-    .topnav-open-copy {
-      flex: none;
-      margin-left: 10px;
-      background: none;
-      border: none;
-      padding: 3px 5px;
-      border-radius: 4px;
-      color: #7a8696;
-      cursor: pointer;
-      line-height: 1;
-      .pi { font-size: 11px; }
-      &:hover, &:focus-visible { color: $orange; background: #fff3e6; outline: none; }
-    }
-
-    &.selected {
-      color: $orange;
-      font-weight: 600;
-      background: $orange-soft;
-      border-left-color: $orange;
-    }
-  }
 }
 
 // ---------- open page tabs (under the top bar) ----------
@@ -370,7 +307,7 @@ button.profile-avatar:focus-visible {
 @media (max-width: 900px) {
   .topbar-burger { display: inline-flex; align-items: center; justify-content: center; }
 
-  // menus collapse into a vertical panel under the bar; dropdowns open inline
+  // menus collapse into a vertical panel under the bar
   .topnav {
     display: none;
     position: absolute;
@@ -397,24 +334,5 @@ button.profile-avatar:focus-visible {
     border-left: 3px solid transparent;
   }
 
-  .topnav-chevron { margin-left: auto; }
   .topnav-group.active .topnav-btn { border-left-color: $orange; }
-
-  .topnav-dropdown {
-    position: static;
-    max-height: none;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    padding: 0 0 4px;
-    background: $navy-hover;
-
-    li {
-      color: #fff;
-      padding-left: 38px;
-
-      &:hover, &:focus-visible { background: rgba(255, 255, 255, 0.08); }
-      &.selected { background: rgba(245, 124, 0, 0.15); }
-    }
-  }
 }

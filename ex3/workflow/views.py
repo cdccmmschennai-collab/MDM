@@ -4,7 +4,9 @@ API of the material change workflow, under /api/workflow/.
 Employee   GET  me/                                  workflow mode of the logged-in user (+ team, TL)
            GET  my-requests/?status=                 own requests (drafts are visible to their author only)
            GET  my-work/summary/                     own requests by status (My Work cards, My Status)
+           GET  my-work/pending/                     materials still to be worked on (Enrichment Queue card)
            GET  my-work/daily-production/?date=      materials worked on that day, completed count against the target
+           GET  my-work/weekly-production/           this week's completed count against the target, per day
            GET  my-work/analysis/                    counts of the four analysis containers (work_analysis.py)
            GET  my-work/analysis/<category>/?date=&status=&page=&page_size=   one container: figures and records
            GET  materials/?search=&part_number=&status=   all materials + status (All Materials, duplicate check)
@@ -25,6 +27,9 @@ Admin, TL, PM  GET  history/?team=&action=&item_code=&user=&from=&to=   (+ histo
                GET  user-history/<user id>/?date=   that day's row and activities (user_history.py)
 Admin, TL      GET  user-targets/                    users whose daily target may be set, with today's target
                POST user-targets/ {user_ids, target, date}   their target from that date on (daily_targets.py)
+
+Sessions of Project 1101 get its own materials and requests in the same format (project_work.py, project_materials.py),
+from the calls listed in core/auth.py (AUTO_PROJECT_WORKFLOW) only.
 """
 from datetime import timedelta
 from io import BytesIO
@@ -42,13 +47,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.models import User
-from core.permissions import IsAdminRole, PagePermission, user_is_admin
+from core.permissions import PagePermission, user_is_admin
+from core.project_rules import is_auto_project
 from library.models import ItemSource
 
-from . import assignments, daily_targets, services, user_history, work_analysis
+from . import assignments, daily_targets, project_materials, project_work, services, user_history, weekly_production, work_analysis
 from .diff import build_diff
 from .models import MaterialChangeRequest as MCR, Team, TeamMembership, TLNotification, WorkflowEvent
-from .permissions import CanEditMaterials, IsProjectManagerOrAdmin, IsReviewer, IsTeamLeaderOrAdmin
+from .permissions import CanEditMaterials, CanManageTeams, IsProjectManagerOrAdmin, IsReviewer, IsTeamLeaderOrAdmin
 from .serializers import (DailyProductionRowSerializer, EventSerializer, MaterialRowSerializer, MyRequestSerializer, RequestDetailSerializer, RequestListSerializer, TeamSerializer,
                           TLNotificationSerializer)
 
@@ -75,6 +81,14 @@ def paginate(request, qs, serializer_class, count_in_query=False):
         rows = qs[(page - 1) * size: page * size]
     return Response({'count': count, 'page': page, 'page_size': size,
                      'results': serializer_class(rows, many=True).data})
+
+
+def search_requests(qs, text, auto):
+    """Search box of TL / PM Approvals: Material Code, description or employee."""
+    material = 'project_material' if auto else 'item_code'
+    return qs.filter(Q(**{f'{material}__material_code__icontains': text}) | Q(**{f'{material}__short_desc__icontains': text})
+                     | Q(author__username__icontains=text) | Q(author__first_name__icontains=text)
+                     | Q(author__last_name__icontains=text))
 
 
 def date_range(qs, request, field):
@@ -118,7 +132,8 @@ class MyRequestsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        qs = MCR.objects.select_related('author', 'team', 'reviewer__role', 'item_code').filter(author=request.user)
+        qs = (services.of_project(MCR.objects).select_related('author', 'team', 'reviewer__role', 'item_code')
+              .filter(author=request.user))
         order = '-updated_at'
         st = (request.query_params.get('status') or '').upper()
         if st == 'OPEN':
@@ -137,7 +152,9 @@ class MyWorkSummaryView(APIView):
     page_route = 'my-work'
 
     def get(self, request):
-        counts = MCR.objects.filter(author=request.user).aggregate(
+        if is_auto_project(request):
+            return Response(project_work.summary(request.user))
+        counts = services.of_project(MCR.objects).filter(author=request.user).aggregate(
             drafts=Count('id', filter=Q(status=MCR.DRAFT)),
             # waiting for the PM is still waiting for approval for the employee
             submitted=Count('id', filter=Q(status__in=(MCR.SUBMITTED, MCR.PENDING_PM))),
@@ -147,6 +164,15 @@ class MyWorkSummaryView(APIView):
         # materials: those the user may see (team members and TLs: their team's classes, as All Materials lists)
         materials = services.restrict_materials(ItemSource.objects.all(), request.user)
         return Response({**counts, 'total': sum(counts.values()), 'materials': materials.count()})
+
+
+class EnrichmentPendingView(APIView):
+    """Count of the Enrichment Queue card. Not part of the summary: over all materials it takes some seconds."""
+    permission_classes = [PagePermission]
+    page_route = 'my-work'
+
+    def get(self, request):
+        return Response({'pending': assignments.pending_count(request.user)})
 
 
 class DailyProductionView(APIView):
@@ -162,6 +188,8 @@ class DailyProductionView(APIView):
             day = None
         if day is None:
             return Response({'error': 'date must be YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
+        if is_auto_project(request):
+            return Response(project_work.daily_production(request.user, day))
         requests, completed = services.daily_production(request.user, day)
         rows = DailyProductionRowSerializer(requests, many=True).data
         names = assignments.class_names({r['template_id'] for r in rows})
@@ -172,6 +200,16 @@ class DailyProductionView(APIView):
                          'percent': round(completed * 100 / target), 'results': rows})
 
 
+class WeeklyProductionView(APIView):
+    """Weekly Production Summary: the user's own production per day of the current week, in the open project."""
+    permission_classes = [PagePermission]
+    page_route = 'my-work'
+
+    def get(self, request):
+        return Response(weekly_production.weekly_production(
+            request.user, timezone.now().date(), is_auto_project(request)))
+
+
 class WorkAnalysisView(APIView):
     """The analysis containers of My Work (work_analysis.py): the user's own work. Without a category: the counts of all
     of them. date: one day, default all dates."""
@@ -179,8 +217,9 @@ class WorkAnalysisView(APIView):
     page_route = 'my-work'
 
     def get(self, request, category=None):
+        auto = is_auto_project(request)
         if category is None:
-            return Response(work_analysis.summary(request.user))
+            return Response((project_work.analysis_summary if auto else work_analysis.summary)(request.user))
         if category not in work_analysis.CATEGORIES:
             return Response({'error': 'Unknown container.'}, status=status.HTTP_404_NOT_FOUND)
         params = request.query_params
@@ -197,7 +236,8 @@ class WorkAnalysisView(APIView):
             size = min(MAX_PAGE_SIZE, max(1, int(params.get('page_size', 25))))
         except ValueError:
             page, size = 1, 25
-        return Response(work_analysis.analysis(request.user, category, day, params.get('status', ''), page, size))
+        analysis = project_work.analysis if auto else work_analysis.analysis
+        return Response(analysis(request.user, category, day, params.get('status', ''), page, size))
 
 
 class MaterialsView(APIView):
@@ -247,12 +287,12 @@ class RequestDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        req = get_object_or_404(services.visible_requests(request.user), pk=pk)
+        req = get_object_or_404(services.visible_requests(request.user, is_auto_project(request)), pk=pk)
         data = RequestDetailSerializer(req).data
         reviewer = services.can_review(request.user, req) and (
             req.author_id != request.user.id or user_is_admin(request.user))
         data.update({
-            'diff': build_diff(req),
+            'diff': project_materials.build_diff(req) if req.project_material_id else build_diff(req),
             'stale': req.status in (MCR.SUBMITTED, MCR.PENDING_PM) and services.is_stale(req),
             'can_review': bool(reviewer and req.status in (MCR.SUBMITTED, MCR.PENDING_PM)),
             'is_author': req.author_id == request.user.id,
@@ -264,7 +304,7 @@ class RequestActionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk, verb):
-        user, data = request.user, request.data
+        user, data, auto = request.user, request.data, is_auto_project(request)
         try:
             if verb == 'submit':
                 if not CanEditMaterials().has_permission(request, self):
@@ -277,9 +317,9 @@ class RequestActionView(APIView):
                     return Response({'error': 'Request not found.'}, status=status.HTTP_404_NOT_FOUND)
                 if verb == 'approve':
                     req = services.approve(user, pk, remarks=(data.get('remarks') or '').strip(),
-                                           force=bool(data.get('force')))
+                                           force=bool(data.get('force')), auto=auto)
                 else:
-                    req = services.reject(user, pk, data.get('remarks'))
+                    req = services.reject(user, pk, data.get('remarks'), auto=auto)
             else:
                 return Response({'error': 'Unknown action'}, status=status.HTTP_404_NOT_FOUND)
         except services.WorkflowError as exc:
@@ -293,7 +333,7 @@ class TLSummaryView(APIView):
     permission_classes = [IsTeamLeaderOrAdmin]
 
     def get(self, request):
-        qs = services.tl_requests(request.user)
+        qs = services.tl_requests(request.user, is_auto_project(request))
         since = timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS)
         counts = qs.aggregate(
             pending=Count('id', filter=Q(status=MCR.SUBMITTED)),
@@ -315,8 +355,8 @@ class TLRequestsView(APIView):
     permission_classes = [IsTeamLeaderOrAdmin]
 
     def get(self, request):
-        params = request.query_params
-        qs = services.tl_requests(request.user)
+        params, auto = request.query_params, is_auto_project(request)
+        qs = services.tl_requests(request.user, auto)
         st = (params.get('status') or MCR.SUBMITTED).upper()
         if st != 'ALL':
             qs = qs.filter(status=st)
@@ -324,9 +364,7 @@ class TLRequestsView(APIView):
             qs = qs.filter(team_id=params['team'])
         search = (params.get('search') or '').strip()
         if search:
-            qs = qs.filter(Q(item_code__material_code__icontains=search) | Q(item_code__short_desc__icontains=search)
-                           | Q(author__username__icontains=search) | Q(author__first_name__icontains=search)
-                           | Q(author__last_name__icontains=search))
+            qs = search_requests(qs, search, auto)
         qs, ranged = date_range(qs, request, 'submitted_at')
         # finished requests: last DECIDED_WINDOW_DAYS days unless a date range is given
         # (Pending and Rejected are still open, so they are always shown in full)
@@ -337,6 +375,8 @@ class TLRequestsView(APIView):
             qs = qs.filter(updated_at__gte=since)
         order = 'submitted_at' if st == MCR.SUBMITTED else '-submitted_at'     # pending: oldest first
         response = paginate(request, qs.order_by(order, 'id'), RequestListSerializer)
+        if auto:                        # Project 1101: the class is part of the request
+            return response
         # Class column: one query for the whole page
         rows = response.data['results']
         names = assignments.class_names({r['template_id'] for r in rows})
@@ -350,19 +390,25 @@ class NotificationsView(APIView):
     permission_classes = [IsAuthenticated]
     MAX_ROWS = 50
 
+    @staticmethod
+    def _own(request):
+        auto = is_auto_project(request)
+        return services.of_project(TLNotification.objects.filter(recipient=request.user), auto, 'request__').select_related(
+            'request__project_material' if auto else 'request')
+
     def get(self, request):
-        own = TLNotification.objects.filter(recipient=request.user)
+        own = self._own(request)
         return Response({
             'is_team_leader': services.is_team_leader(request.user),
             'unread': own.filter(is_read=False).count(),
-            'results': TLNotificationSerializer(own.select_related('request')[:self.MAX_ROWS], many=True).data,
+            'results': TLNotificationSerializer(own[:self.MAX_ROWS], many=True).data,
         })
 
     def post(self, request):
         ids = request.data.get('ids')
         if not isinstance(ids, list) or not all(type(i) is int for i in ids):
             return Response({'error': 'ids must be a list of notification ids.'}, status=status.HTTP_400_BAD_REQUEST)
-        own = TLNotification.objects.filter(recipient=request.user)
+        own = self._own(request)
         own.filter(id__in=ids).update(is_read=True)
         return Response({'unread': own.filter(is_read=False).count()})
 
@@ -373,7 +419,7 @@ class PMSummaryView(APIView):
     permission_classes = [IsProjectManagerOrAdmin]
 
     def get(self, request):
-        qs = services.pm_requests(request.user)
+        qs = services.pm_requests(request.user, is_auto_project(request))
         since = timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS)
         counts = qs.aggregate(
             pending=Count('id', filter=Q(status=MCR.PENDING_PM)),
@@ -391,8 +437,8 @@ class PMRequestsView(APIView):
     permission_classes = [IsProjectManagerOrAdmin]
 
     def get(self, request):
-        params = request.query_params
-        qs = services.pm_requests(request.user)
+        params, auto = request.query_params, is_auto_project(request)
+        qs = services.pm_requests(request.user, auto)
         st = (params.get('status') or MCR.PENDING_PM).upper()
         if st != 'ALL':
             qs = qs.filter(status=st)
@@ -400,9 +446,7 @@ class PMRequestsView(APIView):
             qs = qs.filter(team_id=params['team'])
         search = (params.get('search') or '').strip()
         if search:
-            qs = qs.filter(Q(item_code__material_code__icontains=search) | Q(item_code__short_desc__icontains=search)
-                           | Q(author__username__icontains=search) | Q(author__first_name__icontains=search)
-                           | Q(author__last_name__icontains=search))
+            qs = search_requests(qs, search, auto)
         qs, ranged = date_range(qs, request, 'tl_decided_at')
         if not ranged and st == MCR.APPROVED:
             qs = qs.filter(decided_at__gte=timezone.now() - timedelta(days=DECIDED_WINDOW_DAYS))
@@ -470,17 +514,17 @@ class ClassAssignmentView(APIView):
 # ---------------------------------------------------------------- Admin: teams
 
 class TeamViewSet(viewsets.ViewSet):
-    permission_classes = [IsAdminRole]
+    permission_classes = [CanManageTeams]
 
     @staticmethod
-    def _teams():
+    def _teams(auto=False):
         return (Team.objects.select_related('leader')
                 .prefetch_related(Prefetch('memberships', queryset=TeamMembership.objects.select_related('user')
                                            .order_by('user__first_name', 'user__username')))
-                .annotate(pending_count=Count('requests', filter=Q(requests__status=MCR.SUBMITTED))))
+                .annotate(pending_count=Count('requests', filter=Q(requests__status=MCR.SUBMITTED, requests__project_material__isnull=not auto))))
 
     def list(self, request):
-        return Response(TeamSerializer(self._teams(), many=True).data)
+        return Response(TeamSerializer(self._teams(is_auto_project(request)), many=True).data)
 
     def retrieve(self, request, pk=None):
         return Response(TeamSerializer(get_object_or_404(self._teams(), pk=pk)).data)
@@ -557,19 +601,21 @@ class HistoryView(APIView):
     MAX_EXPORT = 20000
 
     def queryset(self, request):
-        params = request.query_params
-        qs = WorkflowEvent.objects.select_related('actor', 'subject_user', 'team', 'request')
+        params, auto = request.query_params, is_auto_project(request)
+        qs = services.of_project(WorkflowEvent.objects.select_related(
+            'actor', 'subject_user', 'team', 'request__project_material' if auto else 'request'), auto, 'request__')
         if not user_is_admin(request.user):
             seen = Q(team__in=services.led_teams(request.user))
             if services.is_project_manager(request.user):
-                seen |= Q(request__in=services.pm_requests(request.user))
+                seen |= Q(request__in=services.pm_requests(request.user, auto))
             qs = qs.filter(seen).exclude(to_status=MCR.DRAFT)
         if (params.get('team') or '').isdigit():
             qs = qs.filter(team_id=params['team'])
         if params.get('action'):
             qs = qs.filter(action=params['action'].upper())
         if params.get('item_code'):
-            qs = qs.filter(request__item_code__material_code__icontains=params['item_code'].strip())
+            material = 'project_material' if auto else 'item_code'
+            qs = qs.filter(**{f'request__{material}__material_code__icontains': params['item_code'].strip()})
         if (params.get('user') or '').isdigit():
             qs = qs.filter(Q(actor_id=params['user']) | Q(request__author_id=params['user'])
                            | Q(subject_user_id=params['user']))
@@ -612,17 +658,17 @@ class UserHistoryView(APIView):
             return None
 
     def get(self, request, user_id=None):
-        users = user_history.visible_users(request.user)
+        users, auto = user_history.visible_users(request.user), is_auto_project(request)
         today = timezone.now().date()
         if user_id is not None:
             user = get_object_or_404(users, pk=user_id)
             day = self._date(request, 'date', today)
             if day is None:
                 return self._bad_date()
-            row = next(iter(user_history.rows(request.user, [user], day, day)), None)
+            row = next(iter(user_history.rows(request.user, [user], day, day, auto)), None)
             if row is None:
                 return Response({'error': 'No activity on this date.'}, status=status.HTTP_404_NOT_FOUND)
-            return Response({'summary': row, 'activities': user_history.activities(request.user, user, day)})
+            return Response({'summary': row, 'activities': user_history.activities(request.user, user, day, auto)})
 
         last = self._date(request, 'to', today)
         first = self._date(request, 'from', last and last - timedelta(days=self.DEFAULT_DAYS))
@@ -631,7 +677,7 @@ class UserHistoryView(APIView):
         params = request.query_params
         users = list(users)
         chosen = [u for u in users if str(u.id) == params['user']] if params.get('user') else users
-        rows = user_history.rows(request.user, chosen, first, last)
+        rows = user_history.rows(request.user, chosen, first, last, auto)
         wanted = {'completed': True, 'not_completed': False}.get(params.get('target'))
         if wanted is not None:      # users without a daily target are in neither list
             rows = [r for r in rows if r['target_completed'] is wanted]
@@ -655,9 +701,10 @@ class UserTargetsView(APIView):
     permission_classes = [IsTeamLeaderOrAdmin]
 
     def get(self, request):
-        users = daily_targets.settable_users(request.user)
+        auto = is_auto_project(request)
+        users = daily_targets.settable_users(request.user, auto)
         today = timezone.now().date()
-        targets = daily_targets.Targets([u.pk for u in users], today, today)
+        targets = daily_targets.Targets([u.pk for u in users], today, today, auto)
         return Response({'today': today, 'users': [
             {'id': u.id, 'name': services.display_name(u), 'target': targets.get(u.id, today)} for u in users]})
 
@@ -668,7 +715,8 @@ class UserTargetsView(APIView):
         except ValueError:          # well formed but not a date (2026-02-31)
             day = None
         try:
-            count = daily_targets.set_targets(request.user, request.data.get('user_ids'), request.data.get('target'), day)
+            count = daily_targets.set_targets(request.user, request.data.get('user_ids'), request.data.get('target'), day,
+                                              is_auto_project(request))
         except services.WorkflowError as exc:
             return error(exc)
         return Response({'updated': count})

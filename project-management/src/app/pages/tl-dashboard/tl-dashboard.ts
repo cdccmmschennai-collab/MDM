@@ -293,6 +293,11 @@ export class TlDashboard implements OnInit, OnDestroy {
     });
   }
 
+  /** Project 1101: the material itself with its files, view only while it waits, in its own header tab. */
+  openMaterial(row: ChangeRequestRow): void {
+    this.router.navigate(['/item-master-2', 'm' + row.project_material], { state: { show: row.project_material } });
+  }
+
   openInEditor(row: ChangeRequestRow): void {
     const link = editorLink(row);
     if (link) this.router.navigate(link.commands, { queryParams: link.queryParams });

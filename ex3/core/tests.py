@@ -118,6 +118,11 @@ class ScreenPermissionTests(RoleTestBase):
                          {route for route, _ in PAGES} - set(USER_DASHBOARD_ROUTES))
         self.assertFalse(routes & set(USER_DASHBOARD_ROUTES))
 
+    def test_material_enrichment_names(self):
+        menu = {m['url']: m['name'] for m in self.client_for('ce').get('/api/user-menu/').json()}
+        self.assertEqual(menu['item-master'], 'Material Enrichment Old')
+        self.assertEqual(menu['item-master-2'], 'Material Enrichment')
+
     def test_my_work_is_granted_to_the_user_role_only(self):
         from importlib import import_module
         from django.apps import apps

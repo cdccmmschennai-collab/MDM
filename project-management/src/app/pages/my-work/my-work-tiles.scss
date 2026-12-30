@@ -1,0 +1,35 @@
+/* Home page tiles, SAP Fiori launchpad style in the app's orange and white: white with a thin orange border; the app's
+   light orange while the mouse is over them, with the same text and icon colours. Listed by My Work and by the Home page's
+   menu sections after my-work.scss, which has the grid, the tile's layout and its 3D effect (raised, lifts on hover,
+   goes down on click). */
+
+$orange: #f57c00;             /* the app's own, as in my-work.scss and the top bar */
+$orange-soft: #fff3e6;        /* the app's light orange, as behind the icons */
+
+/* a section of the Home page (My Work, Master ...) */
+.mw-group-title { margin: 0 0 0.9rem; font-family: inherit; font-size: 1.35rem; font-weight: 600; line-height: 1.3; color: #18181b; }
+
+.mw-card {
+  border-radius: 12px;
+
+  &:hover {
+    background-color: $orange-soft;
+    border-color: $orange;
+    color: #18181b;
+  }
+
+  /* the icon's square is light orange itself: white on the light orange tile */
+  &:hover .mw-icon { background: #ffffff; color: $orange; }
+}
+
+/* room between the text and the icon, and for the tails of g and p in a two-line title */
+.mw-icon { width: 32px; height: 32px; border-radius: 8px; font-size: 1rem; }
+.mw-card-title { padding-bottom: 1px; }
+
+/* where the two-column weekly card does not fit in a row, the next tile takes the place left free */
+.mw-grid { grid-auto-flow: row dense; }
+
+/* the weekly card is as tall as the tiles beside it */
+.mw-weekly { align-self: stretch; }
+
+@media (prefers-reduced-motion: reduce) { .mw-card * { transition: none; } }

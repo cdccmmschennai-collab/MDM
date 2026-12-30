@@ -86,8 +86,8 @@ def save_conflict(request, item_code):
     if lock is None:
         return None
     who = 'you' if lock.user_id == request.user.id else lock.user.username
-    return Response({'error': f'This material code is already being edited by {who} in Material Enrichment '
-                              'Update. Your changes were not saved.'}, status=status.HTTP_409_CONFLICT)
+    return Response({'error': f'This material code is already being edited by {who} in Material Enrichment. '
+                              'Your changes were not saved.'}, status=status.HTTP_409_CONFLICT)
 
 
 class MaterialEditLockAPIView(APIView):

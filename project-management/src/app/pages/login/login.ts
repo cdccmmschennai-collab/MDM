@@ -4,6 +4,12 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService, MicrosoftLoginConfig } from '../../services/auth.service';
 
+/** Projects offered on the login page; the server checks the code again (ProjectCodeView). */
+const PROJECTS = [
+  { code: '1100', name: 'ADNOC' },
+  { code: '1101', name: 'Material Code Generation' },
+];
+
 @Component({
   selector: 'app-login',
   imports: [CommonModule, FormsModule, RouterModule],
@@ -16,12 +22,15 @@ export class Login implements OnInit {
   password: string = '';
   error = '';
 
+  readonly projects = PROJECTS;
+  /** Selected project; '' = none yet. */
   projectCode = '';
   projectBusy = false;
+  loginBusy = false;
 
-  /** Logged in, project code still to be entered (also after a browser refresh at this step). */
+  /** Logged in, but the project could not be opened (e.g. connection lost or browser refreshed in between). */
   get projectStep(): boolean {
-    return this.authService.isLoggedIn() && !this.authService.hasProject();
+    return this.authService.isLoggedIn() && !this.authService.hasProject() && !this.projectBusy;
   }
 
   /** Microsoft sign-in settings from the server; null = not set up (button hidden). */
@@ -38,11 +47,11 @@ export class Login implements OnInit {
   }
 
   loginWithMicrosoft(): void {
-    if (!this.msConfig || this.msBusy) return;
+    if (!this.msConfig || this.msBusy || this.loginBusy || this.projectBusy || !this.projectSelected()) return;
     this.msBusy = true;
     this.error = '';
     this.authService.loginWithMicrosoft(this.msConfig).subscribe({
-      next: () => { this.msBusy = false; this.askProjectCode(); },
+      next: () => { this.msBusy = false; this.openSelectedProject(); },
       error: (err) => {
         this.msBusy = false;
         // closing the popup is not an error worth showing
@@ -54,33 +63,29 @@ export class Login implements OnInit {
     });
   }
 
-  /** Login succeeded: the template now shows the Project Code field (see projectStep). */
-  private askProjectCode(): void {
-    this.error = '';
-    this.password = '';
-    this.projectCode = '';
+  private projectSelected(): boolean {
+    if (this.projectCode) return true;
+    this.error = 'Please select a project.';
+    return false;
   }
 
-  submitProjectCode(): void {
-    if (this.projectBusy) return;
-    const code = this.projectCode.trim();
-    if (!code) {
-      this.error = 'Project Code is required.';
-      return;
-    }
+  /** Login succeeded: open the project chosen in the dropdown. */
+  openSelectedProject(): void {
+    if (this.projectBusy || !this.projectSelected()) return;
+    this.password = '';
     this.projectBusy = true;
     this.error = '';
-    this.authService.openProject(code).subscribe({
+    this.authService.openProject(this.projectCode).subscribe({
       next: () => { this.projectBusy = false; this.router.navigate(['/']); },
       error: (err) => {
         this.projectBusy = false;
         this.error = err?.status === 401 ? 'Your session has expired. Please log in again.'
-          : err?.error?.detail || 'Could not check the Project Code. Please try again.';
+          : err?.error?.detail || 'Could not open the project. Please try again.';
       },
     });
   }
 
-  /** Leave the project code step, e.g. to log in as another user. */
+  /** Leave the project step, e.g. to log in as another user. */
   backToLogin(): void {
     this.error = '';
     this.authService.logout();
@@ -94,9 +99,12 @@ export class Login implements OnInit {
     //   alert('Invalid credentials');
     // }
 
+        if (this.loginBusy || this.projectBusy || this.msBusy || !this.projectSelected()) return;
+        this.loginBusy = true;
+        this.error = '';
         this.authService.login(this.username, this.password).subscribe({
-          next: () => this.askProjectCode(),
-          error: (err) => this.error = 'Login failed'
+          next: () => { this.loginBusy = false; this.openSelectedProject(); },
+          error: (err) => { this.loginBusy = false; this.error = 'Login failed'; }
         });
   
 

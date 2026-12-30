@@ -51,6 +51,8 @@ export interface ChangeRequestRow {
   created_at: string;
   updated_at: string;
   selection: { noun: number | null; modifier1: number | null; modifier2: number | null; modifier3: number | null };
+  /** Project 1101 only: id of the material (ProjectMaterialEntry) */
+  project_material?: number;
   /** the TL's approval, once the request went on to the Project Manager */
   tl_reviewer_name: string;
   tl_decided_at: string | null;
@@ -209,6 +211,7 @@ export interface TeamUser {
 export interface MyWorkSummary {
   drafts: number; submitted: number; returned: number; completed: number; total: number;
   materials: number;
+  deleted?: number;        // Project 1101: drafts the user deleted
 }
 
 /** The user's work on one day against the daily target. completed = material codes first submitted that day. */
@@ -218,11 +221,16 @@ export interface DailyProduction {
   worked: number;
   completed: number;
   percent: number;
+  days?: { day: string; count: number }[];   // Project 1101: Material Codes generated per day
   results: {
     id: number; material_code: string; material_name: string; class_name: string; worked_at: string;
     status: RequestStatus; status_label: string;
   }[];
 }
+
+/** The user's production of the current week (Monday to Saturday) in the project that is open, per day as Daily Production. */
+export interface WeeklyDay { date: string; completed: number; target: number; percent: number; }
+export interface WeeklyProduction { project_code: string; from: string; to: string; today: string; days: WeeklyDay[]; }
 
 /** The analysis containers of My Work (ex3/workflow/work_analysis.py). */
 export type AnalysisCategory = 'missing-attributes' | 'unchanged-submissions' | 'basic-text' | 'mandatory-pending';
@@ -340,9 +348,21 @@ export class WorkflowService {
     return this.http.get<MyWorkSummary>(`${this.base}my-work/summary/`);
   }
 
+  /** Project 1100: materials the user still has to work on. Without the page spinner: the card shows its own placeholder. */
+  enrichmentPending(): Observable<{ pending: number }> {
+    return this.http.get<{ pending: number }>(`${this.base}my-work/pending/`,
+      { context: new HttpContext().set(NO_LOADER, true) });
+  }
+
   /** date: YYYY-MM-DD; none = today (the server's date). */
   dailyProduction(date?: string): Observable<DailyProduction> {
     return this.http.get<DailyProduction>(`${this.base}my-work/daily-production/`, { params: this.params({ date }) });
+  }
+
+  /** This week, day by day; the card reads it again by itself, so without the page spinner. */
+  weeklyProduction(): Observable<WeeklyProduction> {
+    return this.http.get<WeeklyProduction>(`${this.base}my-work/weekly-production/`,
+      { context: new HttpContext().set(NO_LOADER, true) });
   }
 
   /** Counts of the analysis containers, for the My Work cards. */

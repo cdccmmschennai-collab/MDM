@@ -110,6 +110,60 @@ def class_attributes(cls):
             for r in rows]
 
 
+def attribute_values(cls, attribute_id):
+    """
+    Value dropdown of Project 1101: the values the Project 1100 materials of the class have for this attribute, with
+    the number of materials. The same mapping and order as the dropdown of Project 1100 (AttributeValueCountsAPIView in
+    library/views.py): existing and enriched records, a value in both counts once, most used first, placeholders last.
+    A description that Value Master holds more than once is one entry, with its most used record.
+    """
+    from django.db.models import Count, Exists, OuterRef
+    from library.models import ClassificationValueAttribute, ItemMasterAttribute
+    from library.report import PLACEHOLDER_VALUES
+    template_id = templates_by_combo().get(cls.combo_key)
+    if template_id is None:
+        return []
+    scope = {'template__template_id': template_id, 'attribute_id': attribute_id, 'value__isnull': False}
+    existing = ClassificationValueAttribute.objects.filter(**scope)
+    enriched = ItemMasterAttribute.objects.filter(**scope).exclude(Exists(existing.filter(
+        value_id=OuterRef('value_id'), template__item_code_id=OuterRef('template__item_code_id'))))
+    fields = ('value_id', 'value__item_value_description', 'value__item_value_abbreviation')
+    merged = {}
+    for source in (existing, enriched):
+        rows = source.order_by().values(*fields).annotate(materials=Count('template__item_code', distinct=True))
+        for value_id, description, abbreviation, materials in rows.values_list(*fields, 'materials'):
+            if (description or '').strip():
+                ids = merged.setdefault(description, {})
+                ids[value_id] = (ids.get(value_id, (0,))[0] + materials, abbreviation or '')
+    data = []
+    for description, ids in merged.items():
+        value_id = min(ids, key=lambda i: (-ids[i][0], i))
+        data.append({'id': value_id, 'item_value_description': description,
+                     'item_value_abbreviation': ids[value_id][1], 'material_count': sum(n for n, _ in ids.values())})
+    data.sort(key=lambda v: (v['item_value_description'].strip().upper() in PLACEHOLDER_VALUES, -v['material_count'],
+                             v['item_value_description']))
+    return data
+
+
+def class_discipline(cls):
+    """
+    DisciplineMaster id of the class for Project 1101, or None. There is no Class -> Discipline table; the link is in
+    the materials of Project 1100 (only read here): the discipline most materials of the class's template have. A few
+    materials of another discipline make no difference; without materials, or with a tie, the user selects it.
+    """
+    from django.db.models import Count
+    from library.models import ItemSource
+    top = list(ItemSource.objects
+               .filter(classification_template__noun_id=cls.noun_id,
+                       classification_template__modifier1_id=cls.modifier1_id,
+                       classification_template__modifier2_id=cls.modifier2_id,
+                       classification_template__modifier3_id=cls.modifier3_id)
+               .order_by().values('discipline_id').annotate(n=Count('pk')).order_by('-n')[:2])
+    if not top or (len(top) == 2 and top[0]['n'] == top[1]['n']):
+        return None
+    return top[0]['discipline_id']
+
+
 def _combination(data):
     """(noun, [modifier1, modifier2, modifier3]) of the request, checked like a Classification Master template."""
     from library.models import ModifierMaster, NounMaster

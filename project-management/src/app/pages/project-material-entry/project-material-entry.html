@@ -17,12 +17,14 @@
       <div class="pe-result" *ngIf="form.material_code" role="status">
         <span class="pe-result-label"><i class="pi pi-check-circle"></i> Material Code</span>
         <span class="pe-code">{{ form.material_code }}</span>
+        <p-tag *ngIf="form.approval as a" [value]="a.status_label" [severity]="severity(a.status)"></p-tag>
         <span class="im2-muted" *ngIf="form.submitted_date">Submitted {{ form.submitted_date | date: 'dd MMM yyyy, HH:mm' }}</span>
+        <button type="button" class="im2-link" *ngIf="form.approval?.request" (click)="reviewOpen = true" aria-haspopup="dialog">Approval history</button>
       </div>
+      <div class="im2-error" *ngIf="form.approval?.status === 'REJECTED'"><i class="pi pi-comment"></i>
+        Rejected by {{ form.approval?.reviewer_name }}: {{ form.approval?.remarks }}</div>
       <div class="im2-note"><i class="pi pi-info-circle"></i>
-        {{ isSubmitted ? 'Submitted. The Material Code never changes, also when the data below does.'
-          : form.id ? 'Draft. Submit it to generate the Material Code.'
-          : 'The Short Description is generated from the Class and its mandatory attributes.' }}</div>
+        {{ note }}</div>
     </div>
     <div class="im2-actions">
       <button type="button" class="im2-btn" (click)="previous()" [disabled]="busy || !hasPrevious" title="Previously created material">
@@ -35,12 +37,10 @@
         [title]="form.id ? 'Discard unsaved changes and load the saved material' : 'Empty the form'">
         <i class="pi pi-refresh"></i> Reset
       </button>
-      <button type="button" class="im2-btn" (click)="save()" [disabled]="busy"
-        [title]="isSubmitted ? 'Save the changes' : 'Save as a draft, without a Material Code'">
+      <button type="button" class="im2-btn" (click)="save()" [disabled]="busy || !canSave" [title]="saveTitle">
         <i class="pi" [ngClass]="saving ? 'pi-spin pi-spinner' : 'pi-save'"></i> Save
       </button>
-      <button type="button" class="im2-btn im2-btn-primary" (click)="submit()" [disabled]="busy || isSubmitted"
-        [title]="isSubmitted ? 'The Material Code is already generated' : 'Generate the Material Code'">
+      <button type="button" class="im2-btn im2-btn-primary" (click)="submit()" [disabled]="busy || locked || (isApproved && !hasChanges)" [title]="submitTitle">
         <i class="pi pi-send"></i> Submit
       </button>
     </div>
@@ -53,7 +53,7 @@
   <div class="im2-main">
 
     <!-- ---------- Left: material fields, then Attributes ---------- -->
-    <div class="im2-left">
+    <div class="im2-left" [attr.inert]="locked ? '' : null">
       <div class="im2-card im2-fields">
         <div class="im2-field">
           <label for="pe_class">Class<span class="im2-req">*</span> <span class="im2-count" *ngIf="classes.length">{{ classes.length }}</span></label>
@@ -104,10 +104,19 @@
                 <td [pEditableColumn]="row" pEditableColumnField="input" [ngClass]="{ 'pe-missing': needsAll && row.mandatory && !valueText(row) }">
                   <p-cellEditor>
                     <ng-template pTemplate="input">
-                      <p-autoComplete [(ngModel)]="row.input" (ngModelChange)="updateTexts()" [suggestions]="row.options" (completeMethod)="searchValues($event.query, row)"
-                        optionLabel="item_value_description" [minLength]="1" [delay]="300" [maxlength]="100" [showEmptyMessage]="false"
-                        appendTo="body" [panelStyle]="{ 'min-width': '320px' }" placeholder="Search or type a value"
-                        [ariaLabel]="'Value of ' + row.name"></p-autoComplete>
+                      <!-- values used for this attribute in the selected class, with their number of materials -->
+                      <p-autoComplete #valueAc [(ngModel)]="row.input" (ngModelChange)="updateTexts()" [suggestions]="row.options" (completeMethod)="searchValues($event.query, row)"
+                        optionLabel="item_value_description" [dropdown]="true" [minLength]="1" [delay]="300" [maxlength]="100"
+                        [virtualScroll]="true" [virtualScrollItemSize]="32" (onClear)="onValueCleared(valueAc)"
+                        emptyMessage="No related values. You can type the value." appendTo="body" [panelStyle]="{ 'min-width': '320px' }"
+                        placeholder="Search or type a value" [ariaLabel]="'Value of ' + row.name">
+                        <ng-template let-item pTemplate="item">
+                          <div class="im2-value-option">
+                            <span class="im2-value-name" [title]="item.item_value_description">{{ item.item_value_description }}</span>
+                            <span class="im2-value-count" title="Materials with this value">{{ item.material_count | number }}</span>
+                          </div>
+                        </ng-template>
+                      </p-autoComplete>
                     </ng-template>
                     <ng-template pTemplate="output">
                       <span class="im2-value" [class.empty]="!valueText(row)">{{ valueText(row) || 'Click to enter' }}<span class="mpn-ai-tag conflict"
@@ -176,12 +185,15 @@
                   <!-- PO Text: generated, shown in columns; the others are typed -->
                   <div *ngIf="t.key === 'po_text'; else typed" id="pe_po_text" class="pe-po" tabindex="0" role="region" aria-label="PO Text, read only">
                     <table *ngIf="poLines.length; else noPo">
-                      <tr *ngFor="let l of poLines"><td class="pe-po-name">{{ l.name }}</td><td>{{ l.name ? ':' : '' }}</td><td>{{ l.value }}</td></tr>
+                      <tr *ngFor="let l of poLines">
+                        <ng-container *ngIf="l.name; else poHeading"><td class="pe-po-name">{{ l.name }}</td><td>:</td><td>{{ l.value }}</td></ng-container>
+                        <ng-template #poHeading><td colspan="3">{{ l.value || '&nbsp;' }}</td></ng-template>
+                      </tr>
                     </table>
-                    <ng-template #noPo><span class="im2-muted">Filled in automatically from the attributes</span></ng-template>
+                    <ng-template #noPo><span class="im2-muted">Filled in automatically from the attributes and manufacturers</span></ng-template>
                   </div>
                   <ng-template #typed>
-                    <textarea pTextarea [id]="'pe_' + t.key" class="im2-ta tx-ta" [(ngModel)]="form[t.key]" [maxlength]="TEXT_LIMIT"
+                    <textarea pTextarea [id]="'pe_' + t.key" class="im2-ta tx-ta" [(ngModel)]="form[t.key]" [readonly]="locked" [maxlength]="TEXT_LIMIT"
                       [placeholder]="'Enter ' + t.label"></textarea>
                   </ng-template>
                 </div>
@@ -218,7 +230,7 @@
   <div class="im2-card im2-mfr-card">
     <div class="im2-card-head">
       <h2>Manufacturer &amp; Part Numbers</h2>
-      <button type="button" class="im2-btn im2-btn-primary" (click)="addReference()"><i class="pi pi-plus"></i> Add Manufacturer</button>
+      <button type="button" class="im2-btn im2-btn-primary" (click)="addReference()" [disabled]="locked"><i class="pi pi-plus"></i> Add Manufacturer</button>
     </div>
     <p-table [value]="references" styleClass="im2-table im2-mfr-table" [scrollable]="true"
       [tableStyle]="{ 'table-layout': 'fixed', 'width': '100%' }">
@@ -226,33 +238,34 @@
         <tr>
           <th style="width:110px" class="im2-one-line">HERS Number</th>
           <th style="width:8%">Manufacturer Number</th>
-          <th style="width:16%">Manufacturer Name</th>
-          <th *ngFor="let f of referenceFields" [style.width]="f.width">{{ f.label }}</th>
+          <th style="width:16%">Manufacturer Name<span class="im2-req">*</span></th>
+          <th *ngFor="let f of referenceFields" [style.width]="f.width">{{ f.label }}<span class="im2-req" *ngIf="f.required">*</span></th>
           <th style="width:68px" class="im2-center-col">Actions</th>
         </tr>
       </ng-template>
       <ng-template pTemplate="body" let-row>
         <tr *ngIf="row.editing">
-          <td><input pInputText class="im2-cell-input" [(ngModel)]="row.hers_number" maxlength="18" aria-label="HERS Number" /></td>
+          <!-- generated by the tick of the row -->
+          <td class="im2-one-line">{{ hersNumber(row) }}</td>
           <td>{{ makerCode(row) }}</td>
-          <td [ngClass]="{ 'pe-missing': attempt && !makerName(row) }"><p-autoComplete [(ngModel)]="row.input" [suggestions]="makerOptions"
+          <td [ngClass]="{ 'pe-missing': (attempt || row.checked) && !makerName(row) }"><p-autoComplete #makerAc [(ngModel)]="row.input" [suggestions]="makerOptions" (keydown.enter)="takeTypedMaker(row, makerAc)"
               (completeMethod)="searchMakers($event.query)" optionLabel="manufacturer_name" [minLength]="1" [maxlength]="200"
               [showEmptyMessage]="false" appendTo="body" placeholder="Search or type" ariaLabel="Manufacturer"></p-autoComplete></td>
-          <td *ngFor="let f of referenceFields"><input pInputText class="im2-cell-input" [(ngModel)]="row[f.key]" [maxlength]="f.max"
+          <td *ngFor="let f of referenceFields" [ngClass]="{ 'pe-missing': (attempt || row.checked) && f.required && !row[f.key].trim() }"><input pInputText class="im2-cell-input" [(ngModel)]="row[f.key]" (ngModelChange)="updateTexts()" [maxlength]="f.max"
               [attr.aria-label]="f.label" /></td>
           <td class="im2-row-actions">
-            <button pButton type="button" icon="pi pi-check" class="p-button-text p-button-success" title="Done" aria-label="Done" (click)="finishReference(row)"></button>
+            <button pButton type="button" icon="pi pi-check" class="p-button-text p-button-success" title="Done" aria-label="Done" [disabled]="!!row.waiting" (click)="finishReference(row)"></button>
             <button pButton type="button" icon="pi pi-times" class="p-button-text p-button-danger" title="Cancel" aria-label="Cancel" (click)="cancelReference(row)"></button>
           </td>
         </tr>
         <tr *ngIf="!row.editing">
-          <td class="im2-one-line" [title]="row.hers_number">{{ row.hers_number }}</td>
+          <td class="im2-one-line" [title]="hersNumber(row)">{{ hersNumber(row) }}</td>
           <td>{{ makerCode(row) }}</td>
           <td>{{ makerName(row) }}</td>
           <td *ngFor="let f of referenceFields" [title]="row[f.key]">{{ row[f.key] }}</td>
           <td class="im2-row-actions">
-            <button pButton type="button" icon="pi pi-pencil" class="p-button-text" title="Edit" aria-label="Edit reference" (click)="editReference(row)"></button>
-            <button pButton type="button" icon="pi pi-trash" class="p-button-text p-button-danger" title="Remove" aria-label="Remove reference" (click)="removeReference(row)"></button>
+            <button pButton type="button" icon="pi pi-pencil" class="p-button-text" title="Edit" aria-label="Edit reference" [disabled]="locked" (click)="editReference(row)"></button>
+            <button pButton type="button" icon="pi pi-trash" class="p-button-text p-button-danger" title="Remove" aria-label="Remove reference" [disabled]="locked" (click)="removeReference(row)"></button>
           </td>
         </tr>
       </ng-template>
@@ -289,7 +302,7 @@
         <button type="button" class="at-name" (click)="download(a)" [title]="'Download ' + a.file_name">{{ a.file_name }}</button>
         <span class="at-meta" [title]="(a.created_by_username ? 'By ' + a.created_by_username + ', ' : '') + (a.created_date | date: 'medium')">{{ fileSize(a.file_size) }}</span>
         <button type="button" class="at-action" (click)="download(a)" title="Download"><i class="pi pi-download"></i></button>
-        <button type="button" class="at-action at-delete" (click)="removeAttachment(a)" title="Delete"><i class="pi pi-trash"></i></button>
+        <button *ngIf="!locked" type="button" class="at-action at-delete" (click)="removeAttachment(a)" title="Delete"><i class="pi pi-trash"></i></button>
       </li>
       <li *ngFor="let f of pendingFiles" class="at-item">
         <i class="pi at-icon" [ngClass]="fileIcon(f.name)"></i>
@@ -300,6 +313,12 @@
     </ul>
     <ng-template #noAttachments><p class="at-empty">No attachments yet.</p></ng-template>
   </div>
+</p-dialog>
+
+<!-- The review popup of TL / PM Approvals: what was submitted, the decisions; Approve / Reject for who may decide -->
+<p-dialog styleClass="wf-scope" [(visible)]="reviewOpen" [modal]="true" [style]="{ width: 'min(1000px, 96vw)' }" [draggable]="false"
+  appendTo="body" header="Approval history" [dismissableMask]="true">
+  <app-request-review *ngIf="reviewOpen && form.approval?.request" [requestId]="form.approval!.request" (decided)="onDecided()"></app-request-review>
 </p-dialog>
 
 <!-- Questions: no manufacturer on Submit, unsaved changes, delete a file. Closing it means Cancel. -->

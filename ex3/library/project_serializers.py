@@ -106,7 +106,7 @@ class MaterialReferenceSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProjectMaterialReference
         fields = ['id', 'manufacturer', 'manufacturer_name', 'manufacturer_code', *REFERENCE_TEXTS]
-        read_only_fields = ['id']
+        read_only_fields = ['id', 'hers_number']        # generated (services/hers_numbers.py)
 
     def validate(self, data):
         name = data.get('manufacturer_name')
@@ -116,7 +116,9 @@ class MaterialReferenceSerializer(serializers.ModelSerializer):
         if data.get('manufacturer'):
             data['manufacturer_name'] = data['manufacturer'].manufacturer_name
         if not data.get('manufacturer_name'):
-            raise serializers.ValidationError('Select or type a manufacturer for every manufacturer reference.')
+            raise serializers.ValidationError('Manufacturer Name is required for every manufacturer.')
+        if not data.get('manufacturer_part_number'):
+            raise serializers.ValidationError('Manufacturer Part Number is required for every manufacturer.')
         return data
 
 
@@ -132,10 +134,11 @@ class ProjectMaterialSerializer(serializers.ModelSerializer):
     references = MaterialReferenceSerializer(many=True, required=False)
     class_name = serializers.CharField(source='class_master.shown_name', read_only=True)
     modified_by_username = serializers.SerializerMethodField()
+    approval = serializers.SerializerMethodField()
 
     class Meta:
         model = ProjectMaterial
-        fields = ['id', 'material_code', 'submitted_date', 'class_master', 'class_name', 'discipline', 'short_desc',
+        fields = ['id', 'material_code', 'approval', 'submitted_date', 'class_master', 'class_name', 'discipline', 'short_desc',
                   'po_text', 'basic_text', 'internal_comments', 'inspection_text', 'attributes', 'references',
                   'created_date', 'modified_date', 'modified_by_username']
         read_only_fields = ['id', 'material_code', 'submitted_date', 'short_desc', 'po_text', 'created_date',
@@ -143,6 +146,11 @@ class ProjectMaterialSerializer(serializers.ModelSerializer):
 
     def get_modified_by_username(self, obj):
         return User.objects.filter(pk=obj.modified_by).values_list('username', flat=True).first()
+
+    def get_approval(self, obj):
+        """Stage of the approval, and what the user of the request may do with the material."""
+        from workflow.project_materials import state
+        return state(self.context['request'].user, obj)
 
     def validate(self, data):
         from library.services.class_master import class_attributes, visible_classes
@@ -173,6 +181,7 @@ class TextPreviewSerializer(serializers.Serializer):
     """What the generated texts are made of, while the user is still typing."""
     class_master = serializers.PrimaryKeyRelatedField(queryset=ClassMaster.objects.all(), allow_null=True, required=False)
     attributes = MaterialAttributeSerializer(many=True, required=False)
+    references = MaterialReferenceSerializer(many=True, required=False)
 
 
 class ProjectMaterialAttachmentSerializer(serializers.ModelSerializer):
@@ -188,18 +197,33 @@ class ProjectMaterialAttachmentSerializer(serializers.ModelSerializer):
 
 
 class ProjectMaterialListSerializer(serializers.ModelSerializer):
+    """Rows of workflow.project_work.materials(); context 'requests': their latest requests by id, 'visible': the ids of
+    those the user may open."""
+    status_code = serializers.CharField(source='stage', read_only=True)
     status = serializers.SerializerMethodField()
+    submitted_at = serializers.DateTimeField(source='sent_at', read_only=True)
     class_name = serializers.CharField(source='class_master.shown_name', read_only=True)
     discipline_name = serializers.CharField(source='discipline.discipline', read_only=True, default=None)
     modified_by_username = serializers.CharField(read_only=True)
 
     class Meta:
         model = ProjectMaterial
-        fields = ['id', 'material_code', 'status', 'short_desc', 'class_name', 'discipline_name', 'created_date',
-                  'modified_date', 'modified_by_username', 'submitted_date']
+        fields = ['id', 'material_code', 'status', 'status_code', 'short_desc', 'class_name', 'discipline_name',
+                  'created_date', 'modified_date', 'modified_by_username', 'submitted_at']
 
     def get_status(self, obj):
-        return 'Submitted' if obj.material_code else 'Draft'
+        from workflow.models import MaterialChangeRequest
+        return dict(MaterialChangeRequest.STATUS_CHOICES)[obj.stage]
+
+    def to_representation(self, obj):
+        """With the last decision: who approved or returned it, when and why."""
+        from workflow.serializers import MyRequestSerializer
+        req = self.context['requests'].get(obj.last_request)
+        decision = MyRequestSerializer(req).data if req else {}
+        return {**super().to_representation(obj),
+                **{f: decision.get(f) or '' for f in ('remarks', 'reviewer_name', 'reviewer_role', 'employee_name')},
+                'decided_at': decision.get('decided_at'),
+                'request': obj.last_request if obj.last_request in self.context['visible'] else None}
 
 
 class ProjectClassSerializer(serializers.ModelSerializer):

@@ -19,8 +19,8 @@ from django.db.models import Count, Exists, OuterRef, Q, Sum
 from core.permissions import user_is_admin
 from library.models import ClassificationMaster, ClassificationValue, ItemMaster, ItemSource
 
-from .models import ClassAssignment as CA, MaterialAssignment as MA, Team, TeamMembership, WorkflowEvent
-from .services import WorkflowError, _event, display_name, is_project_manager
+from .models import ClassAssignment as CA, MaterialAssignment as MA, MaterialChangeRequest as MCR, Team, TeamMembership, WorkflowEvent
+from .services import WorkflowError, _event, display_name, is_project_manager, restrict_materials
 
 BULK = 5000
 
@@ -78,6 +78,15 @@ def _completed():
     cv_done = Exists(ClassificationValue.objects.filter(item_code_id=code, isCompleted=True))
     im_done = Exists(ItemMaster.objects.filter(item_code_id=code, classification__isnull=True, isCompleted=True))
     return Q(cv_done) | (~Q(has_cv) & Q(im_done))
+
+
+def pending_count(user):
+    """Enrichment Queue (My Work): the materials the user still has to work on. Those Material Enrichment Update lists for
+    them (their classes / discipline / assignments, not completed), without the ones waiting for approval: they are under
+    Submitted Items, and count here again when they are returned. One row per material code (ItemSource)."""
+    waiting = Exists(MCR.objects.filter(item_code_id=OuterRef('material_code'), status__in=(MCR.SUBMITTED, MCR.PENDING_PM)))
+    return (restrict_materials(ItemSource.objects.filter(classification_template__isnull=False), user)
+            .exclude(_completed()).exclude(waiting).count())
 
 
 def _is_assigned():

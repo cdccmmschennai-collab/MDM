@@ -1,5 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { ConfirmationService } from 'primeng/api';
+import { AuthService } from '../../services/auth.service';
 import { SharedModule } from '../../shared/shared-module';
 import { NotificationService } from '../../services/notification-service';
 import { TeamRow, TeamUser, WorkflowService } from '../../services/workflow.service';
@@ -18,6 +19,8 @@ export class TeamManagement implements OnInit {
   teams: TeamRow[] = [];
   users: TeamUser[] = [];
   loading = false;
+  /** Project 1101 uses the same teams: they are changed in Project 1100 only (the API refuses it too) */
+  readonly viewOnly = inject(AuthService).isAutoProject();
 
   /** member picker value per team id */
   toAdd: Record<number, number[]> = {};
@@ -43,6 +46,7 @@ export class TeamManagement implements OnInit {
       next: teams => { this.teams = teams; this.loading = false; this.rebuild(); },
       error: err => { this.loading = false; this.notify.error('Load failed', WorkflowService.message(err)); },
     });
+    if (this.viewOnly) return;
     this.workflow.teamUsers().subscribe({
       next: users => { this.users = users; this.rebuild(); },
       error: err => this.notify.error('Load users failed', WorkflowService.message(err)),

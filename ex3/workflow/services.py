@@ -11,6 +11,9 @@ Material change workflow: every status change and every team / TL change goes th
     Reject (TL, PM, Admin) -> REJECTED     back to the author with remarks; the author corrects and resubmits (to the TL)
     Withdraw (employee)  -> WITHDRAWN      a draft or rejected request is dropped
 
+Project 1101 uses the same requests, approvals and history for its own materials: project_materials.py. Everything here is
+about Project 1100 unless it is called with auto=True (a session of Project 1101).
+
 Each change locks the request row, checks the move is allowed and writes a WorkflowEvent in one transaction.
 """
 import copy
@@ -48,6 +51,12 @@ class WorkflowError(Exception):
         self.message = message
         self.status = status
         self.code = code
+
+
+def of_project(qs, auto=False, prefix=''):
+    """Only the requests of Project 1101 (auto), or only those of Project 1100. prefix leads to the request; rows
+    without a request (team changes) belong to Project 1100."""
+    return qs.filter(**{f'{prefix}project_material__isnull': not auto})
 
 
 # ---------------------------------------------------------------- who is who
@@ -281,10 +290,15 @@ def display_name(user):
 
 # ---------------------------------------------------------------- what each user may see
 
-def visible_requests(user):
+def _requests(auto):
+    related = ['author', 'team__leader', 'reviewer', 'tl_reviewer', 'project_material' if auto else 'item_code']
+    return of_project(MCR.objects.select_related(*related), auto)
+
+
+def visible_requests(user, auto=False):
     """Requests the user may open: own requests; submitted ones of the teams they lead; those that reached the
     Project Manager for PMs; everything for admins."""
-    qs = MCR.objects.select_related('author', 'team__leader', 'reviewer', 'tl_reviewer', 'item_code')
+    qs = _requests(auto)
     if user_is_admin(user):
         return qs
     visible = Q(author=user) | (Q(team__leader=user, team__is_active=True) & ~Q(status=MCR.DRAFT))
@@ -297,15 +311,14 @@ def _reached_pm():
     return Q(status=MCR.PENDING_PM) | (Q(tl_decided_at__isnull=False) & ~Q(status=MCR.DRAFT))
 
 
-def pm_requests(user):
+def pm_requests(user, auto=False):
     """The PM dashboard: requests the TL approved (waiting for the PM, or decided by the PM). All teams."""
-    return (MCR.objects.select_related('author', 'team__leader', 'reviewer', 'tl_reviewer', 'item_code')
-            .filter(_reached_pm()))
+    return _requests(auto).filter(_reached_pm())
 
 
-def tl_requests(user):
+def tl_requests(user, auto=False):
     """The TL dashboard: requests of the teams the user leads (all teams for admins). Drafts never show."""
-    qs = MCR.objects.select_related('author', 'team__leader', 'reviewer', 'item_code').exclude(status=MCR.DRAFT)
+    qs = _requests(auto).exclude(status=MCR.DRAFT)
     if user_is_admin(user):
         return qs.filter(team__isnull=False)
     return qs.filter(team__leader=user, team__is_active=True)
@@ -397,7 +410,7 @@ def daily_production(user, day):
     Requests the user withdrew are left out, as in the other My Work counts.
     """
     start = datetime.combine(day, time.min)
-    events = (WorkflowEvent.objects
+    events = (of_project(WorkflowEvent.objects, prefix='request__')
               .filter(actor=user, request__author=user, at__gte=start, at__lt=start + timedelta(days=1),
                       action__in=(WorkflowEvent.SAVED, WorkflowEvent.SUBMITTED, WorkflowEvent.RESUBMITTED))
               .exclude(request__status=MCR.WITHDRAWN)
@@ -457,9 +470,9 @@ def _clean_payload(data):
     return payload, item_code, template_id
 
 
-def _locked(req_id):
+def _locked(req_id, auto=False):
     try:
-        return MCR.objects.select_for_update(of=('self',)).select_related('team').get(pk=req_id)
+        return of_project(MCR.objects, auto).select_for_update(of=('self',)).select_related('team').get(pk=req_id)
     except MCR.DoesNotExist:
         raise WorkflowError('Request not found.', status=404)
 
@@ -544,6 +557,10 @@ def _submit_locked(user, req):
     refusal = material_refusal(user, req.item_code_id, req.template_id)
     if refusal:
         raise WorkflowError(refusal, status=403, code='other_team')
+    return _send_to_team_leader(user, req, team)
+
+
+def _send_to_team_leader(user, req, team):
     if team.leader_id is None:
         raise WorkflowError(f'Team {team.code} has no Team Leader yet. Ask the Admin to assign one.')
     before = req.status
@@ -582,6 +599,8 @@ def withdraw(user, req_id):
 
 def is_stale(req):
     """True when the material record changed after the request was started (another save would be overwritten)."""
+    if req.project_material_id:
+        return False                                  # Project 1101: locked while it waits for approval
     master = _master(req.item_code_id, req.template_id)
     if master is None:
         return req.base_modified is not None          # the record was deleted
@@ -599,13 +618,13 @@ def _check_reviewer(user, req):
                             code='decided')
 
 
-def approve(user, req_id, remarks='', force=False):
+def approve(user, req_id, remarks='', force=False, auto=False):
     """TL approval (SUBMITTED): send the request on to the Project Manager.
     PM approval (PENDING_PM): write the change to the material record, then mark the request approved.
+    Project 1101: the material holds its data since Submit, there is nothing to write.
     All or nothing."""
-    from library.services.item_master_writer import save_enrichment
     with transaction.atomic():
-        req = _locked(req_id)
+        req = _locked(req_id, auto)
         _check_reviewer(user, req)
         if is_stale(req) and not force:
             raise WorkflowError('The material record was changed after this request was created. '
@@ -620,20 +639,9 @@ def approve(user, req_id, remarks='', force=False):
             req.save(update_fields=['status', 'tl_reviewer', 'tl_decided_at', 'tl_remarks', 'remarks', 'updated_at'])
             _event(req, WorkflowEvent.TL_APPROVED, user, MCR.SUBMITTED, MCR.PENDING_PM, remarks=remarks)
             return req
-        payload = copy.deepcopy(req.payload)
-        enriched = payload['enriched_data']
-        master = _master(req.item_code_id, req.template_id)
-        enriched['id'] = master.id if master else None      # the record as it is now
-        try:
-            # saved as the employee's edit (created_by / modified_by = author); the approver is in the history
-            data, http_status = save_enrichment(enriched, payload.get('enriched_mf_data') or [],
-                                                payload.get('isenrichedCompleted'), req.author_id)
-        except drf_serializers.ValidationError as exc:
-            raise WorkflowError(f'The change could not be applied: {exc.detail}', status=400, code='invalid')
-        if http_status >= 400:
-            raise WorkflowError(f'The change could not be applied: {data}', status=400, code='invalid')
+        if not req.project_material_id:
+            _write_material(req)
         before = req.status
-        req.item_master_id = data.get('id') if isinstance(data, dict) else None
         req.status = MCR.APPROVED
         req.reviewer = user
         req.decided_at = timezone.now()
@@ -643,12 +651,30 @@ def approve(user, req_id, remarks='', force=False):
     return req
 
 
-def reject(user, req_id, remarks):
+def _write_material(req):
+    """Writes the change to the Project 1100 material record."""
+    from library.services.item_master_writer import save_enrichment
+    payload = copy.deepcopy(req.payload)
+    enriched = payload['enriched_data']
+    master = _master(req.item_code_id, req.template_id)
+    enriched['id'] = master.id if master else None      # the record as it is now
+    try:
+        # saved as the employee's edit (created_by / modified_by = author); the approver is in the history
+        data, http_status = save_enrichment(enriched, payload.get('enriched_mf_data') or [],
+                                            payload.get('isenrichedCompleted'), req.author_id)
+    except drf_serializers.ValidationError as exc:
+        raise WorkflowError(f'The change could not be applied: {exc.detail}', status=400, code='invalid')
+    if http_status >= 400:
+        raise WorkflowError(f'The change could not be applied: {data}', status=400, code='invalid')
+    req.item_master_id = data.get('id') if isinstance(data, dict) else None
+
+
+def reject(user, req_id, remarks, auto=False):
     remarks = (remarks or '').strip()
     if not remarks:
         raise WorkflowError('Rejection remarks are required.')
     with transaction.atomic():
-        req = _locked(req_id)
+        req = _locked(req_id, auto)
         _check_reviewer(user, req)
         before = req.status
         req.status = MCR.REJECTED

@@ -27,6 +27,8 @@ PAGES = [
     ("classification-master", "Classification Master (Old)"),
     ("material-group", "Material Group (Old)"),
     ("item-source", "Item Source (Old)"),
+    # names of a new database until migration 0037 renames them to "Material Enrichment Old" and "Material Enrichment";
+    # not changed here: migration 0011 sets these two and Page.name is unique
     ("item-master", "Material Enrichment"),
     ("item-master-2", "Material Enrichment Update"),
     ("data-source", "Data Source (Old)"),

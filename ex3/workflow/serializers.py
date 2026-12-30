@@ -33,7 +33,7 @@ class TeamSerializer(UserBriefMixin, serializers.ModelSerializer):
 class RequestListSerializer(UserBriefMixin, serializers.ModelSerializer):
     """One row of the TL dashboard / My Requests."""
     employee_name = serializers.SerializerMethodField()
-    material_code = serializers.CharField(source='item_code_id')
+    material_code = serializers.CharField()
     material_name = serializers.SerializerMethodField()
     current_material_name = serializers.SerializerMethodField()
     team_code = serializers.CharField(source='team.code', default=None)
@@ -48,6 +48,13 @@ class RequestListSerializer(UserBriefMixin, serializers.ModelSerializer):
                   'team_code', 'status', 'status_label', 'revision', 'submitted_at', 'decided_at', 'reviewer_name',
                   'remarks', 'created_at', 'updated_at', 'selection',
                   'tl_reviewer_name', 'tl_decided_at', 'tl_remarks']
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if obj.project_material_id:             # Project 1101
+            data['project_material'] = obj.project_material_id
+            data['class_name'] = obj.payload['enriched_data']['class_name']
+        return data
 
     def get_selection(self, obj):
         """Noun / Modifier 1-3 of the change: opens the material in Material Enrichment Update."""
@@ -128,7 +135,7 @@ class EventSerializer(serializers.ModelSerializer):
     actor_name = serializers.SerializerMethodField()
     subject_name = serializers.SerializerMethodField()
     team_code = serializers.CharField(source='team.code', default=None)
-    material_code = serializers.CharField(source='request.item_code_id', default=None)
+    material_code = serializers.CharField(source='request.material_code', default=None)
 
     class Meta:
         model = WorkflowEvent
@@ -152,7 +159,7 @@ class DailyProductionRowSerializer(RequestListSerializer):
 
 class TLNotificationSerializer(serializers.ModelSerializer):
     """PM rejection as shown to the TL: Material Code and rejection notes only (id / is_read: to mark it read)."""
-    material_code = serializers.CharField(source='request.item_code_id')
+    material_code = serializers.CharField(source='request.material_code')
 
     class Meta:
         model = TLNotification

@@ -16,14 +16,23 @@ export const MASTER_OLD_ROUTES = [
  * Profile, template-master = Template Master, long-text-search = Long Text Search, plus the Master Old screens.
  */
 export const HIDDEN_ROUTES = [
+  'item-master',     // Material Enrichment Old, see REPLACED_ROUTES
   'attributevalues', 'manufacturer-profile', 'item-category', 'template-master', 'long-text-search',
   ...MASTER_OLD_ROUTES,
 ];
 
 /**
+ * Old pages and the page used instead: opening the old one (bookmark, typed address) shows the new one (pageGuard).
+ * item-master = "Material Enrichment Old", item-master-2 = "Material Enrichment" (was "Material Enrichment Update", the name
+ * still used in code comments and in Project 1101). The old page, its permissions and its data are kept: to show it
+ * again, remove it here and from HIDDEN_ROUTES.
+ */
+export const REPLACED_ROUTES: Record<string, string> = { 'item-master': 'item-master-2' };
+
+/**
  * Top menus not shown to the "user" role, with their screens, which that role cannot open by URL either (pageGuard
  * sends them to My Work). Who it applies to: PermissionService.hiddenMenus().
- * item-master-2 (Material Enrichment Update) is not listed on purpose: the My Work cards open it as the editor
+ * item-master-2 (Material Enrichment) is not listed on purpose: the My Work cards open it as the editor
  * (New Material Request, continue a draft, correct a returned item).
  */
 export const USER_ROLE_HIDDEN_MENUS: Record<string, string[]> = {

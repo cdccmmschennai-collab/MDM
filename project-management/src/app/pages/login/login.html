@@ -1,19 +1,21 @@
 <div class="d-flex justify-content-center align-items-center vh-100">
   <div class="card p-4" style="width: 400px;">
-    <!-- Step 2, after a successful login: project code -->
+    <!-- Logged in, but the project is not open yet (e.g. connection lost): choose it again -->
     <ng-container *ngIf="projectStep; else loginStep">
-      <h3 class="text-center">Project Code</h3>
-      <form (ngSubmit)="submitProjectCode()">
+      <h3 class="text-center">Project</h3>
+      <form (ngSubmit)="openSelectedProject()">
         <div class="mb-3">
-          <label class="form-label" for="projectCode">Project Code</label>
-          <input type="text" id="projectCode" [(ngModel)]="projectCode" name="projectCode" class="form-control"
-            maxlength="8" autocomplete="off" placeholder="Enter Project Code" required>
+          <label class="form-label" for="projectStepSelect">Project</label>
+          <select id="projectStepSelect" [(ngModel)]="projectCode" name="projectCode" class="form-select" required>
+            <option value="" disabled>Select Project</option>
+            <option *ngFor="let p of projects" [value]="p.code">{{ p.code }} – {{ p.name }}</option>
+          </select>
         </div>
         <button class="btn btn-primary w-100" [disabled]="projectBusy">Continue</button>
       </form>
       <button type="button" class="btn btn-link w-100" (click)="backToLogin()">Back to Login</button>
     </ng-container>
-    <!-- Step 1: username / password or Microsoft -->
+    <!-- Username / password or Microsoft, and the project to open -->
     <ng-template #loginStep>
     <h3 class="text-center">Login</h3>
     <form (ngSubmit)="login()">
@@ -25,7 +27,14 @@
         <label class="form-label">Password</label>
         <input type="password" [(ngModel)]="password" name="password" class="form-control" required>
       </div>
-      <button class="btn btn-primary w-100">Login</button>      
+      <div class="mb-3">
+        <label class="form-label" for="projectSelect">Project</label>
+        <select id="projectSelect" [(ngModel)]="projectCode" name="projectCode" class="form-select" required>
+          <option value="" disabled>Select Project</option>
+          <option *ngFor="let p of projects" [value]="p.code">{{ p.code }} – {{ p.name }}</option>
+        </select>
+      </div>
+      <button class="btn btn-primary w-100" [disabled]="loginBusy || projectBusy">Login</button>      
     </form>
     <!-- Sign in with Microsoft: shown only when the server has MS_CLIENT_ID set -->
     <ng-container *ngIf="msConfig">

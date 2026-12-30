@@ -93,7 +93,7 @@ export class RequestReview implements OnChanges {
         this.busy = false;
         this.notify.success('Approved', row.status === 'PENDING_PM'
           ? `Material ${row.material_code} was sent to the Project Manager for final approval.`
-          : `Material ${row.material_code} has been updated.`);
+          : `Material ${row.material_code} has been ${row.project_material ? 'approved' : 'updated'}.`);
         this.decided.emit(row);
         this.load();
       },

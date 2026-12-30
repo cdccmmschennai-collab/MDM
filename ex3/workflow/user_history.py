@@ -10,6 +10,8 @@ in the workflow. Read only: worked out from what is already recorded, so nothing
                     everybody else: requests they approved or rejected that day
   pending work      what is left of the daily target
   activity          WorkflowEvent rows of which the user is the actor
+
+Project 1101 (auto): its own logins, daily targets, requests and materials only (project_work.py).
 """
 from collections import defaultdict
 from datetime import datetime, time, timedelta
@@ -20,8 +22,9 @@ from rest_framework_simplejwt.settings import api_settings as jwt_settings
 
 from core.models import LoginHistory, User
 from core.permissions import user_is_admin
+from core.project_rules import AUTO_PROJECT
 
-from . import daily_targets, services
+from . import daily_targets, project_work, services
 from .models import MaterialChangeRequest as MCR, WorkflowEvent
 
 DECISIONS = (WorkflowEvent.TL_APPROVED, WorkflowEvent.APPROVED, WorkflowEvent.REJECTED)
@@ -39,21 +42,25 @@ def visible_users(viewer):
     return users.filter(seen).distinct()
 
 
-def visible_events(viewer):
+def visible_events(viewer, auto=False):
     """As in Workflow History: an unsubmitted draft is private, only admins and its author see that it was saved."""
-    events = WorkflowEvent.objects.defer('payload')
+    events = services.of_project(WorkflowEvent.objects.defer('payload'), auto, 'request__')
     if user_is_admin(viewer):
         return events
     return events.exclude(Q(to_status=MCR.DRAFT) & ~Q(actor=viewer))
 
 
-def _sessions(users, start, end, event_times):
+def _logins(auto):
+    logins = LoginHistory.objects.filter(status=LoginHistory.STATUS_SUCCESS)
+    return logins.filter(project_code=AUTO_PROJECT) if auto else logins
+
+
+def _sessions(users, start, end, event_times, auto=False):
     """{user id: [session]} of the logins that may reach into start..end, oldest first, each with its `end`."""
     lifetime = jwt_settings.REFRESH_TOKEN_LIFETIME        # a login never lasts longer
     now = timezone.now()
     sessions = defaultdict(list)
-    for s in (LoginHistory.objects.filter(user__in=users, status=LoginHistory.STATUS_SUCCESS,
-                                          login_at__gte=start - lifetime, login_at__lt=end)
+    for s in (_logins(auto).filter(user__in=users, login_at__gte=start - lifetime, login_at__lt=end)
               .order_by('login_at', 'id')):
         sessions[s.user_id].append(s)
     for user_id, rows in sessions.items():
@@ -82,17 +89,17 @@ def _seconds(spans):
     return int(total)
 
 
-def rows(viewer, users, first, last):
+def rows(viewer, users, first, last, auto=False):
     """Rows of `users` for the days first..last, latest day first."""
     users = {u.id: u for u in users}
     start, end = datetime.combine(first, time.min), datetime.combine(last, time.min) + timedelta(days=1)
-    targets = daily_targets.Targets(users, first, last)
-    with_target = daily_targets.users_with_target(users.values())
+    targets = daily_targets.Targets(users, first, last, auto)
+    with_target = daily_targets.users_with_target(users.values(), auto)
 
     days = defaultdict(lambda: {'spans': [], 'sessions': [], 'activities': 0, 'submitted': set(), 'decided': set()})
     event_times = defaultdict(list)
-    shown = set(visible_events(viewer).filter(actor__in=users, at__gte=start, at__lt=end).values_list('id', flat=True))
-    for e in (WorkflowEvent.objects.filter(actor__in=users, at__gte=start - timedelta(days=1), at__lt=end)
+    shown = set(visible_events(viewer, auto).filter(actor__in=users, at__gte=start, at__lt=end).values_list('id', flat=True))
+    for e in (services.of_project(WorkflowEvent.objects, auto, 'request__').filter(actor__in=users, at__gte=start - timedelta(days=1), at__lt=end)
               .values('id', 'actor_id', 'action', 'at', 'request_id', 'request__author_id', 'request__status',
                       'request__item_code_id')):
         event_times[e['actor_id']].append(e['at'])
@@ -101,13 +108,18 @@ def rows(viewer, users, first, last):
         if e['id'] in shown:
             days[e['actor_id'], e['at'].date()]['activities'] += 1
         # same rule as services.daily_production
-        if (e['action'] == WorkflowEvent.SUBMITTED and e['request__author_id'] == e['actor_id']
+        if (not auto and e['action'] == WorkflowEvent.SUBMITTED and e['request__author_id'] == e['actor_id']
                 and e['request__status'] != MCR.WITHDRAWN):
             days[e['actor_id'], e['at'].date()]['submitted'].add(e['request__item_code_id'])
         elif e['action'] in DECISIONS:
             days[e['actor_id'], e['at'].date()]['decided'].add(e['request_id'])
 
-    for user_id, sessions in _sessions(users, start, end, event_times).items():
+    if auto:
+        for user_id, at, pk in (project_work.generated(users, submitted_date__gte=start, submitted_date__lt=end)
+                                .values_list('submitted_by', 'submitted_date', 'id')):
+            days[user_id, at.date()]['submitted'].add(pk)
+
+    for user_id, sessions in _sessions(users, start, end, event_times, auto).items():
         for s in sessions:
             day = s.login_at.date()
             while day <= s.end.date():           # a session over midnight belongs to both days
@@ -144,20 +156,21 @@ def rows(viewer, users, first, last):
     return result
 
 
-def activities(viewer, user, day):
+def activities(viewer, user, day, auto=False):
     """Logins, logouts and workflow actions of one user on one day, oldest first."""
     from .serializers import EventSerializer
     start = datetime.combine(day, time.min)
     end = start + timedelta(days=1)
     result = []
-    for s in LoginHistory.objects.filter(user=user, status=LoginHistory.STATUS_SUCCESS)\
-            .filter(Q(login_at__gte=start, login_at__lt=end) | Q(logout_at__gte=start, logout_at__lt=end)):
+    for s in _logins(auto).filter(user=user).filter(
+            Q(login_at__gte=start, login_at__lt=end) | Q(logout_at__gte=start, logout_at__lt=end)):
         for at, action in ((s.login_at, 'LOGIN'), (s.logout_at, 'LOGOUT')):
             if at and start <= at < end:
                 result.append({'at': at, 'action': action, 'action_label': action.title(), 'material_code': None,
                                'subject_name': '', 'from_status': '', 'to_status': '', 'remarks': ''})
-    events = (visible_events(viewer).filter(actor=user, at__gte=start, at__lt=end)
-              .select_related('actor', 'subject_user', 'team', 'request').order_by('at', 'id'))
+    events = (visible_events(viewer, auto).filter(actor=user, at__gte=start, at__lt=end)
+              .select_related('actor', 'subject_user', 'team', 'request__project_material' if auto else 'request')
+              .order_by('at', 'id'))
     times = [e.at for e in events]
     for at, e in zip(times, EventSerializer(events, many=True).data):
         result.append({**{k: e[k] for k in ('action', 'action_label', 'material_code', 'subject_name', 'from_status',

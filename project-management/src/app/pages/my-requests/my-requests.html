@@ -71,7 +71,7 @@
                   (click)="view(row)"></button>
                 <ng-container *ngIf="canChange(row)">
                   <button pButton type="button" size="small" icon="pi pi-pencil" label="Edit" [outlined]="true"
-                    title="Open in Material Enrichment Update with your draft loaded" (click)="edit(row)"></button>
+                    title="Open in Material Enrichment with your draft loaded" (click)="edit(row)"></button>
                   <button pButton type="button" size="small" icon="pi pi-send"
                     [label]="row.status === 'REJECTED' ? 'Resubmit' : 'Submit'" (click)="submit(row)"></button>
                   <button pButton type="button" size="small" icon="pi pi-trash" severity="danger" [outlined]="true"
@@ -81,7 +81,7 @@
             </tr>
           </ng-template>
           <ng-template pTemplate="emptymessage">
-            <tr><td colspan="7" class="mr-empty">No requests. Use Save Draft in Material Enrichment Update to start one.</td></tr>
+            <tr><td colspan="7" class="mr-empty">No requests. Use Save Draft in Material Enrichment to start one.</td></tr>
           </ng-template>
         </p-table>
       </p-card>

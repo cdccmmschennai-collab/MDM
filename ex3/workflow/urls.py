@@ -2,8 +2,8 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from .views import (
-    ClassAssignmentView, DailyProductionView, HistoryView, MaterialsView, MyRequestsView, MyWorkSummaryView, NotificationsView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
-    PMRequestsView, PMSummaryView, TeamViewSet, TLRequestsView, TLSummaryView, UserHistoryView, UserTargetsView, WorkAnalysisView, WorkflowMeView,
+    ClassAssignmentView, DailyProductionView, EnrichmentPendingView, HistoryView, MaterialsView, MyRequestsView, MyWorkSummaryView, NotificationsView, OpenRequestView, RequestActionView, RequestDetailView, SaveRequestView,
+    PMRequestsView, PMSummaryView, TeamViewSet, TLRequestsView, TLSummaryView, UserHistoryView, UserTargetsView, WeeklyProductionView, WorkAnalysisView, WorkflowMeView,
 )
 
 router = SimpleRouter()
@@ -13,7 +13,9 @@ urlpatterns = [
     path('me/', WorkflowMeView.as_view()),
     path('my-requests/', MyRequestsView.as_view()),
     path('my-work/summary/', MyWorkSummaryView.as_view()),
+    path('my-work/pending/', EnrichmentPendingView.as_view()),
     path('my-work/daily-production/', DailyProductionView.as_view()),
+    path('my-work/weekly-production/', WeeklyProductionView.as_view()),
     path('my-work/analysis/', WorkAnalysisView.as_view()),
     path('my-work/analysis/<str:category>/', WorkAnalysisView.as_view()),
     path('materials/', MaterialsView.as_view()),

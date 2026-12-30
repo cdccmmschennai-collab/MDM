@@ -9,55 +9,12 @@ import { AccountService, initials } from '../../services/account.service';
 import { CommonModule, Location } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { ToastModule } from "primeng/toast";
+import { HomeScroll } from '../../services/home-scroll';
 import { LoaderService } from '../../services/loader.service';
-import { MASTER_OLD_ROUTES, isHiddenRoute } from '../../services/hidden-routes';
+import { HOME_PATH, MY_WORK, MY_WORK_PATH, MenuGroup, TABS_STORAGE_KEY, buildMenuGroups, routeOfItem, visibleItems } from '../../services/menu-groups';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { PopoverModule } from 'primeng/popover';
 import { NotificationBell } from '../../shared/notification-bell/notification-bell';
-
-interface MenuGroup {
-  label: string;
-  icon: string;
-  items: MenuItem[];
-  /** one-page header (Report): clicking it opens the page directly, no dropdown */
-  direct?: boolean;
-  /** header with a home page of its own (Workflow): clicking it opens that page (cards), no dropdown */
-  home?: string;
-}
-
-/**
- * Top navigation: the four main menus and the routes under each one, in display order.
- * Item labels come from the backend menu (/api/user-menu/), so only pages the user is
- * permitted to view appear, and a menu with no permitted pages is hidden.
- */
-const MENU_GROUPS: { label: string; icon: string; routes: string[]; direct?: boolean; home?: string }[] = [
-  // landing dashboard of the "user" role (pages/my-work); no other role has it in its menu
-  { label: 'My Work', icon: 'pi pi-home', routes: ['my-work'], direct: true },
-  // "Master Old" (the former "Master" menu) is hidden: its routes are in HIDDEN_ROUTES (services/hidden-routes.ts),
-  // so the group never has items and is not shown.
-  { label: 'Master Old', icon: 'pi pi-database', routes: MASTER_OLD_ROUTES },
-  // the former "Master 1" menu
-  { label: 'Master', icon: 'pi pi-database', routes: ['uom-master-1', 'attribute-master-1', 'discipline-1', 'value-master-1', 'noun-master-1', 'modifier-master-1', 'material-group-1', 'item-source-1', 'data-source-1', 'manufacturer-details-1', 'manufacturer-reference-1', 'classification-value-1', 'classification-master-1'] },
-  { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
-  {
-    label: 'Project', icon: 'pi pi-briefcase', routes: [
-      'project-configuration', 'user-management', 'role-permissions', 'login-history',
-    ],
-  },
-  { label: 'Material Enrichment', icon: 'pi pi-box', routes: ['item-master', 'item-master-2'] },
-  // Employee -> Team Leader approval: shown only with at least one permitted screen (team members, TLs, admins).
-  // Clicking it opens the Workflow home page (pages/workflow-home), which shows these screens as cards.
-  { label: 'Workflow', icon: 'pi pi-check-square', routes: ['my-requests', 'tl-dashboard', 'pm-dashboard', 'class-assignment', 'team-management', 'workflow-history', 'user-history'], home: 'workflow' },
-  // main header of its own (was under Project): opens the Report page directly
-  { label: 'Report', icon: 'pi pi-chart-bar', routes: ['report'], direct: true },
-];
-
-/** Top navigation of Project 1101 (MM Auto Generate). */
-const AUTO_PROJECT_MENU_GROUPS: typeof MENU_GROUPS = [
-  { label: 'My Work', icon: 'pi pi-home', routes: ['enrichment-queue', 'item-master-2', 'my-drafts', 'all-drafts', 'submitted-items', 'my-status', 'daily-production'] },
-  { label: 'Master', icon: 'pi pi-database', routes: ['uom-master-1', 'attribute-master-1', 'discipline-1', 'value-master-1', 'noun-master-1', 'modifier-master-1', 'material-group-1', 'data-source-1', 'manufacturer-details-1', 'manufacturer-reference-1', 'class-master'] },
-  { label: 'Search', icon: 'pi pi-search', routes: ['advanced-search', 'item-search'] },
-];
 
 /**
  * Menu targets that open in a new browser tab when chosen from these pages (so the work on the current
@@ -90,15 +47,6 @@ const SHARED_TAB_ROUTES: string[][] = [
   ['item-master', 'item-master-2'],
 ];
 
-/**
- * Menu items with a ↗ icon that opens ANOTHER copy of the page in a new header tab (route <page>/<id>), while
- * the user is on that page; the copy on screen and its unsaved changes stay under their own tab.
- */
-const OPEN_COPY_ROUTES = ['item-master-2'];
-
-/** Open header tabs for this browser tab, kept across a refresh (cleared when the session ends). */
-const TABS_STORAGE_KEY = 'app-page-tabs';
-
 @Component({
   selector: 'app-layout',
   imports: [RouterOutlet, CommonModule, ButtonModule, ToastModule, ProgressSpinnerModule, PopoverModule, NotificationBell],
@@ -116,10 +64,8 @@ export class Layout implements OnDestroy {
   activeRoute = '';
   /** URL path of the page on screen (no query): tells copies of the same screen apart in the header tabs. */
   activePath = '';
-  /** Project 1101: its own menu, no approval workflow (and none of its notifications). */
-  autoProject = false;
-  /** Label of the open dropdown, or null when all are closed. */
-  openGroup: string | null = null;
+  /** Project 1101: its own menu. */
+  private autoProject = false;
   /** Small screens: menus collapse behind the hamburger button. */
   mobileOpen = false;
 
@@ -154,6 +100,7 @@ export class Layout implements OnDestroy {
     private loaderService: LoaderService,
     private keepAlive: KeepAliveRouteStrategy,
     private location: Location,
+    private homeScroll: HomeScroll,
     accounts: AccountService
   ) {
     this.accountSub = accounts.changed$.subscribe(() => this.loadProfile());   // name changed in Settings
@@ -190,6 +137,7 @@ export class Layout implements OnDestroy {
 
   /** Menu name of a route ('uoms' -> 'UOM'); falls back to the route itself until the menu has loaded. */
   private tabName(route: string): string {
+    if (route === MY_WORK_PATH) return 'Home';      // the Home page of the users who have it
     const item = this.menuItems.find(m => (m.url || '').trim().toLowerCase() === route);
     if (item?.name) return item.name;
     return route.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -310,9 +258,8 @@ export class Layout implements OnDestroy {
       next: ([data, hiddenMenus]: [MenuItem[], string[]]) => {
         // An empty answer means the refresh failed: keep the menu already shown
         if (!data.length && this.menuItems.length) return;
-        // Hidden from the menu only (see services/hidden-routes.ts): the backend menu and the pages are unchanged
-        this.menuItems = data.filter(m => !isHiddenRoute(m.url)).map(Layout.displayItem);
-        this.menuGroups = this.buildGroups(this.menuItems, hiddenMenus);
+        this.menuItems = visibleItems(data);
+        this.menuGroups = buildMenuGroups(this.menuItems, hiddenMenus, this.autoProject);
         // tab names follow the menu (also renamed screens)
         this.tabs = this.tabs.map(t => ({ ...t, name: this.tabLabel(t.route, t.copy) }));
         this.saveTabs();
@@ -329,49 +276,36 @@ export class Layout implements OnDestroy {
     this.loadProfile();
   }
 
-  /**
-   * Master menu screens (routes '<name>-1') are shown without the old " 1" ("UOM Master 1" -> "UOM Master"),
-   * also while a server still has the old page names (before migration 0026_rename_master_menus). Display only:
-   * routes and permissions are unchanged; other names are returned as they are.
-   */
-  private static displayItem(item: MenuItem): MenuItem {
-    const route = (item.url || '').trim().toLowerCase();
-    if (!route.endsWith('-1') || !/ 1$/.test(item.name || '')) return item;
-    return { ...item, name: item.name.replace(/ 1$/, '') };
+  /** Header button: shows the section on the Home page; a one-page section (Report) opens its page. */
+  onGroupClick(group: MenuGroup): void {
+    if (group.label === MY_WORK) this.openHome();
+    else if (group.direct) this.navigateTo(group.items[0]);
+    else this.openHome(group.label);
   }
 
-  private buildGroups(items: MenuItem[], hiddenMenus: string[]): MenuGroup[] {
-    const byRoute = new Map(items.map(m => [(m.url || '').trim().toLowerCase(), m]));
-    return (this.autoProject ? AUTO_PROJECT_MENU_GROUPS : MENU_GROUPS)
-      .filter(g => !hiddenMenus.includes(g.label))   // the "user" role (PermissionService.hiddenMenus)
-      .map(g => ({
-        label: g.label,
-        icon: g.icon,
-        items: g.routes.map(r => byRoute.get(r)).filter((m): m is MenuItem => !!m),
-        direct: g.direct,
-        home: g.home,
-      }))
-      .filter(g => g.items.length > 0);
+  /** The Home page: My Work for the users who have it, with the other sections below; else the sections only. */
+  get homePath(): string {
+    return this.menuItems.some(m => routeOfItem(m) === MY_WORK_PATH) ? MY_WORK_PATH : HOME_PATH;
   }
 
-  /** Header button: a one-page header (Report) opens its page; the others open / close their dropdown. */
-  onGroupClick(group: MenuGroup, event: Event): void {
-    if (group.home) {
-      event.stopPropagation();
-      this.router.navigate(['/', group.home]);
-      this.closeMenus();
-      return;
-    }
-    if (group.direct && group.items.length) {
-      event.stopPropagation();
-      this.navigateTo(group.items[0]);
-      return;
-    }
-    this.toggleGroup(group.label, event);
+  get onHome(): boolean {
+    return this.activePath.toLowerCase() === this.homePath;
   }
 
+  /** section: brought into view; none: the top of the page. */
+  openHome(section?: string): void {
+    this.closeMenus();
+    this.router.navigateByUrl('/' + this.homePath).then(() => {
+      if (!this.onHome) return;
+      if (section) this.homeScroll.section$.next(section);
+      else document.querySelector('.layout-right')?.scrollTo({ top: 0 });
+    });
+  }
+
+  /** The section of the screen that is open; on the Home page, which has them all, only Home is highlighted. */
   isGroupActive(group: MenuGroup): boolean {
-    if (group.home && group.home === this.activeRoute.toLowerCase()) return true;
+    if (this.onHome) return false;
+    if (group.home && group.home === this.activePath.toLowerCase()) return true;
     return group.items.some(m => this.isItemActive(m));
   }
 
@@ -379,18 +313,12 @@ export class Layout implements OnDestroy {
     return (item.url || '').trim().toLowerCase() === this.activeRoute.toLowerCase();
   }
 
-  toggleGroup(label: string, event: Event): void {
-    event.stopPropagation();
-    this.openGroup = this.openGroup === label ? null : label;
-  }
-
   toggleMobile(event: Event): void {
     event.stopPropagation();
     this.mobileOpen = !this.mobileOpen;
-    if (!this.mobileOpen) this.openGroup = null;
   }
 
-  /** Clicks outside the menu bar close the open dropdown. */
+  /** Clicks outside the menu bar close the menu panel (small screens). */
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
@@ -404,7 +332,6 @@ export class Layout implements OnDestroy {
   }
 
   private closeMenus(): void {
-    this.openGroup = null;
     this.mobileOpen = false;
   }
 
@@ -424,21 +351,6 @@ export class Layout implements OnDestroy {
       },
       error: (err) => console.error('Profile load failed:', err)
     });
-  }
-
-  /** ↗ after the menu item: shown for OPEN_COPY_ROUTES while that page (or a copy of it) is on screen. */
-  canOpenCopy(item: MenuItem): boolean {
-    const route = (item.url || '').trim().toLowerCase();
-    return OPEN_COPY_ROUTES.includes(route) && this.activeRoute.toLowerCase() === route;
-  }
-
-  /** Opens another, empty copy of the page in a new header tab ("Material Enrichment Update 2", 3, ...). */
-  openCopy(item: MenuItem, event: Event): void {
-    event.stopPropagation();   // not the menu item's own click (that keeps using the existing tab)
-    event.preventDefault();
-    const route = (item.url || '').trim().toLowerCase();
-    this.router.navigate(['/' + route, Date.now().toString(36)], { state: { permissions: item.permissions } });
-    this.closeMenus();
   }
 
   navigateTo(item: MenuItem) {

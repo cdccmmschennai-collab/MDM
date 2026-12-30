@@ -1,12 +1,16 @@
 """
 APIs of Project 1101 (MM Auto Generate); closed to sessions of any other project.
 
-    project-materials/                       GET (paged, ?search=, ?list=queue|drafts|submitted), POST
+    project-materials/                       GET (paged, ?search=, ?status=, ?list=queue|all or the user's own
+                                             drafts|submitted|returned|mine), POST
     project-materials/<id>/                  GET, PUT, DELETE (own draft)
-                                             POST / PUT with submit=true: with a Material Code, else a draft
-    project-materials/summary/               GET              counts of My Work and My Status
-    project-materials/daily-production/      GET ?date=       Material Codes the user generated per day
+                                             POST / PUT with submit=true: generates the Material Code (once) and sends the
+                                             material to approval (workflow/project_materials.py); else a draft
     project-materials/class-attributes/      GET ?class_id=   attributes of a class, to fill in the form
+    project-materials/attribute-values/      GET ?class_id=&attribute_id=   values of the Value dropdown
+    project-materials/class-discipline/      GET ?class_id=   discipline of a class, to fill in the form
+    project-materials/manufacturer/          GET ?name=       master record of a manufacturer typed in full
+    project-materials/hers-number/           POST             tick of a manufacturer row: generates its HERS Number
     project-materials/preview/               POST             generated texts of the form
     project-materials/previous/              GET ?before=<id> the material submitted before
     project-materials/<id>/attachments/      GET, POST (file); <attachment>/ DELETE; <attachment>/download/ GET
@@ -17,15 +21,13 @@ import mimetypes
 import os
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, OuterRef, Q, Subquery
-from django.db.models.functions import TruncDate
+from django.db.models import OuterRef, Subquery
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from django.utils.dateparse import parse_date
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.filters import SearchFilter
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import BasePermission
@@ -35,18 +37,23 @@ from core.models import User
 from core.permissions import PagePermission
 from core.project_rules import AUTO_PROJECT, CLASS_PAGE, MATERIAL_API, is_auto_project
 from library.models import (
-    ClassMaster, DisciplineMaster, ProjectMaterial, ProjectMaterialAttribute, ProjectMaterialReference,
+    AttributeMaster, ClassMaster, DisciplineMaster, ManufacturerDetails, ProjectMaterial, ProjectMaterialAttribute,
+    ProjectMaterialReference,
 )
 from library.project_serializers import (
-    ProjectClassSerializer, ProjectMaterialAttachmentSerializer, ProjectMaterialListSerializer,
-    ProjectMaterialSerializer, TextPreviewSerializer,
+    MaterialReferenceSerializer, ProjectClassSerializer, ProjectMaterialAttachmentSerializer,
+    ProjectMaterialListSerializer, ProjectMaterialSerializer, TextPreviewSerializer,
 )
 from library.services import class_master as classes
+from library.services.hers_numbers import give_hers_number, known_hers_numbers
 from library.services.project_codes import (
     CodeError, assign_class_codes, assign_discipline_codes, next_material_code,
 )
-from library.services.project_texts import Row, po_text, short_description
+from library.services.project_texts import Row, po_text, reference_details, short_description
 from library.views import ATTACHMENT_EXTENSIONS, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_PER_ITEM
+from workflow import project_materials as approval, project_work
+from workflow.models import MaterialChangeRequest as MCR
+from workflow.services import WorkflowError, visible_requests
 
 
 class IsAutoProject(BasePermission):
@@ -62,10 +69,14 @@ class Pagination(PageNumberPagination):
     max_page_size = 200
 
 
-WAITING = Q(material_code__isnull=True, deleted_date__isnull=True)      # not submitted yet
+# lists of the user's own materials: stage (None: all) and order
+OWN_LISTS = {'drafts': ((MCR.DRAFT,), '-modified_date'), 'mine': (None, '-modified_date'),
+             'submitted': ((MCR.SUBMITTED, MCR.PENDING_PM, MCR.REJECTED, MCR.APPROVED), '-sent_at'),
+             # rejected by the TL or the PM: back to the user who submitted it
+             'returned': ((MCR.REJECTED,), '-returned_at')}
 
 
-class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+class ProjectMaterialViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     permission_classes = [IsAutoProject, PagePermission]
     page_route = MATERIAL_API
     lookup_value_regex = '[0-9]+'
@@ -75,14 +86,15 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
                      'class_master__project_class_name', 'references__manufacturer_part_number',
                      'references__manufacturer_name']
 
-    def get_serializer_class(self):
-        return ProjectMaterialListSerializer if self.action == 'list' else ProjectMaterialSerializer
+    serializer_class = ProjectMaterialSerializer
 
     def get_required_action(self, request):
         # the project's own actions; the standard ones (list, create, ...) are known to PagePermission
-        if self.action in ('class_attributes', 'preview', 'previous', 'attachment_download', 'summary',
-                           'daily_production'):
+        if self.action in ('class_attributes', 'class_discipline', 'attribute_values', 'manufacturer', 'preview',
+                           'previous', 'attachment_download'):
             return 'view'
+        if self.action == 'hers_number':
+            return 'create'
         if self.action in ('attachments', 'attachment'):
             return 'view' if request.method in ('GET', 'HEAD', 'OPTIONS') else 'edit'
         return None
@@ -91,23 +103,74 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         qs = (ProjectMaterial.objects.filter(project_code=AUTO_PROJECT, deleted_date__isnull=True)
               .select_related('class_master__noun', 'class_master__modifier1', 'class_master__modifier2',
                               'class_master__modifier3', 'discipline').order_by('-id'))
-        if self.action in ('list', 'daily_production'):
-            lists = {'queue': WAITING, 'drafts': WAITING & Q(created_by=self.request.user.id),
-                     'submitted': Q(submitted_by=self.request.user.id)}
-            name = self.request.query_params.get('list')
-            if name == 'submitted':
-                qs = qs.order_by('-serial')         # latest submission first
-            return qs.filter(lists.get(name, Q())).annotate(modified_by_username=Subquery(
-                User.objects.filter(pk=OuterRef('modified_by')).values('username')[:1]))
         return qs.prefetch_related('attributes', 'references__manufacturer')
 
-    @action(detail=False, methods=['get'], url_path='class-attributes')
-    def class_attributes(self, request):
+    def list(self, request):
+        name, stage = request.query_params.get('list'), request.query_params.get('status')
+        if name in OWN_LISTS:
+            stages, order = OWN_LISTS[name]
+            qs = project_work.materials(request.user).order_by(order, '-id')
+        else:
+            stages, qs = (MCR.DRAFT,) if name == 'queue' else None, project_work.materials().order_by('-id')
+        if stages:
+            qs = qs.filter(stage__in=stages)
+        if stage:
+            qs = qs.filter(stage__in=MCR.OPEN if stage == 'OPEN' else (stage,))
+        rows = self.paginate_queryset(self.filter_queryset(qs).annotate(modified_by_username=Subquery(
+            User.objects.filter(pk=OuterRef('modified_by')).values('username')[:1])))
+        ids = [m.last_request for m in rows if m.last_request]
+        context = {'visible': set(visible_requests(request.user, auto=True).filter(id__in=ids).values_list('id', flat=True)),
+                   'requests': MCR.objects.select_related('author', 'team', 'reviewer__role', 'project_material').in_bulk(ids)}
+        return self.get_paginated_response(ProjectMaterialListSerializer(rows, many=True, context=context).data)
+
+    @staticmethod
+    def _asked_class(request):
         class_id = request.query_params.get('class_id', '')
         cls = ClassMaster.objects.filter(pk=class_id).first() if class_id.isdigit() else None
         if cls is None:
-            return Response({'detail': 'Class not found.'}, status=status.HTTP_404_NOT_FOUND)
-        return Response(classes.class_attributes(cls))
+            raise NotFound('Class not found.')
+        return cls
+
+    @action(detail=False, methods=['get'], url_path='class-attributes')
+    def class_attributes(self, request):
+        return Response(classes.class_attributes(self._asked_class(request)))
+
+    @action(detail=False, methods=['get'], url_path='class-discipline')
+    def class_discipline(self, request):
+        return Response({'discipline': classes.class_discipline(self._asked_class(request))})
+
+    @action(detail=False, methods=['get'], url_path='attribute-values')
+    def attribute_values(self, request):
+        attribute_id = request.query_params.get('attribute_id', '')
+        if not AttributeMaster.objects.filter(pk=attribute_id if attribute_id.isdigit() else None).exists():
+            raise NotFound('Attribute not found.')
+        return Response(classes.attribute_values(self._asked_class(request), int(attribute_id)))
+
+    @staticmethod
+    def _manufacturer(row):
+        return row and {'id': row.pk, 'manufacturer_name': row.manufacturer_name, 'manufacturer_code': row.manufacturer_code}
+
+    @action(detail=False, methods=['get'])
+    def manufacturer(self, request):
+        """The whole master: the suggestions of the page hold only manufacturers used in Project 1100."""
+        name = request.query_params.get('name', '').strip()
+        rows = ManufacturerDetails.objects.filter(manufacturer_name__iexact=name).order_by('id') if name else []
+        exact = [r for r in rows if r.manufacturer_name == name]
+        return Response({'manufacturer': self._manufacturer(next(iter([*exact, *rows]), None))})
+
+    @action(detail=False, methods=['post'], url_path='hers-number')
+    def hers_number(self, request):
+        """HERS Number of a manufacturer and part number, generated and saved when they have none yet."""
+        serializer = MaterialReferenceSerializer(data={field: request.data.get(field) or default for field, default in (
+            ('manufacturer', None), ('manufacturer_name', ''), ('manufacturer_part_number', ''))})
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                number = give_hers_number(AUTO_PROJECT, serializer.validated_data, request.user.id)
+        except CodeError as exc:
+            raise ValidationError({'detail': str(exc)})
+        return Response({'hers_number': number,
+                         'manufacturer': self._manufacturer(serializer.validated_data.get('manufacturer'))})
 
     @action(detail=False, methods=['post'])
     def preview(self, request):
@@ -117,7 +180,8 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         data = serializer.validated_data
         pk = str(request.data.get('id') or '')
         saved = self.get_queryset().filter(pk=pk).first() if pk.isdigit() else None
-        return Response(self._texts(data.get('class_master'), saved, data.get('attributes', [])))
+        known_hers_numbers(AUTO_PROJECT, data.get('references'))
+        return Response(self._texts(data.get('class_master'), saved, data.get('attributes', []), data.get('references')))
 
     @action(detail=False, methods=['get'])
     def previous(self, request):
@@ -128,34 +192,6 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         if serial is not None:
             submitted = submitted.filter(serial__lt=serial)
         return Response({'id': submitted.order_by('-serial').values_list('id', flat=True).first()})
-
-    @action(detail=False, methods=['get'])
-    def summary(self, request):
-        """Counted from the materials on every request. A draft belongs to who began it, a Material Code to who submitted."""
-        me = request.user.id
-        counts = ProjectMaterial.objects.filter(project_code=AUTO_PROJECT).aggregate(
-            draft=Count('id', filter=WAITING & Q(created_by=me)),
-            submitted=Count('id', filter=Q(submitted_by=me)),
-            deleted=Count('id', filter=Q(deleted_date__isnull=False, created_by=me)),
-            today=Count('id', filter=Q(submitted_by=me, submitted_date__date=timezone.now().date())))
-        return Response({**counts, 'total': counts['draft'] + counts['submitted'] + counts['deleted']})
-
-    @action(detail=False, methods=['get'], url_path='daily-production')
-    def daily_production(self, request):
-        """Material Codes the user generated: how many on each day, and those of ?date= (default: today)."""
-        today = timezone.now().date()
-        try:
-            date = parse_date(request.query_params.get('date') or today.isoformat())
-        except ValueError:                  # e.g. 2026-02-31
-            date = None
-        if date is None:
-            raise ValidationError({'detail': 'The date is not valid.'})
-        mine = self.get_queryset().filter(submitted_by=request.user.id)
-        days = (mine.order_by().annotate(day=TruncDate('submitted_date')).values('day')
-                .annotate(count=Count('id')).order_by('-day').values('day', 'count'))
-        rows = mine.filter(submitted_date__date=date).order_by('-serial')
-        return Response({'today': today, 'date': date, 'days': list(days),
-                         'results': ProjectMaterialListSerializer(rows, many=True).data})
 
     def create(self, request):
         return self._save(request, None)
@@ -177,7 +213,8 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def _save(self, request, pk):
-        """Saves a draft or the changes of a material; with submit=true a draft also gets its Material Code."""
+        """Saves a draft or a returned material; with submit=true it goes to the Team Leader, a draft with its new
+        Material Code."""
         submit = request.data.get('submit') is True
         try:
             if submit:                      # classes / disciplines added since get their code first
@@ -190,6 +227,7 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
                     material = self.get_queryset().select_for_update(of=('self',)).filter(pk=pk).first()
                     if material is None:
                         return Response({'detail': 'Material not found.'}, status=status.HTTP_404_NOT_FOUND)
+                    approval.check_editable(request.user, material, submit)
                 serializer = ProjectMaterialSerializer(material, data=request.data, context={'submit': submit})
                 serializer.is_valid(raise_exception=True)
                 loaded = request.data.get('modified_date')
@@ -199,7 +237,8 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
                                                'Open it again to see the latest data.'}, status=status.HTTP_409_CONFLICT)
                 data = serializer.validated_data
                 attributes, references = data.pop('attributes', None), data.pop('references', None)
-                texts = self._texts(data['class_master'], material, attributes)
+                known_hers_numbers(AUTO_PROJECT, references)        # only read: the tick of the row generates them
+                texts = self._texts(data['class_master'], material, attributes, references)
                 if material is None:
                     material = ProjectMaterial(project_code=AUTO_PROJECT, created_by=request.user.id)
                 for field, value in {**data, **texts}.items():
@@ -210,8 +249,12 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
                     material.submitted_by = request.user.id
                 material.save()
                 self._save_rows(material, attributes, references)
+                if submit:                      # refused (no Team Leader): nothing is saved, no number is used
+                    approval.submit(request.user, material)
         except CodeError as exc:
             raise ValidationError({'detail': str(exc)})
+        except WorkflowError as exc:
+            return Response({'detail': exc.message}, status=exc.status)
         return self._answer(material.pk, status.HTTP_201_CREATED if pk is None else status.HTTP_200_OK)
 
     @staticmethod
@@ -226,8 +269,8 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         material.submitted_date = timezone.now()
 
     @staticmethod
-    def _texts(cls, saved, attributes):
-        """Generated texts for the given attributes (None: those saved). Rows whose attribute was deleted from the
+    def _texts(cls, saved, attributes, references):
+        """Generated texts for the given attributes and manufacturers (None: those saved). Rows whose attribute was deleted from the
         master are not sent back by the form, but they stay on the material and in its texts."""
         rows = []
         if saved is not None:
@@ -240,7 +283,10 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
             rows.append((i, Row(a['attribute'].pk, a['attribute'].attribute_value, a.get('value_text', ''),
                                 value.item_value_abbreviation if value else '')))
         rows = [row for _, row in sorted(rows, key=lambda r: r[0])]
-        return {'short_desc': short_description(cls, rows), 'po_text': po_text(rows)}
+        if references is None:
+            references = saved.references.select_related('manufacturer') if saved is not None else []
+        return {'short_desc': short_description(cls, rows),
+                'po_text': po_text(rows, [reference_details(r) for r in references])}
 
     # ---------- attachments: the same files and limits as in Project 1100 ----------
 
@@ -269,7 +315,10 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
 
     @action(detail=True, methods=['delete'], url_path=r'attachments/(?P<attachment_id>[0-9]+)')
     def attachment(self, request, pk=None, attachment_id=None):
-        get_object_or_404(self.get_object().attachments, pk=attachment_id).delete()
+        material = self.get_object()
+        if approval.is_waiting(material):
+            raise ValidationError({'detail': 'The files cannot be deleted while the material waits for approval.'})
+        get_object_or_404(material.attachments, pk=attachment_id).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get'], url_path=r'attachments/(?P<attachment_id>[0-9]+)/download')
@@ -283,7 +332,7 @@ class ProjectMaterialViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         return response
 
     def _answer(self, pk, http_status=status.HTTP_200_OK):
-        return Response(ProjectMaterialSerializer(self.get_queryset().get(pk=pk)).data, status=http_status)
+        return Response(self.get_serializer(self.get_queryset().get(pk=pk)).data, status=http_status)
 
     @staticmethod
     def _save_rows(material, attributes, references):

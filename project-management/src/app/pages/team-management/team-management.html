@@ -7,7 +7,7 @@
           <i class="pi pi-sitemap text-primary me-2"></i>
           <h5 class="mb-0 page-title">Team Management</h5>
           <button pButton type="button" class="ms-auto" icon="pi pi-plus" label="New team" size="small"
-            (click)="openNewTeam()"></button>
+            *ngIf="!viewOnly" (click)="openNewTeam()"></button>
         </div>
       </div>
     </nav>
@@ -15,7 +15,11 @@
 
   <div page-content>
     <div class="container-fluid py-2">
-      <p class="tm-help">
+      <p class="tm-help" *ngIf="viewOnly">
+        View only: both projects use these teams, and they are changed in Project 1100. A submitted material goes to the Team
+        Leader of its discipline, who sees it in <b>TL Approvals</b>.
+      </p>
+      <p class="tm-help" *ngIf="!viewOnly">
         Each employee belongs to one team. Material changes they submit go to that team's Team Leader, who sees
         them in <b>TL Approvals</b>. Setting a Team Leader is all it takes to give them that dashboard.
       </p>
@@ -34,7 +38,8 @@
           </div>
 
           <label>Team Leader</label>
-          <p-select [options]="opts[team.id]?.leaders ?? []" optionLabel="label" optionValue="id" [ngModel]="team.leader?.id ?? null"
+          <div *ngIf="viewOnly">{{ team.leader?.name || 'Not assigned yet' }}</div>
+          <p-select *ngIf="!viewOnly" [options]="opts[team.id]?.leaders ?? []" optionLabel="label" optionValue="id" [ngModel]="team.leader?.id ?? null"
             (ngModelChange)="setLeader(team, $event)" [filter]="true" filterBy="label" [showClear]="true"
             placeholder="Select Team Leader" appendTo="body" styleClass="w-100"></p-select>
 
@@ -43,12 +48,12 @@
             <li *ngFor="let m of team.members">
               <span>{{ m.name }} <span class="tm-user">({{ m.username }})</span></span>
               <button pButton type="button" icon="pi pi-times" size="small" [text]="true" severity="danger"
-                title="Remove from team" (click)="removeMember(team, m)"></button>
+                *ngIf="!viewOnly" title="Remove from team" (click)="removeMember(team, m)"></button>
             </li>
             <li *ngIf="!team.members.length" class="tm-empty">No employees yet.</li>
           </ul>
 
-          <div class="tm-add">
+          <div class="tm-add" *ngIf="!viewOnly">
             <p-multiselect [options]="opts[team.id]?.members ?? []" optionLabel="label" optionValue="id"
               [(ngModel)]="toAdd[team.id]" [filter]="true" filterBy="label" placeholder="Add employees…"
               appendTo="body" display="chip" styleClass="w-100"></p-multiselect>
@@ -56,7 +61,7 @@
               (click)="addMembers(team)"></button>
           </div>
 
-          <div class="tm-foot">
+          <div class="tm-foot" *ngIf="!viewOnly">
             <button pButton type="button" size="small" [text]="true" severity="secondary"
               [label]="team.is_active ? 'Deactivate team' : 'Activate team'" (click)="toggleActive(team)"></button>
           </div>
